@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dartc_libraries/primitives.dart' show wallMicroseconds;
 import 'package:tls/files.dart' as own;
 import 'package:tls/system.dart' as own;
 import 'package:tls/tls.dart' as own;

@@ -14,7 +14,7 @@ void main() {
   Future<TlsFailure?> judge(
     List<Uint8List> certificates, {
     String? host = 'github.com',
-    DateTime? now,
+    int? now,
   }) async => judgeBySystem(certificates, host: host, now: now ?? _day);
   Matcher failsWith(Alert alert) =>
       isA<TlsFailure>().having((it) => it.alert, 'alert', alert);
@@ -36,7 +36,7 @@ void main() {
     );
     for (final year in [2025, 2028]) {
       expect(
-        await judge(_chain, now: DateTime.utc(year)),
+        await judge(_chain, now: DateTime.utc(year).microsecondsSinceEpoch),
         failsWith(.certificateExpired),
         reason: '$year',
       );
@@ -89,7 +89,7 @@ void main() {
 }
 
 /// A day on which [_chain] holds.
-final _day = DateTime.utc(2026, 12, 25);
+final _day = DateTime.utc(2026, 12, 25).microsecondsSinceEpoch;
 
 /// A certificate for `server.test` that signs itself and holds on [_day]. It is
 /// as macOS wants it: for a short time, and for servers alone.

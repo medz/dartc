@@ -32,7 +32,7 @@ abstract final class Float32List implements _TypedFloatList {
       buffer.asFloat32List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 4);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 4);
     return _Float32List.of(data.buffer, offset, length);
   }
 
@@ -79,7 +79,7 @@ abstract final class Float64List implements _TypedFloatList {
       buffer.asFloat64List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 8);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 8);
     return _Float64List.of(data.buffer, offset, length);
   }
 

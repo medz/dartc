@@ -157,20 +157,18 @@ final class DerReader._(final Uint8List _bytes, var int _at, final int _end) {
   int time() {
     final isShort = tag == Tag.utcTime;
     final text = value(isShort ? Tag.utcTime : Tag.generalizedTime);
-    var at = 0;
-    int digits() {
-      final high = text[at++] - 0x30, low = text[at++] - 0x30;
+    final length = isShort ? 13 : 15;
+    if (text.length != length || text.last != 0x5a) throw malformed;
+    // The century, the year in it, the month, the day, and so on.
+    final parts = Uint8List(7);
+    for (var i = isShort ? 1 : 0, at = 0; i < 7; i++, at += 2) {
+      final high = text[at] - 0x30, low = text[at + 1] - 0x30;
       if (high < 0 || high > 9 || low < 0 || low > 9) throw malformed;
-      return 10 * high + low;
+      parts[i] = 10 * high + low;
     }
-
-    if (text.length != (isShort ? 13 : 15) || text.last != 0x5a) {
-      throw malformed;
-    }
-    var year = digits();
-    year = isShort ? (year < 50 ? 2000 : 1900) + year : 100 * year + digits();
-    final month = digits(), day = digits();
-    final hour = digits(), minute = digits(), second = digits();
+    if (isShort) parts[0] = parts[1] < 50 ? 20 : 19;
+    final year = 100 * parts[0] + parts[1], month = parts[2], day = parts[3];
+    final hour = parts[4], minute = parts[5], second = parts[6];
     if (hour > 23 || minute > 59 || second > 59) throw malformed;
     return ((_dayOf(year, month, day) * 24 + hour) * 60 + minute) * 60 + second;
   }

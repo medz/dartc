@@ -147,9 +147,12 @@ Bytes _allocate(int length, int size) {
   return Bytes(length * size);
 }
 
+/// How many elements [data] has.
+int _lengthOf(TypedData data) => data.lengthInBytes ~/ data.elementSizeInBytes;
+
 /// The offset in the buffer of [data] of its element [start], and how many
 /// elements of [size] bytes follow until [end].
-(int, int) _part(TypedData data, int start, int? end, int size) {
+(int, int) _part(TypedData data, int start, int end, int size) {
   final from = data.elementSizeInBytes;
   final last = RangeError.checkValidRange(
     start,

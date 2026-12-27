@@ -201,12 +201,11 @@ final class _Directory(super.path, super._name)
       while (listing.isOpen) {
         // Others get their turn between blocks of names.
         final found = await _later(() => listing.take(64));
-        for (final entry in found) {
-          switch (entry) {
-            case _Found(:final entity):
-              yield entity;
-            case _Failed(:final error):
-              yield* Stream.error(error);
+        for (final (entity, error) in found) {
+          if (entity != null) {
+            yield entity;
+          } else {
+            yield* Stream.error(error!);
           }
         }
       }
@@ -223,15 +222,11 @@ final class _Directory(super.path, super._name)
     final listing = _Listing(recursive, followLinks)..open(this, null);
     try {
       final found = <FileSystemEntity>[];
-      while (listing.isOpen) {
-        for (final entry in listing.take(64)) {
-          found.add(switch (entry) {
-            _Found(:final entity) => entity,
-            _Failed(:final error) => throw error,
-          });
-        }
+      while (true) {
+        final entity = listing.next();
+        if (entity == null) return found;
+        found.add(entity);
       }
-      return found;
     } finally {
       listing.close();
     }
@@ -240,12 +235,6 @@ final class _Directory(super.path, super._name)
   @override
   String toString() => "Directory: '$path'";
 }
-
-sealed class _Listed();
-
-final class _Found(final FileSystemEntity entity) extends _Listed;
-
-final class _Failed(final FileSystemException error) extends _Listed;
 
 /// A directory that is being listed, below the one that holds it.
 final class _Level(
@@ -267,16 +256,16 @@ final class _Level(
 /// Walks through a directory, depth first.
 final class _Listing(final bool _isRecursive, final bool _followsLinks) {
   _Level? _level;
-  final _errors = <_Failed>[];
 
-  bool get isOpen => _level != null || _errors.isNotEmpty;
+  /// Why the last directory did not open, until [next] throws it.
+  FileSystemException? _error;
+
+  bool get isOpen => _level != null || _error != null;
 
   void open(_Directory directory, FileStatus? status) {
     final (reader, error) = DirectoryReader.open(directory._name);
     if (reader == null) {
-      _errors.add(
-        _Failed(_failure(-error, 'Directory listing failed', directory.path)),
-      );
+      _error = _failure(-error, 'Directory listing failed', directory.path);
       return;
     }
     _level = _Level(
@@ -290,19 +279,34 @@ final class _Listing(final bool _isRecursive, final bool _followsLinks) {
     );
   }
 
-  /// Up to [count] entries, or fewer only at the end.
-  List<_Listed> take(int count) {
-    final found = <_Listed>[];
-    while (found.length < count) {
-      found.addAll(_errors);
-      _errors.clear();
-      final level = _level;
-      if (level == null) break;
+  /// The next entry, or null at the end. Throws if the last directory did not
+  /// open.
+  FileSystemEntity? next() {
+    if (_error case final error?) {
+      _error = null;
+      throw error;
+    }
+    for (var level = _level; level != null; level = _level) {
       if (level.reader.readName() case final name?) {
-        found.add(_Found(_entity(level, name)));
-      } else {
-        level.reader.close();
-        _level = level.above;
+        return _entity(level, name);
+      }
+      level.reader.close();
+      _level = level.above;
+    }
+    return null;
+  }
+
+  /// Up to [count] entries, or what [next] throws in place of one. There are
+  /// fewer only at the end.
+  List<(FileSystemEntity?, FileSystemException?)> take(int count) {
+    final found = <(FileSystemEntity?, FileSystemException?)>[];
+    while (found.length < count) {
+      try {
+        final entity = next();
+        if (entity == null) break;
+        found.add((entity, null));
+      } on FileSystemException catch (error) {
+        found.add((null, error));
       }
     }
     return found;

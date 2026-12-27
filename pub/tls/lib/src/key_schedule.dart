@@ -2,6 +2,7 @@
 /// and from what they said.
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'aead.dart';
@@ -42,7 +43,7 @@ Uint8List expandLabel(
   Uint8List context,
   int length,
 ) {
-  final name = 'tls13 $label'.codeUnits;
+  final name = utf8.encode('tls13 $label');
   final info = Uint8List(4 + name.length + context.length)
     ..[0] = length >> 8
     ..[1] = length & 255
@@ -108,7 +109,7 @@ Uint8List expand12(
 ) {
   final hmac = Hmac(hash, secret), result = Uint8List(length);
   final input = Uint8List(label.length + seed.length)
-    ..setAll(0, label.codeUnits)
+    ..setAll(0, utf8.encode(label))
     ..setAll(label.length, seed);
   var step = input;
   for (var at = 0; at < length;) {

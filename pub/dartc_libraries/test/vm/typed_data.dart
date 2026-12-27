@@ -337,6 +337,29 @@ void _views() {
     );
   });
 
+  test('a view of part of a view stays inside it', () {
+    final inner = Uint8List.sublistView(Uint8List(48), 16, 32);
+    for (final make in <TypedData Function(TypedData, [int, int?])>[
+      Uint8List.sublistView,
+      Uint8ClampedList.sublistView,
+      Int8List.sublistView,
+      Uint16List.sublistView,
+      Int32List.sublistView,
+      Uint64List.sublistView,
+      Float64List.sublistView,
+      Int32x4List.sublistView,
+      ByteData.sublistView,
+    ]) {
+      expect(make(inner).lengthInBytes, 16);
+      expect(make(inner, 16).lengthInBytes, 0);
+      final last = make(inner, 0, 16);
+      expect((last.offsetInBytes, last.lengthInBytes), (16, 16));
+      for (final (start, end) in [(-1, 16), (0, 17), (17, null), (16, 0)]) {
+        expect(() => make(inner, start, end), throwsRangeError);
+      }
+    }
+  });
+
   test('a list from a view has bytes of its own', () {
     final list = Uint8List.fromList([1, 2, 3, 4]);
     final view = Uint8List.sublistView(list, 1, 3);

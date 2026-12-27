@@ -188,7 +188,12 @@ sealed class TlsConnection(
   /// is, because one of [roots] vouches for its certificate. That of a server
   /// has to be for the host that the client wants. Who a client is does not
   /// matter to this.
-  TlsFailure? judge(TlsRoots roots, {required DateTime now}) {
+  TlsFailure? judge(TlsRoots roots, {required DateTime now}) =>
+      judgeAt(roots, now.microsecondsSinceEpoch);
+
+  /// As [judge], where [now] is in microseconds since 1970. A program without
+  /// any [DateTime] needs no rules of time zones, which take room.
+  TlsFailure? judgeAt(TlsRoots roots, int now) {
     final handshake = _handshake;
     if (handshake == null || state != .judging) {
       throw StateError('There is nothing to judge.');
@@ -196,7 +201,7 @@ sealed class TlsConnection(
     return _judge(handshake, roots, now);
   }
 
-  TlsFailure? _judge(Handshake handshake, TlsRoots roots, DateTime now);
+  TlsFailure? _judge(Handshake handshake, TlsRoots roots, int now);
 
   /// Goes on with the connection, since this is the side that was meant.
   void accept() {

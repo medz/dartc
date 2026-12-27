@@ -10,6 +10,7 @@ library;
 import 'dart:typed_data';
 
 import 'aead.dart';
+import 'wipe.dart';
 
 final class AesGcm(Uint8List key) extends Aead {
   /// The keys of the rounds, as [_encrypt] wants them.
@@ -57,18 +58,18 @@ final class AesGcm(Uint8List key) extends Aead {
       ..setInt64(0, sum[0])
       ..setInt64(8, sum[1]);
     final hidden = Uint8List.sublistView(mask);
-    for (var i = 0; i < tag.length; i++) {
+    for (var i = 0; i < Aead.tagBytes; i++) {
       tag[i] ^= hidden[i];
     }
-    hidden.fillRange(0, hidden.length, 0);
-    sum.fillRange(0, sum.length, 0);
+    wipe(mask);
+    wipe(sum);
     return tag;
   }
 
   @override
   void erase() {
-    _keys.fillRange(0, _keys.length, Int32x4.splat(0));
-    _factors.fillRange(0, _factors.length, 0);
+    wipe(_keys);
+    wipe(_factors);
   }
 }
 
@@ -110,7 +111,7 @@ Int32x4List _schedule(Uint8List key) {
   // One round for a block of four equal columns substitutes the bytes of one.
   final none = Int32x4List(2), column = Uint32List(4), block = Int32x4List(4);
   int substituted(int word) {
-    column.fillRange(0, 3, word);
+    column[0] = column[1] = column[2] = word;
     column[3] = _swapped(word);
     block[0] = Int32x4.splat(0);
     _encrypt(none, column, block, 0, 4);
@@ -129,8 +130,8 @@ Int32x4List _schedule(Uint8List key) {
     }
     words[i] = words[i - given] ^ word;
   }
-  column.fillRange(0, 4, 0);
-  block.fillRange(0, 4, Int32x4.splat(0));
+  wipe(column);
+  wipe(block);
   return keys;
 }
 
@@ -349,13 +350,13 @@ Int64List _factorsOf(Int32x4List keys) {
   power[0] = _backward(_first(block[0]));
   power[1] = _backward(_second(block[0]));
   factors.setAll(6, power);
-  block.fillRange(0, 4, Int32x4.splat(0));
+  wipe(block);
   // A block of zeros leaves the power, and multiplies it by H.
   for (var at = 4; at >= 0; at -= 2) {
     _hash(factors, power, block, 0, 1);
     factors.setAll(at, power);
   }
-  power.fillRange(0, 2, 0);
+  wipe(power);
   return factors;
 }
 
@@ -374,7 +375,7 @@ void _hash(
     // change nothing.
     final last = Int32x4List(4)..setRange(4 - rest, 4, data, start);
     last[4 - rest] ^= _joined(_backward(sum[0]), _backward(sum[1]));
-    sum.fillRange(0, 2, 0);
+    sum[0] = sum[1] = 0;
     _addBlocks(factors, sum, last, 0, 4);
   }
   _addBlocks(factors, sum, data, start + rest, end);

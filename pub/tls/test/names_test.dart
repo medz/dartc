@@ -75,6 +75,7 @@ void _testHosts() {
     ('.', '.', false),
     ('example.com\x00.test', 'example.com', false),
     ('bücher.example', 'bücher.example', false),
+    ('BÜCHER.example', 'bücher.example', false),
     // The sign for kelvin is a K, but not in DNS.
     ('kelvin.example', '\u212aelvin.example', false),
     ('xn--bcher-kva.example', 'xn--bcher-kva.example', true),
@@ -100,6 +101,8 @@ void _testAddresses() {
     (local, '127.0.0.1', true),
     (local, '127.0.0.2', false),
     (local, '127.0.0.01', false),
+    (local, '127.00.0.1', false),
+    (local, '0127.0.0.1', false),
     (local, '127.1', false),
     (local, '::1', false),
     (local, '::ffff:127.0.0.1', false),
@@ -111,6 +114,12 @@ void _testAddresses() {
   ]) {
     expect(includesHost([address], host), isSame, reason: host);
   }
+  expect(
+    includesHost([
+      _address([10, 0, 0, 1]),
+    ], '10.0.0.1'),
+    isTrue,
+  );
   expect(includesHost([_host('other'), local], '127.0.0.1'), isTrue);
   expect(includesHost([_mail('example.com')], 'example.com'), isFalse);
 }

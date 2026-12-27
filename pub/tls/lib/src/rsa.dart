@@ -6,17 +6,15 @@ import 'dart:typed_data';
 import 'failure.dart';
 import 'hash.dart';
 import 'prime_field.dart';
-import 'public_number.dart';
 
 /// A public key, which holds nothing secret.
-final class RsaKey._(
-  final BigInt _modulus,
-  final BigInt _exponent,
-  final int _length,
-) {
+final class RsaKey._(final AnyModulus _modulus, final int _exponent) {
+  int get _length => _modulus.bytes;
+
   /// The key of the two numbers, each from its highest byte that is not zero.
   /// Null if the modulus has less than 2,048 bits or more than 8,192, or if the
-  /// exponent has more than 32 bits, with which a signature would take long.
+  /// exponent has more than 32 bits, with which a signature would take long. It
+  /// keeps [modulus].
   static RsaKey? of(Uint8List modulus, Uint8List exponent) {
     final length = modulus.length;
     if (length < 256 || length > 1024 || modulus[0] == 0) return null;
@@ -26,7 +24,11 @@ final class RsaKey._(
     if (exponent[0] == 0) return null;
     // With an exponent of one, everybody could sign.
     if (exponent.length == 1 && exponent[0] == 1) return null;
-    return ._(numberOf(modulus), numberOf(exponent), length);
+    var power = 0;
+    for (final byte in exponent) {
+      power = power << 8 | byte;
+    }
+    return ._(AnyModulus(modulus), power);
   }
 
   /// Whether [signature] is one of PKCS #1 v1.5 for data whose digest by SHA-256,
@@ -57,7 +59,7 @@ final class RsaKey._(
     final signed = _open(signature);
     if (signed == null) return false;
     // What is signed has one bit less than the modulus.
-    final bits = _modulus.bitLength - 1;
+    final bits = _modulus.length - 1;
     final start = signed.length - (bits + 7 >> 3), length = digest.length;
     if (start == 1 && signed[0] != 0) return false;
     final end = signed.length - length - 1;
@@ -126,19 +128,17 @@ final class RsaKey._(
   /// What [signature] was made of, as long as the modulus, or null if it is no
   /// number below the modulus of that length.
   Uint8List? _open(Uint8List signature) {
-    if (signature.length != _length) return null;
-    final number = numberOf(signature);
-    return number < _modulus
-        ? bytesOf(number.modPow(_exponent, _modulus), _length)
-        : null;
+    final n = _modulus;
+    if (signature.length != n.bytes || !n.isBelow(signature)) return null;
+    return n.publicPower(signature, _exponent);
   }
 }
 
 /// A private key. The time that a signature takes tells only how long it is.
 final class RsaPrivateKey._(
   final RsaKey _public,
-  final AnyPrime _p,
-  final AnyPrime _q,
+  final SecretPrime _p,
+  final SecretPrime _q,
 
   /// The private exponents for each prime.
   final Uint8List _forP,
@@ -170,8 +170,8 @@ final class RsaPrivateKey._(
     }
     return ._(
       public,
-      AnyPrime(padded(p)),
-      AnyPrime(padded(q)),
+      SecretPrime(padded(p)),
+      SecretPrime(padded(q)),
       padded(forP),
       padded(forQ),
       padded(inverse),

@@ -11,23 +11,27 @@ import 'public_key.dart';
 ///
 /// Its bytes come from the other side. Reading them throws `TlsFailure` if they
 /// are not what RFC 5280 says, and takes time in proportion to their number.
-final class Certificate(final Uint8List bytes) {
+final class Certificate._(
+  final Uint8List bytes, {
+
   /// What the signature covers.
-  late final Uint8List signed;
+  required final Uint8List signed,
 
   /// How the certificate is signed, or null if that cannot be trusted.
-  late final SignatureAlgorithm? algorithm;
-  late final Uint8List signature;
+  required final SignatureAlgorithm? algorithm,
+  required final Uint8List signature,
 
   /// Who signed, and whose key this is, as encoded names.
-  late final Uint8List issuer, subject;
+  required final Uint8List issuer,
+  required final Uint8List subject,
 
   /// The first and the last second in which the certificate holds, since 1970.
-  late final int start, end;
+  required final int start,
+  required final int end,
 
   /// The encoded key, which is also what tells two keys of a name apart.
-  late final Uint8List keyInformation;
-
+  required final Uint8List keyInformation,
+}) {
   /// Whether an extension asks for something that is not known here.
   var asksForUnknown = false;
 
@@ -49,13 +53,12 @@ final class Certificate(final Uint8List bytes) {
   /// What limits the names of the certificates that this one signs.
   NameConstraints? constraints;
 
-  this {
+  factory(Uint8List bytes) {
     final file = DerReader(bytes), parts = file.read(Tag.sequence);
     file.close();
-    signed = parts.element(Tag.sequence);
+    final signed = parts.element(Tag.sequence);
     final identifier = parts.element(Tag.sequence);
-    algorithm = .of(identifier);
-    signature = parts.bits();
+    final signature = parts.bits();
     parts.close();
 
     final fields = DerReader(signed).read(Tag.sequence);
@@ -63,13 +66,21 @@ final class Certificate(final Uint8List bytes) {
     fields.integer();
     // The signature does not cover the other one.
     if (!isSame(fields.element(Tag.sequence), identifier)) throw malformed;
-    issuer = readName(fields);
+    final issuer = readName(fields);
     final times = fields.read(Tag.sequence);
-    start = times.time();
-    end = times.time();
+    final start = times.time(), end = times.time();
     times.close();
-    subject = readName(fields);
-    keyInformation = fields.element(Tag.sequence);
+    final certificate = Certificate._(
+      bytes,
+      signed: signed,
+      algorithm: .of(identifier),
+      signature: signature,
+      issuer: issuer,
+      start: start,
+      end: end,
+      subject: readName(fields),
+      keyInformation: fields.element(Tag.sequence),
+    );
     if (version > 0) {
       // Numbers that nobody uses.
       for (final tag in [0x81, 0x82]) {
@@ -78,11 +89,12 @@ final class Certificate(final Uint8List bytes) {
     }
     if (version == 2) {
       if (fields.readIf(0xa3) case final extensions?) {
-        _extend(extensions.read(Tag.sequence));
+        certificate._extend(extensions.read(Tag.sequence));
         extensions.close();
       }
     }
     fields.close();
+    return certificate;
   }
 
   /// The key, or null if it cannot be trusted.
@@ -106,7 +118,7 @@ final class Certificate(final Uint8List bytes) {
   }
 
   void _extend(DerReader extensions) {
-    final seen = <int>{};
+    final seen = Uint8List(256);
     do {
       final extension = extensions.read(Tag.sequence);
       final id = extension.value(Tag.identifier);
@@ -115,7 +127,7 @@ final class Certificate(final Uint8List bytes) {
       extension.close();
       final isStandard = id.length == 3 && id[0] == 0x55 && id[1] == 0x1d;
       final number = isStandard ? id[2] : 0;
-      if (isStandard && !seen.add(number)) throw malformed;
+      if (isStandard && seen[number]++ > 0) throw malformed;
       switch (number) {
         case 15:
           _usage = value.flags();

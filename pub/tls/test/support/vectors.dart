@@ -7,6 +7,10 @@ import 'dart:typed_data';
 
 import 'package:tls/src/hash.dart';
 
+/// The number that [bytes] give from the highest.
+BigInt numberOf(List<int> bytes) =>
+    bytes.fold(.zero, (number, byte) => number << 8 | .from(byte));
+
 /// The bytes of the hexadecimal digits [text].
 Uint8List bytesOf(String text) => Uint8List.fromList([
   for (var i = 0; i < text.length; i += 2)

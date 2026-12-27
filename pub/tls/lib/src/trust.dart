@@ -8,8 +8,8 @@ import 'failure.dart';
 import 'names.dart';
 
 /// Why [leaf] is not to be trusted as the certificate of the server [host] at
-/// the time [now], or null if it is, because one of [roots] vouches for it,
-/// possibly through some of [others].
+/// the time [now], in microseconds since 1970, or null if it is, because one of
+/// [roots] vouches for it, possibly through some of [others].
 ///
 /// The server sent [leaf] and [others], so none of it is trusted. Neither their
 /// number nor what they hold makes this take long. Nothing asks whether a
@@ -19,7 +19,7 @@ TlsFailure? judgeServer(
   List<Certificate> others,
   List<Certificate> roots, {
   required String host,
-  required DateTime now,
+  required int now,
 }) {
   final failure = judgeItself(leaf, host);
   if (failure != null) return failure;
@@ -32,7 +32,7 @@ TlsFailure? judgeClient(
   Certificate leaf,
   List<Certificate> others,
   List<Certificate> roots, {
-  required DateTime now,
+  required int now,
 }) =>
     judgeItself(leaf, null) ??
     _Search(others, roots, now, isForServer: false).judge(leaf);
@@ -68,14 +68,14 @@ TlsFailure? judgeItself(Certificate leaf, String? host) {
 final class _Search(
   final List<Certificate> _others,
   final List<Certificate> _roots,
-  DateTime now, {
+  int now, {
 
   /// Whether the first certificate has to be that of a server, or else of
   /// a client.
   required final bool _isForServer,
 }) {
   /// The seconds since 1970. A certificate holds in all of its last one.
-  final int _now = (now.millisecondsSinceEpoch / 1000).floor();
+  final int _now = (now - now % 1000000) ~/ 1000000;
 
   /// How many certificates may lie between the first one and a root.
   static const _longest = 6;

@@ -27,12 +27,19 @@ FutureOr<TlsFailure?> judgeAsSystem(
   TlsConnection side, {
   required DateTime now,
   TlsRoots? others,
+}) => judgeAsSystemAt(side, now.microsecondsSinceEpoch, others: others);
+
+/// As [judgeAsSystem], where [now] is in microseconds since 1970.
+FutureOr<TlsFailure?> judgeAsSystemAt(
+  TlsConnection side,
+  int now, {
+  TlsRoots? others,
 }) {
   if (!systemJudges) {
     final more = others?.certificates ?? const [];
-    return side.judge(TlsRoots([...more, ...rootsInFiles()]), now: now);
+    return side.judgeAt(TlsRoots([...more, ...rootsInFiles()]), now);
   }
-  if (others != null && side.judge(others, now: now) == null) return null;
+  if (others != null && side.judgeAt(others, now) == null) return null;
   return judgeBySystem(
     side.certificates,
     host: side is TlsClient ? side.host : null,
@@ -41,14 +48,14 @@ FutureOr<TlsFailure?> judgeAsSystem(
 }
 
 /// Why the system does not trust the server [host] with [certificates], its own
-/// first, at the time [now], or null if it does. Without a [host], they are those
-/// of a client.
+/// first, at the time [now], in microseconds since 1970, or null if it does.
+/// Without a [host], they are those of a client.
 ///
 /// That takes a future if the system has to ask others first.
 FutureOr<TlsFailure?> judgeBySystem(
   List<Uint8List> certificates, {
   required String? host,
-  required DateTime now,
+  required int now,
 }) {
   final leaf = Certificate(certificates.first);
   final failure = judgeItself(leaf, host);
