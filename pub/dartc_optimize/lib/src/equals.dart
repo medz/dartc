@@ -148,9 +148,13 @@ MirFunction _shareEqual(MirFunction body) {
     }
 
     for (final (_, op) in b.definitions) {
-      op.inputs.forEach(reads);
+      for (final input in op.inputs) {
+        reads(input);
+      }
     }
-    b.end.inputs.forEach(reads);
+    for (final input in b.end.inputs) {
+      reads(input);
+    }
   }
   final caught = _caughtTargets(body.blocks);
   final first = <_Form, BlockId>{}, shared = <BlockId, BlockId>{};

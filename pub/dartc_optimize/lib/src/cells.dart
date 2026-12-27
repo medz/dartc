@@ -98,10 +98,14 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
         case KeepAlive():
           break;
         default:
-          op.inputs.forEach(cells.remove);
+          for (final input in op.inputs) {
+            cells.remove(input);
+          }
       }
     }
-    block.end.inputs.forEach(cells.remove);
+    for (final input in block.end.inputs) {
+      cells.remove(input);
+    }
   }
   if (cells.isEmpty) return body;
 
@@ -274,10 +278,14 @@ Map<ValueId, int?> _dissolvable(MirFunction body) {
         case IsNull() || ReadField():
           break;
         default:
-          op.inputs.forEach(locals.remove);
+          for (final input in op.inputs) {
+            locals.remove(input);
+          }
       }
     }
-    b.end.inputs.forEach(locals.remove);
+    for (final input in b.end.inputs) {
+      locals.remove(input);
+    }
   }
   return locals;
 }

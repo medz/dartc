@@ -102,7 +102,6 @@ final class _MaskedUpdates(final MirFunction body) {
   final parameters = <BlockId, List<ValueId>>{};
   final rename = <ValueId, Map<ValueId, ValueId>>{};
   late var next = body.valueLimit;
-  late final uses = _useCounts(body);
 
   // Walk backwards from the masked operand. Single-use definitions
   // form a tree, since every cycle passes through a block parameter.
@@ -110,7 +109,7 @@ final class _MaskedUpdates(final MirFunction body) {
     final pending = [raw];
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
-      if (uses[id] != 1) continue;
+      if (body.usesOf(id) != 1) continue;
       final op = ops[id];
       if (op is IntAdd ||
           op is IntSubtract ||
@@ -145,7 +144,7 @@ final class _MaskedUpdates(final MirFunction body) {
         if (first == null || forwarded.contains(input)) continue;
         delayed.add(result);
         final args = jumps[step.id] ??= [...back];
-        if (uses[input] == 1) {
+        if (body.usesOf(input) == 1) {
           args[index] = left;
           continue;
         }

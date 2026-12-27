@@ -97,16 +97,10 @@ final class DataSection._(
       out.add(Uint8List(16));
     }
     out.add(Uint8List(-out.length % 4));
-    final origin = out.length, places = _Places();
-    for (final _JoinedTable(:names, :targets) in _joined(tables)) {
-      final indices = targets.keys.toList()..sort();
-      final first = indices.first;
-      // The table begins where its index zero would be, which has to be in the
-      // section too.
-      final place = places.take([
-        for (final i in indices) i - first,
-      ], from: max(0, first - origin ~/ 4));
-      final start = origin + (place - first) * 4;
+    final origin = out.length, joined = _joined(tables);
+    final size = _placeTables(joined, origin);
+    for (final _JoinedTable(:names, :targets, :indices, :base) in joined) {
+      final start = origin + base * 4;
       for (final name in names) {
         offsets[name] = start;
       }
@@ -118,7 +112,7 @@ final class DataSection._(
         ));
       }
     }
-    out.add(Uint8List(places.end * 4));
+    out.add(Uint8List(size * 4));
     return DataSection._(
       out.toBytes(),
       offsets,
@@ -172,7 +166,14 @@ final class DataSection._(
 final class _JoinedTable(
   final List<String> names,
   final Map<int, String> targets,
-);
+) {
+  late final indices = targets.keys.toList()..sort();
+  var base = 0;
+
+  /// More targets rule out more starts. A wide span leaves fewer starts
+  /// that do not extend the section. Place the tables with both first.
+  late final weight = indices.length * (indices.last - indices.first + 1);
+}
 
 /// The [tables], those as one that have the same functions wherever both have
 /// one, if that is so at four indices or more. What has the fewest gaps left to
@@ -220,6 +221,33 @@ int _byLength(_JoinedTable a, _JoinedTable b) {
   return byLength != 0 ? byLength : a.names.first.compareTo(b.names.first);
 }
 
+/// Try the most targets first and, if it left gaps, give wide tables
+/// precedence too. The base at index zero must stay in the section.
+int _placeTables(List<_JoinedTable> tables, int origin) {
+  final from = -(origin ~/ 4), first = _Places();
+  var used = 0, ordered = true;
+  for (final (i, table) in tables.indexed) {
+    table.base = first.take(table.indices, from: from);
+    used += table.indices.length;
+    if (i > 0 && table.weight > tables[i - 1].weight) ordered = false;
+  }
+  if (ordered || used == first.end) return first.end;
+  final wide = [...tables]
+    ..sort((a, b) {
+      final order = b.weight.compareTo(a.weight);
+      return order != 0 ? order : _byLength(a, b);
+    });
+  final next = _Places(), bases = <int>[];
+  for (final table in wide) {
+    bases.add(next.take(table.indices, from: from));
+    if (next.end >= first.end) return first.end;
+  }
+  for (final (i, table) in wide.indexed) {
+    table.base = bases[i];
+  }
+  return next.end;
+}
+
 /// The places in a row that something takes, a bit for each.
 final class _Places() {
   var _taken = Uint32List(2);
@@ -227,8 +255,8 @@ final class _Places() {
   /// No place before this one is free, and none is taken from [end] on.
   var _free = 0, end = 0;
 
-  /// Takes the first places not before [from] that lie as far from each other as
-  /// [offsets], which grow, and tells where those begin.
+  /// The first base at or after [from] at which all [offsets] fit. The base
+  /// can precede the row, but its first occupied place cannot.
   int take(List<int> offsets, {required int from}) {
     while (_from(_free) & 1 != 0) {
       _free++;

@@ -44,11 +44,10 @@ sealed class MirOp() implements Operation {
 
   /// The same operation on [values], one for each that this one reads.
   MirOp _on(List<ValueId> values) {
+    // A call has its operands as its arguments, in the same order.
+    if (this case StaticCall call) return call._withArguments(values);
     var next = 0;
-    final op = _reading((_) => values[next++]);
-    // A call has its own list of them.
-    if (op is! StaticCall) op._inputs = values;
-    return op;
+    return _reading((_) => values[next++]).._inputs = values;
   }
 
   /// The same operation on other values. It asks for each value it reads

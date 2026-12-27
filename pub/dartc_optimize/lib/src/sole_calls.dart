@@ -39,6 +39,7 @@ extension SoleCalls on LeafInliner {
   /// no function takes in [body] any more. What a loop of numbers calls stays as
   /// it is for threads to share.
   MirFunction inlineSole(MirFunction body, {required int maxValues}) {
+    if (!body.has(.call)) return body;
     final alone =
         !_scalars.contains(body.declaration) && body.blocks.any(_callsAlone);
     if (!alone && !body.blocks.any(_endsUnknown)) return body;
@@ -49,12 +50,14 @@ extension SoleCalls on LeafInliner {
 
   /// Whether [block] calls what never returns and was made before that was
   /// known, as functions that call each other are.
-  bool _endsUnknown(BasicBlock<MirOp> block) => block.definitions.any(
-    (d) => switch (d.$2) {
-      StaticCall(:final target, fails: false) => _failing.contains(target),
-      _ => false,
-    },
-  );
+  bool _endsUnknown(BasicBlock<MirOp> block) =>
+      block.has(.call) &&
+      block.definitions.any(
+        (d) => switch (d.$2) {
+          StaticCall(:final target, fails: false) => _failing.contains(target),
+          _ => false,
+        },
+      );
 
   /// The body for [call] if no other enters it or if it is less than a call. One
   /// that only fails stays, and so does one of numbers alone, whose own calls
@@ -76,6 +79,7 @@ extension SoleCalls on LeafInliner {
 
   bool _callsAlone(BasicBlock<MirOp> block) =>
       !block.cold &&
+      block.has(.call) &&
       block.definitions.any(
         (d) => switch (d.$2) {
           final StaticCall call when !block.catches(d.$1) => switch (_sole(

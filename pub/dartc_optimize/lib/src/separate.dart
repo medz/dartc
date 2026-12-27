@@ -36,7 +36,6 @@ final class _Parts(final _Entered _loops, final BlockId _header) {
   late final _body = _loops.body;
   late final _graph = _loops.graph;
   late final _loop = _loops.loop(_header);
-  late final _uses = _useCounts(_body);
 
   /// The loop, and the tests that only its exits lead to.
   late final _region = {
@@ -227,7 +226,7 @@ final class _Parts(final _Entered _loops, final BlockId _header) {
     final unread = <ValueId>{
       if (decided)
         for (final v in block.end.inputs)
-          if (_uses[v] == 1) v,
+          if (_body.usesOf(v) == 1) v,
     };
     return (block.end is Branch && !decided ? 1 : 0) +
         block.definitions

@@ -12,43 +12,38 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
     }
   }
   if (limit == 0) return blocks;
-  final reads = Int32List(limit);
-  void read(List<ValueId> values) {
-    for (var i = 0; i < values.length; i++) {
-      final v = values[i];
-      if (v.index < limit) reads[v.index]++;
-    }
-  }
+  return _pruneScalars(blocks, useCounts(blocks, limit));
+}
 
-  for (final b in blocks) {
-    for (final (_, op) in b.definitions) {
-      read(op.inputs);
-    }
-    read(b.end.inputs);
-  }
-  bool unused((ValueId, MirOp) definition) =>
-      reads[definition.$1.index] == 0 &&
-      (definition.$2 is RecordOp || _onlyGives(definition.$2.effects));
+List<BasicBlock<MirOp>> _pruneScalars(
+  List<BasicBlock<MirOp>> blocks,
+  Int32List reads,
+) {
+  bool removable(MirOp op) => op is RecordOp || _onlyGives(op.effects);
   final pending = [
     for (final b in blocks)
       for (final d in b.definitions)
-        if (unused(d)) d,
+        if (reads[d.$1.index] == 0 && removable(d.$2)) d,
   ];
   if (pending.isEmpty) return blocks;
-  final ops = ValueTable<MirOp>(limit);
+  final ops = ValueTable<MirOp>(reads.length);
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
       ops[v] = op;
     }
   }
   while (pending.isNotEmpty) {
-    for (final v in pending.removeLast().$2.inputs) {
+    final (id, removed) = pending.removeLast();
+    // A negative count distinguishes it from an unread effect.
+    reads[id.index] = -1;
+    for (final v in removed.inputs) {
+      // A parameter has no operation, but it too lost a reader.
+      if (v.index >= reads.length || --reads[v.index] != 0) continue;
       final op = ops[v];
-      if (op == null) continue;
-      reads[v.index]--;
-      if (unused((v, op))) pending.add((v, op));
+      if (op != null && removable(op)) pending.add((v, op));
     }
   }
+  bool unused((ValueId, MirOp) d) => reads[d.$1.index] < 0;
   return [
     for (final b in blocks)
       b.definitions.any(unused)

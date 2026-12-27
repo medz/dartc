@@ -12,6 +12,7 @@ const _v = ValueId.new, _b = BlockId.new;
 void main() {
   test('no choice leads to a function that nothing enters', _unentered);
   test('a loop keeps the call before one that nothing enters', _loopUnentered);
+  test('an equal body can bring back a second caller', _twoCallers);
   test('paths that call equal functions are one', () {
     MirFunction callee(Declaration id, int number) => MirFunction(id, [
       BasicBlock(
@@ -64,6 +65,7 @@ void main() {
   test('a call leaves the fields that its function does not write', _writes);
   test('a call that can throw can read all fields', _throws);
   test('a call that only reads is made once until a store', _repeats);
+  test('a caught call supplies a value only where it returned', _caught);
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
   test('nothing follows a call to a function that never returns', _stays);
@@ -267,6 +269,32 @@ void _repeats() {
   }
 }
 
+void _caught() {
+  StaticCall read() => StaticCall(
+    _first,
+    [_v(0)],
+    writes: const (fields: {}, elements: false, repeats: true, reads: null),
+  );
+  final f = MirFunction(_caller, [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [(_v(1), read())],
+      Catch(_v(1), Edge(_b(1)), Edge(_b(2))),
+    ),
+    BasicBlock(_b(1), [], [
+      (_v(2), read()),
+    ], Catch(_v(2), Edge(_b(3)), Edge(_b(4)))),
+    BasicBlock(_b(2), [], [(_v(3), read())], Return(_v(3))),
+    BasicBlock(_b(3), [], [], Return(_v(2))),
+    BasicBlock(_b(4), [], [], Return(_v(0))),
+  ]).optimize();
+  // On success both the second call and its handler go away. The retry
+  // after a throw must still call the function.
+  expect(f.operations.values.whereType<StaticCall>(), hasLength(2));
+  expect(f.blocks.where((b) => b.end is Catch), hasLength(1));
+}
+
 void _passes() {
   for (final (arguments, named) in [
     ([_v(0), _v(1)], _other),
@@ -427,6 +455,38 @@ MirFunction _optimized(List<MirFunction> bodies) {
     inliner.update(result);
   }
   return result;
+}
+
+void _twoCallers() {
+  MirFunction call(Declaration id, MirOp argument) => MirFunction(id, [
+    BasicBlock(_b(0), [], [
+      (_v(0), argument),
+      (_v(1), StaticCall(_other, [_v(0)])),
+    ], Return(_v(1))),
+  ]);
+  final other = MirFunction(_other, [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [(_v(1), IntLiteral(0)), (_v(2), WordEquals(_v(0), _v(1)))],
+      Return(_v(2)),
+    ),
+  ]);
+  final first = call(_first, IntLiteral(1));
+  final second = call(_second, IntLiteral(1));
+  final before = call(_caller, FunctionReference(_first));
+  final after = call(_caller, FunctionReference(_second));
+  final inliner = LeafInliner({
+    for (final f in [other, first, second, before]) f.declaration: f,
+  });
+  inliner
+    ..update(first)
+    ..update(after)
+    ..update(second);
+  // The first body went away, then took the place of the second. Both
+  // that body and the caller still need the function they call.
+  final result = inliner.inlineSole(after, maxValues: 100);
+  expect(result.callees, contains(_other));
 }
 
 void _unentered() {

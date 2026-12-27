@@ -7,16 +7,14 @@ CallWrites? _writesOf(
   MirFunction body, [
   CallWrites? Function(Declaration)? known,
 ]) {
-  final parameters = {for (final (i, p) in body.parameters.indexed) p: i};
-  final made = {
-    for (final b in body.blocks)
-      for (final (id, op) in b.definitions)
-        if (op is NewInstance || op is NewArray) id,
+  bool fresh(ValueId owner) => switch (body.operations[owner]) {
+    NewInstance() || NewArray() => true,
+    _ => false,
   };
   final fields = <(int, int)>{}, reads = <(int, int)>{};
   var elements = false, repeats = true, throws = false;
   void touch(Set<(int, int)> places, ValueId owner, int field) {
-    if (!made.contains(owner)) places.add((parameters[owner] ?? -1, field));
+    if (!fresh(owner)) places.add((body.parameters.indexOf(owner), field));
   }
 
   void pass(Set<(int, int)> from, Set<(int, int)> to, List<ValueId> arguments) {
@@ -31,10 +29,10 @@ CallWrites? _writesOf(
     // A path that nothing takes is no more to be run early than one that throws.
     throws |= b.end is Unreachable;
     // A path that does not return gives nothing to repeat.
-    repeats &=
-        failureIn(b) != null ||
-        b.end is! Catch && b.definitions.every((d) => _repeats(d.$2, known));
+    final returns = repeats && failureIn(b) == null;
+    if (returns && b.end is Catch) repeats = false;
     for (final (_, op) in b.definitions) {
+      if (returns && repeats) repeats = _repeats(op, known);
       final writes = op is StaticCall
           ? op.writes ?? known?.call(op.target)
           : null;
@@ -46,7 +44,7 @@ CallWrites? _writesOf(
         case WriteElement(:final array) ||
             MoveElements(to: final array) ||
             ClearElements(:final array):
-          elements |= !made.contains(array);
+          elements |= !fresh(array);
         case StaticCall(:final arguments) when writes != null:
           pass(writes.fields, fields, arguments);
           elements |= writes.elements;

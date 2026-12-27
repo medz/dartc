@@ -281,13 +281,16 @@ final class _Builder(
   }
 
   /// A cast may observe the object that an expression gives, even through a
-  /// void result.
+  /// void result. An [assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2128-L2136)
+  /// gives its right hand side, so no caller takes the result of a setter.
   void _return(Node expression) {
     final kind = _result;
     if (_future != null) return _exit(_as(_settling(expression), kind));
     if (_void) {
       final value = _expression(expression);
-      return kind == _Value.managed && !_isHidden(value.kind)
+      return kind == _Value.managed &&
+              element is! SetterElement &&
+              !_isHidden(value.kind)
           ? _exit(_toGeneral(value))
           : _finishVoid();
     }
