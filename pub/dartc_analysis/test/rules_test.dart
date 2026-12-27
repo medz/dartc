@@ -4,6 +4,7 @@ import 'support/snippets.dart';
 
 void main() {
   group('exhaustiveness', _testExhaustiveness);
+  group('exhaustiveness', _testNull);
   group('functions', _testFunctions);
   group('extensions', _testExtensions);
 }
@@ -88,6 +89,68 @@ int other(Object value) =>
 
   test('of a class with nothing below it', () {
     expectRules('sealed class None {} Never never(None n) => switch (n) {};');
+  });
+}
+
+void _testNull() {
+  test('of types that have null without a question mark', () {
+    expectRules('''
+import 'dart:async';
+extension type Any(dynamic value) {}
+int any(dynamic value) => switch (value) { null => 0, Object _ => 1 };
+int check(dynamic value) => switch (value) { final v? => 1, null => 0 };
+int more(dynamic value) =>
+    switch (value) { int _ => 2, null => 0, Object _ => 1 };
+int first(List<dynamic> list) => switch (list) {
+  [] => 0,
+  [null, ...] => 1,
+  [Object _, ...] => 2,
+};
+int field((dynamic,) value) => switch (value) { (null,) => 0, (_?,) => 1 };
+int bound<T extends dynamic>(T value) =>
+    switch (value) { null => 0, Object _ => 1 };
+int free<T>(T value) => switch (value) { null => 0, Object _ => 1 };
+int later(FutureOr<dynamic> value) =>
+    switch (value) { null => 0, Object _ => 1 };
+int number(FutureOr<int?> value) => switch (value) {
+  FutureOr<int?> _? => 1,
+  null => 0,
+};
+int check1<T>(T value) => switch (value) { T _? => 1, null => 0 };
+int check2<T extends dynamic>(T value) =>
+    switch (value) { T _? => 1, null => 0 };
+int check3<T extends FutureOr<int?>>(T value) =>
+    switch (value) { T _? => 1, null => 0 };
+int check4<T extends num?>((T, bool) value) => switch (value) {
+  (T _?, _) => 1,
+  (null, true) => 2,
+  (null, false) => 3,
+};
+int check5<T>(T? value) => switch (value) { T _? => 1, null => 0 };
+int inside(Any value) => switch (value) { null => 0, Object _ => 1 };
+int noNull(dynamic value) =>
+    switch (value) { Object _ => 1 }; //! cases do not cover all values
+int noObject(dynamic value) =>
+    switch (value) { null => 0, int _ => 1 }; //! cases do not cover all values
+''');
+  });
+
+  test('of a null check on a type that has null', () {
+    expectRules('''
+import 'dart:async';
+int any(dynamic value) =>
+    switch (value) { dynamic _? => 1 }; //! cases do not cover all values
+int nullable(Object? value) =>
+    switch (value) { dynamic _? => 1 }; //! cases do not cover all values
+int later(FutureOr<int?> value) =>
+    switch (value) { FutureOr<int?> _? => 1 }; //! cases do not cover all values
+int free<T>(T value) =>
+    switch (value) { T _? => 1 }; //! cases do not cover all values
+int bound<T extends FutureOr<int?>>(T value) =>
+    switch (value) { T _? => 1 }; //! cases do not cover all values
+int other<T, S>(T value) =>
+    switch (value) { S _? => 1, null => 0 }; //! cases do not cover all values
+''');
   });
 }
 

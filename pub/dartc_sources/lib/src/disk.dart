@@ -47,6 +47,9 @@ final class Disk(
 
   static String _encoded(String segment) => Uri.encodeComponent(segment);
 
+  /// What the library [from] means by [uri]. A path that starts with a slash
+  /// starts at the libraries of its package, if it is in one.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21104-L21107)
   @override
   Uri resolve(Uri from, String uri) {
     final Uri asked;
@@ -73,6 +76,12 @@ final class Disk(
       return StandardLibraries.nameOf(path);
     }
     if (asked.hasScheme && !asked.isScheme('file')) return asked;
+    if (from.isScheme('package') &&
+        asked.hasAbsolutePath &&
+        !asked.hasScheme &&
+        !asked.hasAuthority) {
+      return Uri.parse('package:${from.pathSegments.first}${asked.path}');
+    }
     return nameOf((fileOf(from) ?? from).resolveUri(asked));
   }
 
