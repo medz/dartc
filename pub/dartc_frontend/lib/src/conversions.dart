@@ -375,6 +375,47 @@ extension on _Builder {
         : _null;
   }
 
+  /// The value of [node], one of those that the expression [whole] can have.
+  _Typed _arm(Node node, Node whole) {
+    final value = _expression(node);
+    _showAs(_typeOf(whole), value, node);
+    return value;
+  }
+
+  /// Notes that a program has [value], which [node] gives, as an object of any
+  /// [type], if that is a function or has some. The libraries keep others as
+  /// objects, but do not show them.
+  void _showAs(DartType type, _Typed value, [Node node = .none]) {
+    type = scope.resolve(type);
+    if (type is! DynamicType && !type.isDartCoreObject) return;
+    _showParts(value, node);
+    if (value.kind case final _Functions kind) _show(kind);
+  }
+
+  /// Notes that a program shows the functions which [value] has as elements or
+  /// fields, as far as its type tells.
+  void _showParts(_Typed value, Node node) {
+    if (value.kind is _Functions) return;
+    final type = node.isNone ? value.type : scope.resolve(_typeOf(node));
+    if (type != null) _showIn(type);
+  }
+
+  void _showIn(DartType type) {
+    if (sources._declared(type) case final _Functions kind) return _show(kind);
+    if (type is InterfaceType) type.typeArguments.forEach(_showIn);
+    if (type is RecordType) {
+      for (final field in [...type.positionalFields, ...type.namedFields]) {
+        _showIn(field.type);
+      }
+    }
+  }
+
+  void _show(_Functions kind) {
+    if (!sources.libraries.standard.contains(routine.element.library)) {
+      closures.shows.add(kind);
+    }
+  }
+
   /// What [test], which was just made, always gives, or null if that depends.
   bool? _answerOf(ValueId test) => switch (_constantOf(test)) {
     final known? => known != 0,
@@ -404,6 +445,7 @@ extension on _Builder {
   /// a dynamic check unboxes the value for a setter or variable.
   ({_Typed result, _Typed checked}) _incoming(Node rhs, DartType type) {
     final value = _expression(rhs);
+    _showAs(type, value, rhs);
     return (
       result: value,
       checked: _checked(type, value, own: scope.resolve(_typeOf(rhs))),

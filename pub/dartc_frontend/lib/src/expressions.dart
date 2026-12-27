@@ -66,8 +66,8 @@ extension on _Builder {
         final parts = source.tree.rightPlace(node);
         return _arms(
           _condition(left),
-          () => _expression(source.tree.nodeAt(parts, 0)),
-          () => _expression(source.tree.nodeAt(parts, 1)),
+          () => _arm(source.tree.nodeAt(parts, 0), node),
+          () => _arm(source.tree.nodeAt(parts, 1), node),
           _modified(node),
         );
       case .isType || .isNotType:

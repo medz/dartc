@@ -99,7 +99,7 @@ extension on _Builder {
     final value = _expression(source.left(node));
     final cases = source.all(source.tree.rightPlace(node));
     final variables = _modified(node);
-    if (_switchedBetween(cases, value, variables) case final paths?) {
+    if (_switchedBetween(node, cases, value, variables) case final paths?) {
       return _joinValues(variables, paths);
     }
     final reads = _PatternReads(source);
@@ -114,7 +114,7 @@ extension on _Builder {
         m.refuted = .never;
       }
       if (_matches(m, pattern, value)) {
-        final result = _normal(() => _expression(source.right(c)));
+        final result = _normal(() => _arm(source.right(c), node));
         if (result != null) {
           results.add((_current, result, _values(variables)));
         }
@@ -125,9 +125,10 @@ extension on _Builder {
     return _joinValues(variables, results);
   }
 
-  /// The ends of the [cases] of a switch expression if [_dense] finds the one
+  /// The ends of the [cases] of the switch expression [node] if [_dense] finds the one
   /// that matches.
   List<(OpenBlock, _Typed, List<ValueId>)>? _switchedBetween(
+    Node node,
     List<Node> cases,
     _Typed value,
     List<Element> variables,
@@ -146,7 +147,7 @@ extension on _Builder {
       _joinPaths(variables, [
         for (final (b, values, _) in ways[i]) (b, values),
       ]);
-      final result = _normal(() => _expression(source.right(c)));
+      final result = _normal(() => _arm(source.right(c), node));
       if (result != null) results.add((_current, result, _values(variables)));
     }
     return results;

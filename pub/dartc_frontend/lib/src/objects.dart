@@ -63,6 +63,9 @@ extension on _Builder {
         (resolved is! MethodElement || !_instanceMember(resolved))) {
       throw const _OutsideSlice();
     }
+    if (name == 'toString' || name == 'join') {
+      _showParts(receiver, target ?? .none);
+    }
     if (name == 'toString' &&
         source.values(node).isEmpty &&
         (target == null || source.kind(target) != .superExpression) &&
