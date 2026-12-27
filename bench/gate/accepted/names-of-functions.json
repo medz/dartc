@@ -1,6 +1,6 @@
 {
   "why": "The text of a function tells its name and type again, which 0.8.0 lost by oversight. It is the only way to the name. The growth is the code that finds which functions a program can show. A program that shows none does not grow by a byte.",
   "bytes": {
-    "dartc": 6912
+    "dartc": 7832
   }
 }

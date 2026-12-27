@@ -392,12 +392,21 @@ extension on _Builder {
     if (value.kind case final _Functions kind) _show(kind);
   }
 
-  /// Notes that a program shows the functions which [value] has as elements.
+  /// Notes that a program shows the functions which [value] has as elements or
+  /// fields, as far as its type tells.
   void _showParts(_Typed value, Node node) {
+    if (value.kind is _Functions) return;
     final type = node.isNone ? value.type : scope.resolve(_typeOf(node));
-    if (type is! InterfaceType) return;
-    for (final type in type.typeArguments) {
-      if (sources._declared(type) case final _Functions kind) _show(kind);
+    if (type != null) _showIn(type);
+  }
+
+  void _showIn(DartType type) {
+    if (sources._declared(type) case final _Functions kind) return _show(kind);
+    if (type is InterfaceType) type.typeArguments.forEach(_showIn);
+    if (type is RecordType) {
+      for (final field in [...type.positionalFields, ...type.namedFields]) {
+        _showIn(field.type);
+      }
     }
   }
 

@@ -420,10 +420,10 @@ extension on _Builder {
     ]);
   }
 
-  /// The name of the function [e] with that of the class around it, or an
-  /// empty one if it is local.
+  /// The name of the function [e], with that of the class around it. It is
+  /// empty for a function expression.
   String _nameOf(ExecutableElement e) {
-    if (e is LocalFunctionElement) return '';
+    if (e is LocalFunctionElement) return e.name;
     final around = e.enclosingElement?.name ?? '';
     return around == '' ? e.name : '$around.${e.name}';
   }

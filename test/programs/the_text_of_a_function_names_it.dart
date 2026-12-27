@@ -21,6 +21,9 @@ void another() {}
 void inList() {}
 void joined() {}
 void logged() {}
+void nested() {}
+void inRecord() {}
+void deep() {}
 T same<T>(T value) => value;
 
 void show(Object? object) => print(object);
@@ -65,4 +68,11 @@ void main() {
   print(<Function>[inList].toString());
   print(<Function>[joined].join());
   <void Function(Object)>[show, print].first(logged);
+  print({'GET': (nested, 'doc')});
+  print([(1, field: inRecord)]);
+  print({
+    'a': {
+      'b': [deep],
+    },
+  });
 }
