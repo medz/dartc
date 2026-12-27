@@ -29,6 +29,7 @@ Future<CommandImage> buildExecutable(
   String? packages,
   Map<String, List<String>>? sources,
   bool splits = false,
+  bool tracesErrors = false,
   Times? times,
 }) async {
   // Its frame ends before the functions are selected, and the analysis with it.
@@ -42,7 +43,7 @@ Future<CommandImage> buildExecutable(
     );
     sources?.addAll(program.imported);
     times?.end('read and check');
-    final plan = _plan(options, splits: splits);
+    final plan = _plan(options, splits: splits, tracesErrors: tracesErrors);
     await plan.readCommand(program);
     times?.end('translate');
     return plan;
@@ -108,12 +109,17 @@ Future<(ObjectPlan, String header)> _readLibrary(
   return (plan, header);
 }
 
-ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(
+ObjectPlan _plan(
+  CompileOptions options, {
+  bool splits = false,
+  bool tracesErrors = false,
+}) => ObjectPlan(
   target: options.target,
   simplifies: options.optimize,
   threads: options.threads,
   checksAssertions: options.enableAsserts,
   collectsAlways: options.collectsAlways,
+  tracesErrors: tracesErrors,
   splits: splits,
 );
 

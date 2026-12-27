@@ -1,0 +1,6 @@
+{
+  "why": "dartc run and dartc test build programs that report an uncaught error with its stack trace, which the main isolate left out. What dartc build makes does not grow by a byte.",
+  "bytes": {
+    "dartc": 856
+  }
+}

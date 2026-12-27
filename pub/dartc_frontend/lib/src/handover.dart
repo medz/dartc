@@ -28,6 +28,7 @@ extension on LibraryMir {
       features: _features?.facts,
       scalarFunctions: _scalarFunctions,
       readsTraces: readsTraces,
+      tracesErrors: tracesErrors,
       startsIsolates: startsIsolates,
       servesHandles: servesHandles,
       initial: {

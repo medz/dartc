@@ -149,6 +149,7 @@ final class LibraryMir(
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
   final bool checksAssertions = false,
+  final bool tracesErrors = false,
 
   /// Whether what the program imports deferred is loaded while it runs.
   bool splits = false,
@@ -492,7 +493,7 @@ final class LibraryMir(
   late final _failures = _Failures(this);
 
   /// Whether some code can read the trace of a throw.
-  bool readsTraces = false;
+  late bool readsTraces = tracesErrors;
 
   /// Whether C has functions for handles, which can also throw.
   bool servesHandles = false;

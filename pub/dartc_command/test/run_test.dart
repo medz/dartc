@@ -52,6 +52,42 @@ Future<Process> _run(String source, [List<String> arguments = const []]) {
 void _expectNothingLeft() =>
     expect(Directory('${_work.path}/programs').listSync(), isEmpty);
 
+/// What ends a program is told with the calls that led to it.
+void _uncaughtErrors() {
+  for (final (name, body, report) in [
+    ('of a call', 'dig(3 + arguments.length);', 'none\n#0 dig\n'),
+    ('later', "Future(() => dig(3)); Future(() {});", 'none\n#0 dig\n'),
+    ('from a failed check', 'list[3];', 'RangeError'),
+    ('without a text', 'throw Silent();', '\n#0 main\n'),
+    (
+      'with a trace of its own',
+      "Error.throwWithStackTrace('none', StackTrace.fromString('given'));",
+      'none\ngiven\n',
+    ),
+    (
+      'with a trace without a text',
+      "Error.throwWithStackTrace('none', Silent());",
+      'none\n',
+    ),
+  ]) {
+    test('an uncaught error $name is reported', () async {
+      final process = await _run('''
+final list = [1];
+void dig(int depth) { if (depth == 0) throw 'none'; dig(depth - 1); }
+class Silent implements StackTrace { String toString() => throw 'no text'; }
+void main(List<String> arguments) { $body }
+''');
+      final errors = process.stderr.transform(utf8.decoder).join();
+      await process.stdout.drain<void>();
+      final text = await errors;
+      expect(text, startsWith('Unhandled exception'));
+      expect(text, contains(report));
+      if (!body.contains('WithStackTrace')) expect(text, contains('\n#0 '));
+      expect(await process.exitCode, 1);
+    });
+  }
+}
+
 void main() {
   setUp(() {
     _work = Directory.systemTemp.createTempSync('dartc-run-test-');
@@ -100,6 +136,8 @@ void main() {
     expect(await process.exitCode, 143);
     _expectNothingLeft();
   });
+
+  _uncaughtErrors();
 
   for (final (name, source, code) in [
     (

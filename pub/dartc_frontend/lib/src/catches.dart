@@ -106,9 +106,9 @@ extension on _Builder {
   }
 
   /// Ends the path by throwing [caught]. Only the object of a [failure] is
-  /// reported without asking for its text.
+  /// reported without asking for its text, unless the report has a trace.
   void _throw(_Caught caught, [_Failure? failure]) {
-    if (failure == null) {
+    if (failure == null || sources.tracesErrors) {
       _deferred(uncaughtObject, const [_Value.managed], _Value.nullValue, (
         f,
         _,

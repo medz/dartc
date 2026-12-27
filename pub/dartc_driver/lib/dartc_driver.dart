@@ -102,6 +102,9 @@ final class ObjectPlan({
   final bool checksAssertions = false,
   final bool collectsAlways = false,
 
+  /// Whether the report of an error that ends the program has its trace.
+  final bool tracesErrors = false,
+
   /// Whether a command loads what it imports deferred from files.
   final bool splits = false,
 }) {
@@ -129,6 +132,7 @@ final class ObjectPlan({
     foreign: foreign,
     entry: entry,
     checksAssertions: checksAssertions,
+    tracesErrors: tracesErrors,
     splits: splits,
   );
 

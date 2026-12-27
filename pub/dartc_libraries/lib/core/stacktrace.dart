@@ -24,6 +24,15 @@ StackTrace? _onItsWay;
 void _keepTrace(StackTrace? trace) => _onItsWay = trace;
 StackTrace? _keptTrace() => _onItsWay;
 
+/// The text of this trace for the report of an error that ends the program.
+String _reportedTrace() {
+  try {
+    return '$_onItsWay\n';
+  } catch (_) {
+    return '';
+  }
+}
+
 /// The calls that had not returned when it was made, the last one first. C
 /// around them ends it. Most traces are never read, so it only keeps where the
 /// calls return to.

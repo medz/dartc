@@ -94,13 +94,18 @@ void _reads() {
   expect(read('@Skip() int a = 1;').skipped, isNull);
 }
 
-/// Tests a package with files that pass, fail, end and are not for here.
-Future<void> _runs() async {
+/// Gives the package to test the packages of this one.
+Future<void> _copyPackages() async {
   final packages = await Isolate.packageConfig;
   final tool = Directory('${_work.path}/.dart_tool')..createSync();
   for (final name in ['package_config.json', 'package_graph.json']) {
     File.fromUri(packages!.resolve(name)).copySync('${tool.path}/$name');
   }
+}
+
+/// Tests a package with files that pass, fail, end and are not for here.
+Future<void> _runs() async {
+  await _copyPackages();
   _write('test/passes_test.dart', '''
 import 'dart:io';
 import 'dart:isolate';
@@ -128,6 +133,10 @@ void main() => test('waits', () => Completer<void>().future);
 import 'dart:io';
 import 'package:test/test.dart';
 void main() => test('ends', () => exit(0));
+''');
+  _write('test/throws_test.dart', '''
+void dig(int depth) => depth == 0 ? throw 'early' : dig(depth - 1);
+void main() => dig(2);
 ''');
   // The tests of another package run in its directory.
   _write('other/pubspec.yaml', 'name: other');
@@ -164,9 +173,12 @@ import 'package:nowhere/nowhere.dart';
       '${path}ends_test.dart: The process ended with exit code 0 before '
           'its tests did.',
       '${path}web_test.dart: skipped, only for browser',
-      '2 of 4 files failed:',
+      'early',
+      '#0 dig',
+      '3 of 5 files failed:',
       '  ${path}ends_test.dart',
       '  ${path}fails_test.dart',
+      '  ${path}throws_test.dart',
     ]),
   );
   expect('${run.stdout}', contains('Test timed out after 0.1 seconds.'));
