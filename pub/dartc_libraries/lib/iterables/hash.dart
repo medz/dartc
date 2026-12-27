@@ -332,25 +332,22 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
 
   /// Removes the keys whose index satisfies [test].
   void removeIndices(bool Function(int index) test) {
-    final changes = _changes;
-    final doomed = Bytes((_used + 7) >> 3);
-    var last = -1;
-    for (var i = 0; i < _used; i++) {
-      if (!isLive(i)) continue;
-      if (test(i)) {
-        last = i;
+    final changes = _changes, used = _used;
+    final doomed = Bytes((used + 7) >> 3);
+    var gone = 0;
+    for (var i = 0; i < used; i++) {
+      if (!isLive(i) || test(i)) {
+        gone++;
         doomed.set8(i >> 3, doomed.getUint8(i >> 3) | 1 << (i & 7));
       }
       checkChanges(changes);
     }
-    if (last >= 0) _removeAll(doomed, last);
+    if (gone != _gone) _removeAll(doomed, gone);
   }
 
-  /// Removes the keys marked in [doomed].
-  void _removeAll(Bytes doomed, int last) {
-    for (var i = last; i >= 0; i--) {
-      if (_isRemoved(doomed, i)) _mark(i);
-    }
+  void _removeAll(Bytes doomed, int gone) {
+    _removed = doomed;
+    _gone = gone;
     _rebuild(_packKeys(count), count);
   }
 
