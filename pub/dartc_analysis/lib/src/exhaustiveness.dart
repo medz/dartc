@@ -130,6 +130,22 @@ final class Exhaustiveness(final Program _program, final SourceFile _file) {
       for (final b in others) ?_common(a, b),
   ];
 
+  /// The parts of [space] without null, which only a type with null has.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L469-L480)
+  List<Space> withoutNull(Space space) {
+    final type = _subtypes.nonNull(space.type);
+    final own = Space(type, restriction: space.restriction, parts: space.parts);
+    if (_subtypes.isObject(type)) return [own];
+    return switch (_types.kind(type)) {
+      // Its bound has more values than the type parameter.
+      .variable || .promoted => const [],
+      _ => [
+        for (final part in _parted(own, const []) ?? const <Space>[])
+          ...withoutNull(part),
+      ],
+    };
+  }
+
   Space? _common(Space a, Space b) {
     final TypeId type;
     if (_subtypes.isSubtype(a.type, b.type)) {
@@ -180,6 +196,8 @@ final class Exhaustiveness(final Program _program, final SourceFile _file) {
         return [erased(_program.lookup.interfaceOf(type))];
       case .never:
         return const [];
+      case .dynamicType || .voidType:
+        return [_program.headers.objectType, TypeId.nullType];
       case .nullable:
         return [erased(_types.partOf(type)), TypeId.nullType];
       case .futureOr:

@@ -34,12 +34,7 @@ extension on Inference {
       case .nullCheckPattern:
         return [
           for (final space in _spacesOf(left))
-            if (!_subtypes.isNull(space.type))
-              Space(
-                _subtypes.nonNull(space.type),
-                restriction: space.restriction,
-                parts: space.parts,
-              ),
+            ..._exhaustiveness.withoutNull(space),
         ];
       case .nullAssertPattern:
         return [..._spacesOf(left), const Space(TypeId.nullType)];
