@@ -3,12 +3,19 @@ import 'dart:typed_data';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart'
-    show divideTrips, jobRecord, rangeRecord;
+    show
+        allocateBuffer,
+        allocateBytes,
+        divideTrips,
+        heapFormat,
+        jobRecord,
+        rangeRecord;
 
 import 'unused.dart';
 
 part 'counted_loop.dart';
 part 'divided_loops.dart';
+part 'exact_sums.dart';
 part 'lane_folds.dart';
 part 'lane_choices.dart';
 part 'lane_shifts.dart';
@@ -40,10 +47,20 @@ LirFunction widenLoops(
   ];
   if (wide.isEmpty) return function;
   final names = _Names(function.valueLimit, function.blockLimit);
-  final ways = {
-    for (final loop in wide)
-      loop.before.id: _Widening(loop, names, orders, division).build(),
-  };
+  final ways = BlockTable<List<BasicBlock<WordOp>>>();
+  for (final loop in wide) {
+    if (loop.floating != null) loop._reuse(names, ways, wide);
+  }
+  for (final loop in wide) {
+    if (loop.floating != null || ways[loop.before.id] != null) continue;
+    final width = loop.width;
+    if (width.bytes % loop.step != 0) continue;
+    // The work around the lanes costs as much as so few trips.
+    if (loop.most case final most? when most < 8 * loop.step) continue;
+    final widening = _Widening(loop, names, orders, division, width);
+    if (widening.build() case final built?) ways[loop.before.id] = built;
+  }
+  if (wide.every((loop) => ways[loop.before.id] == null)) return function;
   // The end of a trip can pass on a word that nothing reads, which no lanes do.
   return LirFunction(
     function.declaration,
@@ -57,6 +74,12 @@ LirFunction widenLoops(
 final class _Names(var int _value, var int _block) {
   ValueId value() => ValueId(_value++);
   BlockId block() => BlockId(_block++);
+
+  ValueId add(List<(ValueId, WordOp)> out, WordOp op) {
+    final id = value();
+    out.add((id, op));
+    return id;
+  }
 }
 
 /// Where a trip reads or writes one element.
@@ -89,6 +112,7 @@ final class _Widening(
   final _Names _names,
   final LaneOrders _orders,
   final LoopDivision? _division,
+  final AccessWidth _width,
 ) {
   /// What the loop reads that no trip changes, and what each trip does.
   final _ahead = <(ValueId, WordOp)>[], _trip = <(ValueId, WordOp)>[];
@@ -112,10 +136,9 @@ final class _Widening(
   final _masks = <ValueId, _Mask>{};
 
   /// Words that have to be numbers of an element, and the least of those.
-  final _within = <(ValueId, int)>{};
+  final _within = <(ValueId, int)>[];
   final _turned = <ValueId, ValueId>{};
   final _accesses = <_Access>[];
-  late final AccessWidth _width;
 
   /// How many times sixteen bytes a trip takes, and which of these come next.
   /// A processor can start four additions before the first one is done, which
@@ -134,20 +157,16 @@ final class _Widening(
   /// A processor starts about eight operations in a cycle and one trip.
   bool get _isShort {
     final tested = {for (final test in _loop.tests) test.condition};
-    final work = _loop.definitions.where(
-      (d) => !tested.contains(d.$1) && _loop.linear(d.$1) == null,
-    );
-    return work.length <= 5;
+    var work = 0;
+    for (final (v, _) in _loop.definitions) {
+      if (!tested.contains(v) && _loop.linear(v) == null && ++work > 5) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  final _sums = <_Sum, List<_Part>>{};
-
-  /// What the vectors of a trip add to a word.
-  final _added = <_Sum, List<_Lanes>>{};
   final _ways = <ValueId, _Lanes>{};
-
-  /// Whether the numbers of a fold have a sign in their lanes.
-  final _signs = <_Sum, bool>{};
 
   /// How many bytes an access moves on where the counter goes up by one.
   late final _unit = _width.bytes ~/ _loop.step;
@@ -159,16 +178,6 @@ final class _Widening(
   /// has to follow the other.
   List<BasicBlock<WordOp>>? build() {
     final definitions = _loop.definitions;
-    final ops = definitions.map((d) => d.$2);
-    final width =
-        ops.whereType<StoreWord>().firstOrNull?.width ??
-        ops.whereType<LoadWord>().firstOrNull?.width;
-    if (width == null) return null;
-    if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
-    if (width.bytes % _loop.step != 0) return null;
-    // What is around the lanes takes as long as so few trips.
-    if (_loop.most case final most? when most < 8 * _loop.step) return null;
-    _width = width;
     for (; _vector < _vectors; _vector++) {
       for (final known in [
         _lanes,
@@ -182,7 +191,9 @@ final class _Widening(
       }
       if (!definitions.every((d) => _step(d.$1, d.$2))) return null;
     }
-    _added.forEach(_addAcross);
+    for (final sum in _loop.sums) {
+      if (sum.added case final added?) _addAcross(sum, added);
+    }
     final distances = <_Linear>[];
     for (final (i, first) in _accesses.indexed) {
       for (final second in _accesses.skip(i + 1)) {
@@ -374,9 +385,10 @@ final class _Widening(
 
   _Lanes? _inLanes(ValueId v, {bool floating = false}) {
     if (_lanes[v] case final lanes?) return lanes;
-    if (_loop.linear(v)?.steps != 0) return null;
+    final linear = _loop.linear(v);
+    if (linear == null || linear.steps != 0) return null;
     return (floating ? _repeatedFloats : _repeated).putIfAbsent(v, () {
-      final word = _sum(_loop.linear(v)!, _ahead);
+      final word = _sum(linear, _ahead);
       return _Lanes(
         _add(_ahead, RepeatLane(word, _width, floating: floating)),
         switch (_loop[v]) {
@@ -396,11 +408,7 @@ final class _Widening(
     isAhead: true,
   );
 
-  ValueId _add(List<(ValueId, WordOp)> out, WordOp op) {
-    final id = _names.value();
-    out.add((id, op));
-    return id;
-  }
+  ValueId _add(List<(ValueId, WordOp)> out, WordOp op) => _names.add(out, op);
 
   /// What [condition], a comparison that no trip changes, is before the loop.
   ValueId _test(ValueId condition, List<(ValueId, WordOp)> out) {
@@ -443,7 +451,7 @@ final class _Widening(
 
     // What the last trip that a step takes together tests beyond the first.
     final reach = 16 * _vectors ~/ _unit - _loop.step + _loop.ahead;
-    final start = _loop.entered[_loop.counter]!;
+    final start = _loop.startOf(_loop.counter);
     final ValueId through;
     if (_loop[start] case ConstI64(:final bits)
         when bits >= 0 && bits < 1 << 62) {
@@ -517,7 +525,7 @@ final class _Widening(
     return (first: first, end: end, entry: entry);
   }
 
-  List<_Part> get _parts => [for (final parts in _sums.values) ...parts];
+  List<_Part> get _parts => [for (final sum in _loop.sums) ...sum.parts];
 
   /// The wide loop, whose counter stops at [end], and the way from it into the
   /// one that was there.
@@ -528,7 +536,7 @@ final class _Widening(
     final reached = {
       _loop.counter: shift == 0 ? next : _add(out, ShiftRightI64(next, shift)),
       for (final sum in _loop.sums)
-        sum.parameter: _total(sum, _loop.entered[sum.parameter]!, out),
+        sum.parameter: _total(sum, _loop.startOf(sum.parameter), out),
     };
     return [round, BasicBlock(rest, const [], out, Jump(_goOn(reached)))];
   }

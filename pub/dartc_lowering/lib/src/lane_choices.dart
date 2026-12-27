@@ -57,7 +57,8 @@ extension on _Widening {
         if (!_fits(left, signed, asks) || !_fits(right, signed, asks)) continue;
         for (final _Lanes(:range, :fixed) in [left, right]) {
           if (range == null) {
-            _within.add((fixed!, _numbersOf(signed: signed).$1));
+            final entry = (fixed!, _numbersOf(signed: signed).$1);
+            if (!_within.contains(entry)) _within.add(entry);
           }
         }
         return signed;
@@ -127,44 +128,35 @@ extension on _Widening {
 
   bool _accumulate(_Sum sum) {
     if (sum.fold.picks) return _pick(sum);
-    if (_width != .word && sum.fold == .add) {
-      final parts = _addends(sum, sum.next);
-      (_added[sum] ??= []).addAll(parts ?? const []);
-      return parts != null && parts.every((p) => _agree(p, p) != null);
-    }
+    if (_width != .word && sum.fold == .add) return _addends(sum, sum.next);
     final added = _addedTo(sum, sum.next);
     if (added == null) return false;
     if (_width != .word) {
       final signed = _agree(added, added);
       if (signed == null) return false;
-      _signs[sum] = signed;
+      sum.signed = signed;
     }
-    final part = _names.value();
-    (_sums[sum] ??= []).add(
-      _Part(
-        part,
-        first: _number(sum.fold.none).id,
-        next: _add(_trip, BinaryLanes(sum.fold.lanes, _width, part, added.id)),
-      ),
-    );
+    _part(sum, _number(sum.fold.none).id, added.id);
     return true;
   }
 
-  /// All that a trip adds one after the other up to [v], since the lanes of
-  /// narrow elements have no room for more than one.
-  List<_Lanes>? _addends(_Sum sum, ValueId v) {
-    if (v == sum.parameter) return const [];
+  /// Append in trip order. Narrow lanes can carry only one addition.
+  bool _addends(_Sum sum, ValueId v) {
+    if (v == sum.parameter) return true;
+    final _Lanes? added;
     switch (_loop[v]) {
       case CopyI64(:final value):
         return _addends(sum, value);
       case AddI64(:final left, :final right):
         final (way, other) = _split(sum, left, right);
-        final before = _addends(sum, way), added = _inLanes(other);
-        return before == null || added == null ? null : [...before, added];
+        if (!_addends(sum, way)) return false;
+        added = _inLanes(other);
       default:
-        final added = _addedTo(sum, v);
-        return added == null ? null : [added];
+        added = _addedTo(sum, v);
     }
+    if (added == null || _agree(added, added) == null) return false;
+    (sum.added ??= []).add(added);
+    return true;
   }
 
   /// The one of two operands that leads to what [sum] was, and the other one.
@@ -202,43 +194,34 @@ extension on _Widening {
 
   /// Carries the least or the greatest number so far in each lane.
   bool _pick(_Sum sum) {
-    final condition = _loop[_loop.test(_choiceOf(sum.next)).$1]! as CompareI64;
-    final CompareI64(:left, :right) = condition;
-    final first = _inLanes(_loop.entered[sum.parameter]!)!;
-    final read = _inLanes(left == sum.parameter ? right : left);
+    final first = _inLanes(_loop.startOf(sum.parameter))!;
+    final read = _inLanes(sum.pick!);
     if (read == null) return false;
     final signed = _agree(first, read);
     if (signed == null || sum.unsigned && _width != .word) return false;
     final unsigned = sum.unsigned || !signed;
-    _signs[sum] = !unsigned;
+    sum.signed = !unsigned;
     final turns = unsigned && !_orders.unsigned;
-    final part = _names.value();
-    final next = turns ? _turn(read) : read.id;
-    (_sums[sum] ??= []).add(
-      _Part(
-        part,
-        first: turns ? _turn(first) : first.id,
-        next: _fold(sum, _trip, part, next),
-      ),
-    );
+    _part(sum, turns ? _turn(first) : first.id, turns ? _turn(read) : read.id);
     return true;
   }
 
-  ValueId _choiceOf(ValueId v) => switch (_loop[v]) {
-    CopyI64(:final value) => _choiceOf(value),
-    SelectI64(:final condition) => condition,
-    final op => throw StateError('No choice: $op'),
-  };
+  void _part(_Sum sum, ValueId first, ValueId added) {
+    final part = _names.value();
+    sum.parts.add(
+      _Part(part, first: first, next: _fold(sum, _trip, part, added)),
+    );
+  }
 
   /// The lanes in which the parts of [sum] are.
-  AccessWidth _partsOf(_Sum sum) => _added.containsKey(sum) ? .word : _width;
+  AccessWidth _partsOf(_Sum sum) => sum.added != null ? .word : _width;
 
   /// Two parts of [sum] in lanes as one.
   ValueId _fold(_Sum sum, List<(ValueId, WordOp)> out, ValueId a, ValueId b) {
     if (!sum.fold.picks) {
       return _add(out, BinaryLanes(sum.fold.lanes, _partsOf(sum), a, b));
     }
-    final unsigned = !_signs[sum]! && _orders.unsigned;
+    final unsigned = !sum.signed && _orders.unsigned;
     final LaneArithmetic order = unsigned ? .greaterUnsigned : .greater;
     final above = _add(out, BinaryLanes(order, _width, b, a));
     return _add(
@@ -274,15 +257,9 @@ extension on _Widening {
       final by = _add(_ahead, RepeatLane(_add(_ahead, ConstI64(over)), .word));
       words.last = _add(_trip, BinaryLanes(.subtract, .word, words.last, by));
     }
-    _sums[sum] = [
-      for (final added in words)
-        if (_names.value() case final part)
-          _Part(
-            part,
-            first: _number(0).id,
-            next: _add(_trip, BinaryLanes(.add, .word, part, added)),
-          ),
-    ];
+    for (final added in words) {
+      _part(sum, _number(0).id, added);
+    }
   }
 
   bool _fitsInOne(_Lanes a, _Lanes b) {
@@ -297,7 +274,7 @@ extension on _Widening {
 
   /// The sum after the wide loop, which adds up from [start].
   ValueId _total(_Sum sum, ValueId start, List<(ValueId, WordOp)> out) {
-    final lanes = _sums[sum]!
+    final lanes = sum.parts
         .map((s) => s.next)
         .reduce((a, b) => _fold(sum, out, a, b));
     if (_partsOf(sum) != .word) {
@@ -338,7 +315,7 @@ extension on _Widening {
     for (var half = 8; half >= _width.bytes; half ~/= 2) {
       all = _fold(sum, out, all, _add(out, HighLanes(all, half)));
     }
-    final signed = _signs[sum]!;
+    final signed = sum.signed;
     if (sum.fold.picks && !signed && !_orders.unsigned) {
       all = _add(out, BinaryLanes(.xor, _width, all, _middle));
     }

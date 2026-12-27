@@ -118,7 +118,7 @@ extension on _Widening {
         sum.parameter: _add(
           code,
           AddI64(
-            _loop.entered[sum.parameter]!,
+            _loop.startOf(sum.parameter),
             _add(code, LoadWord(job, .word, jobRecord.result)),
           ),
         ),

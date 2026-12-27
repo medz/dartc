@@ -58,13 +58,13 @@ Set<_PlaceKind> _readAgain(MirFunction body) {
   final found = <_PlaceKind>{}, read = <_PlaceKind>{}, again = <_PlaceKind>{};
   var loops = false;
   for (final b in body.blocks) {
+    loops = loops || b.end.edges.any((e) => e.block.index <= b.id.index);
     for (final (_, op) in b.definitions) {
       final kind = _PlaceKind.used(op);
       if (kind == null) continue;
       if (op is! WriteField && op is! WriteElement) read.add(kind);
-      if (!found.add(kind) && read.contains(kind)) again.add(kind);
+      if (!loops && !found.add(kind) && read.contains(kind)) again.add(kind);
     }
-    loops |= b.end.edges.any((e) => e.block.index <= b.id.index);
   }
   return loops ? read : again;
 }
@@ -170,13 +170,6 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
     return homes;
   }
 
-  /// The fields that the function reads.
-  late final _read = {
-    for (final b in graph.body.blocks)
-      for (final (_, op) in b.definitions)
-        if (op case ReadField(:final field)) field,
-  };
-
   /// The places outside of spans that the blocks of [loop] read, each with
   /// the last read of it.
   Map<_Place, MirOp> reads(Set<BlockId> loop) => _reads[loop] ??= {
@@ -224,19 +217,19 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 /// way if at most one of them does not know it. That one reads it instead.
 /// A cold way to a join in a loop reads again what it lost, the others still
 /// know and that loop reads.
-final class _KnownReads(final MirFunction _source) {
+final class _KnownReads(final MirFunction _source, [Set<_PlaceKind>? kinds]) {
+  final _kinds = kinds ?? _readAgain(_source);
   late final _graph = _LoopGraph(_source);
   late final _loops = _Loops(_graph, _source.dominators);
-  late final _kinds = _readAgain(_source);
   final aliases = <ValueId, ValueId>{};
-  final _out = <BlockId, _Known>{};
+  late BlockTable<_Known> _out;
   final _parameters = <BlockId, Map<_Place, ValueId>>{};
 
   /// The reads that blocks make for a parameter of the only one that follows.
   final _ahead = <BlockId, List<(ValueId, MirOp)>>{};
 
   /// When each new object was made.
-  final _made = <ValueId, int>{};
+  final _made = ValueTable<int>();
   late var _next = _source.valueLimit;
   var _time = 0;
 
@@ -320,7 +313,7 @@ final class _KnownReads(final MirFunction _source) {
 
   void _follow({required bool propose}) {
     aliases.clear();
-    _out.clear();
+    _out = BlockTable<_Known>(_source.blockLimit);
     for (final id in _loops.dominators.order) {
       final known = _entering(id, propose);
       for (final (v, op) in _graph.blocks[id]!.definitions) {
@@ -335,7 +328,7 @@ final class _KnownReads(final MirFunction _source) {
 
   _Known _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
-    final known = _Known(_out[sources.firstOrNull?.id]);
+    final known = _Known(sources.isEmpty ? null : _out[sources.first.id]);
     if (sources.length == 1 && _loops.blocks(id).isEmpty) return known;
     final others = [
       for (var i = 1; i < sources.length; i++) _out[sources[i].id],
@@ -345,7 +338,7 @@ final class _KnownReads(final MirFunction _source) {
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
     if (propose) {
       if (changes != null) {
-        for (final place in known.carried(others, changes, _loops._read)) {
+        for (final place in known.carried(others, changes)) {
           _carry(id, place);
         }
       }
@@ -447,10 +440,14 @@ final class _KnownReads(final MirFunction _source) {
   }
 
   void _step(_Known known, ValueId v, MirOp op) {
+    if (op is NewInstance) {
+      _made[v] = _time;
+      return;
+    }
     final kind = _PlaceKind.used(op);
     final isFollowed = kind != null && _kinds.contains(kind);
-    if (_readPlace(op) case final read?) {
-      if (!isFollowed) return;
+    final read = isFollowed ? _readPlace(op) : null;
+    if (read != null) {
       final place = _named(read);
       if (known[place] case final first?) {
         aliases[v] = first;
@@ -459,9 +456,7 @@ final class _KnownReads(final MirFunction _source) {
       }
       return;
     }
-    if (op is NewInstance) _made[v] = _time;
-    final made = op is WriteField ? _made[op.receiver] : null;
-    known.pass(op, _loops, made);
+    known.pass(op, _loops, _made);
     if (!isFollowed) return;
     final (place, value) = switch (op) {
       WriteField(

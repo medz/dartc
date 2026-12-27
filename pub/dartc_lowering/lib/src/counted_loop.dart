@@ -30,12 +30,9 @@ final class _Loop._(
   final Edge entry,
   final BasicBlock<WordOp> header,
   final _Trip _trip,
+  final AccessWidth width,
   final LirFunction _function,
 ) {
-  late final _ops = _function.operations;
-
-  /// What the loop defines.
-  final _homes = <ValueId>{};
   final _linear = <ValueId, _Linear?>{};
   late final ValueId counter;
 
@@ -60,7 +57,7 @@ final class _Loop._(
   List<ValueId> get _back => _trip.back!.arguments;
 
   /// What each parameter is before the first trip.
-  late final entered = Map.fromIterables(header.parameters, entry.arguments);
+  ValueId startOf(ValueId p) => entry.arguments[header.parameters.indexOf(p)];
 
   static _Loop? at(LirFunction f, BlockId id, Set<BlockId> inside) {
     final blocks = f.blockTable;
@@ -70,25 +67,40 @@ final class _Loop._(
     final entry = before.end.edges.single, header = blocks[id]!;
     final trip = _Trip(blocks, f.incoming, inside);
     if (!trip.follow(header)) return null;
-    final loop = _Loop._(before, entry, header, trip, f);
+    // Only memory traversals can be widened or folded. Prefer the width
+    // of a store. Reads alone need a parameter besides the counter.
+    AccessWidth? width;
+    for (final (_, op) in trip.definitions) {
+      if (op is StoreWord) {
+        width = op.width;
+        break;
+      }
+      if (op is LoadWord && header.parameters.length > 1) width ??= op.width;
+    }
+    if (width == null) return null;
+    final loop = _Loop._(before, entry, header, trip, width, f);
     return loop._steps() && loop._tests() ? loop : null;
   }
 
+  /// A floating addition needs a separate proof before changing the order.
+  BinaryF64? floating;
+
   bool _steps() {
-    _homes
-      ..addAll(header.parameters)
-      ..addAll(_inside.keys);
-    final counters = <(ValueId, ValueId)>[];
+    ValueId? next;
     for (final (i, p) in header.parameters.indexed) {
-      if (_sumOf(p, _back[i]) case final sum?) {
+      final value = _back[i], op = this[value];
+      if (op is BinaryF64 && op.operation == .add && op.left == p) {
+        if (header.parameters.length != 2) return false;
+        floating = op;
+      } else if (_sumOf(p, value) case final sum?) {
         sums.add(sum);
       } else {
-        counters.add((p, _back[i]));
+        if (next != null) return false;
+        counter = p;
+        next = value;
       }
     }
-    if (counters.length != 1) return false;
-    final (first, next) = counters.single;
-    counter = first;
+    if (next == null) return false;
     final sum = linear(next);
     if (sum == null || sum.terms.isNotEmpty || sum.steps != 1) return false;
     step = sum.number;
@@ -112,11 +124,11 @@ final class _Loop._(
       if (condition is EqualI64) return false;
       if (holds) {
         if (!_stays(right) || !_reads(left)) return false;
-        limits.add(right);
+        _limit(right);
       } else if (condition is SignedLessI64 && _reads(right, past: 1)) {
         // What is not above a limit is one less than what is below it.
         if (!_stays(left)) return false;
-        limits.add(left);
+        _limit(left);
       } else if (!_isFromStart(condition)) {
         return false;
       }
@@ -125,25 +137,28 @@ final class _Loop._(
   }
 
   /// A number that the counter has to be below, if one is known.
-  late final int? most = [for (final limit in limits) ?_mostOf(limit)]
-      .fold(null, (least, n) => least == null || n < least ? n : least);
+  int? most;
+
+  void _limit(ValueId v) {
+    if (!limits.add(v)) return;
+    final n = _mostOf(v);
+    if (n != null && (most == null || n < most!)) most = n;
+  }
 
   /// A number that [v] is not above, if it is one or the lesser of two.
   int? _mostOf(ValueId v) {
-    switch (_ops[v]) {
+    switch (_function.operations[v]) {
       case ConstI64(:final bits):
         return bits;
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
-        if (_ops[condition] case SignedLessI64(:final left, :final right)
+        if (_function.operations[condition]
+            case SignedLessI64(:final left, :final right)
             when left == ifTrue && right == ifFalse) {
           return _mostOf(left) ?? _mostOf(right);
         }
         return null;
       case null:
-        final block = _function.blocks
-            .where((b) => b.parameters.contains(v))
-            .firstOrNull;
-        if (block == null) return null;
+        final block = _function.blockTable[_function.homes[v]!]!;
         final from = _function.incoming[block.id]?.singleOrNull?.end;
         if (from is Jump) {
           return _mostOf(
@@ -177,9 +192,9 @@ final class _Loop._(
       linear(test.left)?.isCounter == true;
 
   /// Whether [v] is a number or from outside the loop.
-  bool _isFixed(ValueId v) => !_homes.contains(v) || this[v] is ConstI64;
+  bool _isFixed(ValueId v) => !isInside(v) || this[v] is ConstI64;
 
-  WordOp? operator [](ValueId v) => _inside[v] ?? _ops[v];
+  WordOp? operator [](ValueId v) => _inside[v] ?? _function.operations[v];
 
   /// The comparison that [v] makes, and whether it holds where [v] is true.
   (ValueId, {bool holds}) test(ValueId v) => switch (this[v]) {
@@ -189,7 +204,8 @@ final class _Loop._(
     _ => (v, holds: true),
   };
 
-  bool isInside(ValueId v) => _homes.contains(v);
+  bool isInside(ValueId v) =>
+      _inside.containsKey(v) || header.parameters.contains(v);
 
   /// How [v] follows from the counter, or null if it does not by sums alone.
   _Linear? linear(ValueId v) => _linear.putIfAbsent(v, () {
