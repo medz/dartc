@@ -351,7 +351,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     for (var i = last; i >= 0; i--) {
       if (_isRemoved(doomed, i)) _mark(i);
     }
-    enterAgain();
+    _rebuild(_packKeys(count), count);
   }
 
   /// Removes all keys and gives back their memory, unless it is so little that
