@@ -51,8 +51,8 @@ sealed class WordOp() implements Operation {
     SwapLanes(:final value) ||
     SwapIsolate(:final value) ||
     ZeroExtendI32(:final value) ||
-    SignExtendI32(:final value) => [value],
-    ResultLane(:final call) => [call],
+    SignExtendI32(:final value) => value.asList,
+    ResultLane(:final call) => call.asList,
     BinaryF64(:final left, :final right) ||
     BinaryLanes(:final left, :final right) ||
     JoinWords(:final left, :final right) ||
@@ -81,7 +81,7 @@ sealed class WordOp() implements Operation {
     AcquireWord(:final address) ||
     LoadWord(:final address) ||
     LoadLanes(:final address) ||
-    LoadReference(:final address) => [address],
+    LoadReference(:final address) => address.asList,
     ReleaseWord(:final address, :final value) ||
     StoreLanes(:final address, :final value) ||
     StoreWord(:final address, :final value) => [address, value],
@@ -360,7 +360,7 @@ final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
 /// collector before it returns.
 sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
     extends WordOp {
-  final List<ValueId> arguments = .unmodifiableOf(arguments);
+  final List<ValueId> arguments = lasting(arguments);
 }
 
 /// The result at [index] of [call], which counts as the first. The lanes a

@@ -45,8 +45,8 @@ extension on _Lowering {
     if (size != values.length + 1) return b;
     // Keep shared temporaries. Each select created by the fold has
     // a single consumer and no place in the original use counts.
-    if (_wordUses[key] != values.length ||
-        replaced.any((v) => (_wordUses[v] ?? 1) != 1)) {
+    if (_wordUses[key.index] != values.length ||
+        replaced.any((v) => _wordUses[v.index] > 1)) {
       return b;
     }
     replaced.add(key);

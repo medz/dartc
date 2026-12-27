@@ -325,8 +325,10 @@ final class _Codegen(
     }
 
     MirFunction? Function(Declaration) bodyOf = (id) => bodies[id];
+    final List<List<Declaration>> levels;
+    final LeafInliner? inliner;
     if (simplifies) {
-      final inliner = LeafInliner(
+      inliner = LeafInliner(
         bodies,
         returningEntries: returningEntries,
         roots: {
@@ -346,9 +348,11 @@ final class _Codegen(
         home: features == null ? null : (id) => features[id],
         tags: general,
       );
-      await _optimizeAll(roots, bodies, inliner, suspensions, split);
+      levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
       bodyOf = inliner.bodyOf;
     } else {
+      inliner = null;
+      levels = const [];
       bodies.updateAll((_, body) => split(body));
     }
     final live = <Declaration, MirFunction>{};
@@ -362,7 +366,7 @@ final class _Codegen(
     bodies
       ..removeWhere((id, _) => !live.containsKey(id))
       ..updateAll((id, _) => live[id]!);
-    if (simplifies) {
+    if (inliner != null) {
       final data = (
         bodyOf: (Declaration id) => live[id],
         fieldOf: _constantField,
@@ -370,6 +374,12 @@ final class _Codegen(
       final asks = isaOf(target).services
           .containsKey(_serviceSymbol(cipherInstructions));
       bodies.updateAll((_, body) => recognizeBits(body, data, asks: asks));
+      inliner.trimArguments(levels);
+      if (_signatures != null) {
+        for (final body in bodies.values) {
+          _signatures[body.declaration] = body.parameters.length;
+        }
+      }
     }
   }
 

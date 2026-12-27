@@ -45,7 +45,7 @@ final class _Nested(
 final class _JoinedTests(final LirFunction _function) {
   final _constants = <ValueId, int>{};
   final _comparisons = <ValueId, Comparison>{};
-  final _uses = <ValueId, int>{};
+  late final _uses = ValueTable<int>(_function.valueLimit);
   final _entries = <BlockId, int>{};
   late final _blocks = {for (final b in _function.blocks) b.id: b};
   late var _next = _function.valueLimit;
@@ -57,9 +57,9 @@ final class _JoinedTests(final LirFunction _function) {
       for (final (id, op) in b.definitions) {
         if (op case ConstI64(:final bits)) _constants[id] = bits;
         if (op is Comparison) _comparisons[id] = op;
-        op.inputs.forEach(_use);
+        _uses.count(op.inputs);
       }
-      b.end.inputs.forEach(_use);
+      _uses.count(b.end.inputs);
       for (final edge in b.end.edges) {
         _entries.update(edge.block, (n) => n + 1, ifAbsent: () => 1);
       }
@@ -71,8 +71,6 @@ final class _JoinedTests(final LirFunction _function) {
     }
   }
 
-  void _use(ValueId v) => _uses.update(v, (n) => n + 1, ifAbsent: () => 1);
-
   /// Adds [op] to [definitions] under a name of its own.
   ValueId _define(List<(ValueId, WordOp)> definitions, WordOp op) {
     final id = ValueId(_next++);
@@ -80,7 +78,7 @@ final class _JoinedTests(final LirFunction _function) {
     definitions.add((id, op));
     if (op case ConstI64(:final bits)) _constants[id] = bits;
     if (op is Comparison) _comparisons[id] = op;
-    op.inputs.forEach(_use);
+    _uses.count(op.inputs);
     return id;
   }
 
@@ -230,14 +228,14 @@ final class _JoinedTests(final LirFunction _function) {
         nested.ifTrue,
         nested.ifFalse,
       );
-      choice.inputs.forEach(_use);
-      op.inputs.forEach(_unuse);
+      _uses.count(choice.inputs);
+      _uses.count(op.inputs, -1);
       definitions.add((id, choice));
     }
     final kept = <(ValueId, WordOp)>[];
     for (final (id, op) in definitions.reversed) {
       if ((op is SelectI64 || op is Comparison) && _uses[id] == 0) {
-        op.inputs.forEach(_unuse);
+        _uses.count(op.inputs, -1);
       } else {
         kept.add((id, op));
       }
@@ -272,8 +270,6 @@ final class _JoinedTests(final LirFunction _function) {
     }
     return null;
   }
-
-  void _unuse(ValueId v) => _uses.update(v, (n) => n - 1);
 
   bool _equal(ValueId x, ValueId y) =>
       x == y || _constants.containsKey(x) && _constants[x] == _constants[y];
@@ -318,7 +314,7 @@ final class _JoinedTests(final LirFunction _function) {
         else
           add(SelectI64(condition, outside(a), outside(other.arguments[i]))),
     ];
-    arguments.forEach(_use);
+    _uses.count(arguments);
     final first = chain.first;
     _blocks[first.id] = first.changed(
       definitions: definitions,

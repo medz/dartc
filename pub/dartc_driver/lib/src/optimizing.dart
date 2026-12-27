@@ -15,7 +15,7 @@ extension _Optimizing on _Codegen {
   /// Optimizes each function after those that it calls. All of a level take in
   /// others before any of it changes, and are finished in their order, so where
   /// and when one is optimized does not matter.
-  Future<void> _optimizeAll(
+  Future<List<List<Declaration>>> _optimizeAll(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies,
     LeafInliner inliner,
@@ -78,6 +78,7 @@ extension _Optimizing on _Codegen {
         for (final id in small)
           if (!inliner.isUnused(id)) inliner.bodyOf(id)!,
       ], inliner.update);
+      return levels;
     } finally {
       isolates?.stop();
     }
@@ -91,6 +92,11 @@ extension _Optimizing on _Codegen {
     Iterable<MirFunction> bodies,
     void Function(MirFunction) take,
   ) async {
+    // There is nothing to overlap with a level of one function.
+    if (bodies.length == 1) {
+      take(_optimized(bodies.single));
+      return;
+    }
     final own = <MirFunction>[], read = <MirFunction>[];
     final sent = <int, _Batch>{};
     var first = 0, size = 0;
@@ -198,18 +204,25 @@ final class _Batch._(
 
   /// What this isolate makes of these functions.
   _Batch get simplified {
-    final forms = PackedForms(_operations);
-    final next = <PackedFunction?>[];
-    for (final function in _functions) {
+    PackedForms? forms;
+    final next = List<PackedFunction?>.filled(_functions.length, null);
+    for (final (i, function) in _functions.indexed) {
       final body = function!.open(_operations), simple = _simplified(body);
-      next.add(identical(simple, body) ? null : forms.pack(simple));
+      if (identical(simple, body)) continue;
+      next[i] = (forms ??= PackedForms(_operations)).pack(simple);
     }
-    return ._(first, next, forms.operations.sublist(_operations.length));
+    return ._(
+      first,
+      next,
+      forms?.operations.sublist(_operations.length) ?? const [],
+    );
   }
 
   /// Puts what [next] makes of these into [bodies], which they are from.
   void open(_Batch next, List<MirFunction> bodies) {
-    final operations = [..._operations, ...next._operations];
+    final operations = next._operations.isEmpty
+        ? _operations
+        : [..._operations, ...next._operations];
     for (final (i, function) in next._functions.indexed) {
       if (function == null) continue;
       final place = first + i;

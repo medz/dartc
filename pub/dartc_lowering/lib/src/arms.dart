@@ -12,15 +12,15 @@ MirFunction _shareArms(MirFunction body) {
   }
   final own = body.blockTable, changed = BlockTable<BasicBlock<MirOp>>();
   BasicBlock<MirOp> at(BlockId id) => changed[id] ?? own[id]!;
-  final shared = <ValueId, ValueId>{}, uses = _useCounts(body);
+  final shared = <ValueId, ValueId>{};
   var next = body.valueLimit;
   // A branch tests a comparison before it without making its result. That of
   // one before both branches would be a word.
   bool onlyTests(BasicBlock<MirOp> arm, ValueId value, MirOp op) =>
+      arm.end is Branch &&
       _comparesNumbers(op) &&
-      uses[value] == 1 &&
       arm.end.inputs.contains(value) &&
-      arm.end is Branch;
+      body.usesOf(value) == 1;
   bool private(Edge edge) => edge.arguments.isEmpty && entries[edge.block] == 1;
   // An arm can itself end in a branch, whose block comes later.
   for (final BasicBlock(:id) in body.blocks) {

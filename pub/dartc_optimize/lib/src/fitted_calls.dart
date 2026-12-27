@@ -55,19 +55,36 @@ extension _FittedCalls on LeafInliner {
         _ => false,
       };
 
-  /// Whether [body] takes no more room than [call] in [block]. A call in it
+  /// Whether [leaf] takes no more room than [call] in [block]. A call in it
   /// has to have its arguments in their places and all other values where it
   /// leaves them. That counts too unless [block] is one of [repeated], where the
   /// body saves time.
   bool _isNoLarger(
-    List<(ValueId, MirOp)> body,
+    _Leaf leaf,
+    ValueId id,
     StaticCall call,
     BasicBlock<MirOp> block,
     Set<BlockId> Function() repeated,
   ) {
+    final body = leaf.body.blocks.single.definitions;
     final room = (block.cold ? 1 : 2 + call.arguments.length) - _size(body);
     final calls = body.where((d) => d.$2 is StaticCall).length;
-    return room >= calls || room >= 0 && repeated().contains(block.id);
+    if (room >= calls || room >= 0 && repeated().contains(block.id)) {
+      return true;
+    }
+    // A branch takes the flags of a comparison directly. All the copies
+    // together can spend the size of the one function that goes away.
+    if (block.end case Branch(:final condition) when condition == id) {
+      final result = leaf.body.blocks.single.end as Return;
+      final copies = max(2, _uses[call.target] ?? 2);
+      return !leaf.callsOthers &&
+          leaf._room * (copies - 1) <= (leaf._callRoom + 1) * copies &&
+          switch (leaf.body.operations[result.value]) {
+            WordEquals() || IntLess() || IntBelow() || IsNull() => true,
+            _ => false,
+          };
+    }
+    return false;
   }
 
   /// [body] where each parameter that has one in [literals] is that literal.

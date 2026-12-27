@@ -51,41 +51,40 @@ Transfer _leading(Transfer end, Set<BlockId> lost) {
   };
 }
 
-/// Ends each path at the call that it does not return from, and marks the
-/// blocks that only lead to such a call cold.
+/// Ends a path at a call that cannot return, and takes away the handler
+/// from a call that cannot throw. Both facts can follow from inlining.
 MirFunction _endFailures(MirFunction body) {
   final failures = <BlockId>{};
   var next = body.valueLimit;
-  final blocks = [
-    for (final b in body.blocks)
-      if (failureIn(b) case final at?)
-        () {
-          failures.add(b.id);
-          final last = b.definitions[at].$1;
-          final definitions = b.definitions.take(at + 1).toList();
-          if (!body.signature.returnsLanes) {
-            return b.changed(definitions: definitions, end: Return(last));
-          }
-          final zero = ValueId(next++), record = ValueId(next++);
-          return b.changed(
-            definitions: [
-              ...definitions,
-              (zero, IntLiteral(0)),
-              (
-                record,
-                ConstructRecord([
-                  for (final _ in body.signature.resultLanes) zero,
-                ]),
-              ),
-            ],
-            end: Return(record),
-          );
-        }()
-      else
-        b,
-  ];
-  if (failures.isEmpty) return body;
-  _cool(blocks, failures);
+  List<BasicBlock<MirOp>>? blocks;
+  for (var i = 0; i < body.blocks.length; i++) {
+    final b = body.blocks[i];
+    if (failureIn(b) case final at?) {
+      failures.add(b.id);
+      final definitions = b.definitions.sublist(0, at + 1);
+      var value = definitions.last.$1;
+      if (body.signature.returnsLanes) {
+        final zero = ValueId(next++);
+        value = ValueId(next++);
+        definitions.add((zero, IntLiteral(0)));
+        definitions.add((
+          value,
+          ConstructRecord([for (final _ in body.signature.resultLanes) zero]),
+        ));
+      }
+      (blocks ??= [...body.blocks])[i] = b.changed(
+        definitions: definitions,
+        end: Return(value),
+      );
+    } else if (b.end case Catch(next: final edge)) {
+      final call = b.definitions.last.$2;
+      if (call is StaticCall && call.writes?.reads != null) {
+        (blocks ??= [...body.blocks])[i] = b.changed(end: Jump(edge));
+      }
+    }
+  }
+  if (blocks == null) return body;
+  if (failures.isNotEmpty) _cool(blocks, failures);
   return body.withBlocks(_reachable(blocks));
 }
 

@@ -70,6 +70,10 @@ void main() {
     expect(_checks(start: -1, step: -1, more: above), 0);
     expect(_checks(start: 0, step: -1, more: above), 1);
   });
+  test('only an index written on every path can count down to zero', () {
+    expect(_testsSign(bypass: false), isFalse);
+    expect(_testsSign(bypass: true), isTrue);
+  });
   test('one index inside shows another that is as far below', _near);
   test('a dividend known to be even or not negative is shifted', () {
     expect(_halves((x, one) => IntAnd(x, one)), isTrue);
@@ -108,6 +112,37 @@ void main() {
       [false, null, null, true],
     );
   });
+}
+
+/// Count down until zero, comparing with a literal in the loop header.
+/// If [bypass] is set, one path skips the write and can start below zero.
+bool _testsSign({required bool bypass}) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [],
+      bypass ? Branch(v(2), Edge(b(1)), Edge(b(2), [v(1)])) : Jump(Edge(b(1))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(3), WriteElement(v(0), v(1), v(1), reference: false)),
+    ], Jump(Edge(b(2), [v(1)]))),
+    BasicBlock(
+      b(2),
+      [v(4)],
+      [(v(5), IntLiteral(0)), (v(6), WordEquals(v(4), v(5)))],
+      Branch(v(6), Edge(b(4)), Edge(b(3))),
+    ),
+    BasicBlock(b(3), [], [
+      (v(7), IntLiteral(1)),
+      (v(8), IntSubtract(v(4), v(7))),
+      (v(9), IntLess(v(8), v(5))),
+    ], Branch(v(9), Edge(b(5)), Edge(b(2), [v(8)]))),
+    BasicBlock(b(4), [], [], Return(v(5))),
+    BasicBlock(b(5), [], [], Return(v(8))),
+  ]).optimize();
+  return f.operations.values.any((op) => op is IntLess);
 }
 
 /// Whether `x << leadingZeros(x)` needs no test of the count, after a test

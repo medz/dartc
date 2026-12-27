@@ -52,6 +52,8 @@ void main() { print(<Node>[First()].first.visit()); }
 
   test('a closure knows the class of a new object that it captured', _captures);
 
+  test('an inherited forwarder keeps the class of its receiver', _forward);
+
   test('a function ends with the call that is the last operand', _ends);
 
   test('the code of a class has no others among its receivers', () async {
@@ -140,6 +142,24 @@ void main() {
   ];
   expect(called.where((name) => name.startsWith('*')), isEmpty);
   expect(called, containsAll(['HashedSet.add', '_GrowableList.add']));
+}
+
+Future<void> _forward() async {
+  final (:functions, facts: _, library: _) = await build('''
+abstract class Cell {
+  int read() => value();
+  int value();
+}
+class First extends Cell { int value() => 1; }
+class Second extends Cell { int value() => 2; }
+void main() { print(First().read() + Second().read()); }
+''');
+  final calls = [
+    for (final f in functions)
+      if (f.declaration.name.startsWith('Cell.read<'))
+        f.callees.single.name.split('<').first,
+  ];
+  expect(calls, unorderedEquals(['First.value', 'Second.value']));
 }
 
 Future<void> _ends() async {

@@ -42,6 +42,35 @@ extension type ValueTable<T extends Object>._(List<T?> _items) {
   ValueTable<T> copy() => ._([..._items]);
 }
 
+/// Counts that can change as instructions or values are added or replaced.
+extension InputCounts on ValueTable<int> {
+  void count(List<ValueId> inputs, [int change = 1]) {
+    for (final v in inputs) {
+      this[v] = (this[v] ?? 0) + change;
+    }
+  }
+}
+
+/// Reads of each value numbered below [limit], including every use on an
+/// outgoing edge. A pass interested only in definitions can omit parameters
+/// with higher numbers.
+Int32List useCounts(List<BasicBlock<Operation>> blocks, int limit) {
+  final counts = Int32List(limit);
+  void read(List<ValueId> values) {
+    for (final v in values) {
+      if (v.index < limit) counts[v.index]++;
+    }
+  }
+
+  for (final b in blocks) {
+    for (final (_, op) in b.definitions) {
+      read(op.inputs);
+    }
+    read(b.end.inputs);
+  }
+  return counts;
+}
+
 /// Some of the values of a function, by their numbers, which are below a limit.
 final class ValueSet(int limit) {
   final _marks = Uint8List(limit);
@@ -59,7 +88,11 @@ final class ValueSet(int limit) {
     _length++;
   }
 
-  void addAll(Iterable<ValueId> ids) => ids.forEach(add);
+  void addAll(Iterable<ValueId> ids) {
+    for (final id in ids) {
+      add(id);
+    }
+  }
 }
 
 void _put<T extends Object>(List<T?> items, int at, T item) {

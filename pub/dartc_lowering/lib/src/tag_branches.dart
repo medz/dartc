@@ -15,22 +15,6 @@ final class const _TagBranch({
 });
 
 extension on _Lowering {
-  /// How often each value of the function is read.
-  Int32List _countUses() {
-    final uses = Int32List(function.valueLimit);
-    for (final b in function.blocks) {
-      for (final (_, op) in b.definitions) {
-        for (final v in op.inputs) {
-          uses[v.index]++;
-        }
-      }
-      for (final v in b.end.inputs) {
-        uses[v.index]++;
-      }
-    }
-    return uses;
-  }
-
   /// The branch at the end of [block], if nothing but it needs the class it
   /// asks for. Its answers for null, a bool and an int are known here.
   _TagBranch? _tagBranch(BasicBlock<MirOp> block, Map<int, int> regions) {
@@ -88,7 +72,7 @@ extension on _Lowering {
     }
     final last = values.last;
     reads[last] = (reads[last] ?? 0) + 1;
-    return values.every((v) => _uses[v.index] == (reads[v] ?? 0));
+    return values.every((v) => function.usesOf(v) == (reads[v] ?? 0));
   }
 
   static int? _answer(BinaryWord op, int a, int b) => switch (op) {
