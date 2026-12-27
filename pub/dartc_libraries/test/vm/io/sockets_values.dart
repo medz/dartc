@@ -12,6 +12,7 @@ Future<void> main() async {
   await sourcePorts();
   await sharedServers();
   await numbers();
+  await mapped();
   await files();
   exitCode = 0;
 }
@@ -151,6 +152,30 @@ Future<void> numbers() async {
       assert(watch.elapsedMilliseconds < 100);
     }
   }
+}
+
+/// An address of IPv4 that a socket for IPv6 meets keeps its own form at the
+/// end, as RFC 5952 recommends.
+Future<void> mapped() async {
+  InternetAddress read(String text) =>
+      .fromRawAddress(InternetAddress(text).rawAddress);
+
+  final address = read('::ffff:7f00:1');
+  assert(address.address == '::ffff:127.0.0.1');
+  assert(address.host == address.address && '$address'.contains('127.0.0.1'));
+  assert(address.type == .IPv6 && address == InternetAddress('::ffff:7f00:1'));
+  for (final text in ['::1:7f00:1', '::ffff:0:7f00:1', '::fffe:7f00:1']) {
+    assert(read(text).address == text);
+  }
+
+  if (!(await loopbacks()).contains(InternetAddress.loopbackIPv6)) return;
+  final server = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
+  final client = await Socket.connect('127.0.0.1', server.port);
+  final accepted = await server.first;
+  assert(accepted.remoteAddress.address == '::ffff:127.0.0.1');
+  assert(accepted.address.address == '::ffff:127.0.0.1');
+  client.destroy();
+  accepted.destroy();
 }
 
 Future<void> files() async {
