@@ -1,0 +1,6 @@
+{
+  "why": "dartc holds the source of the libraries, and InternetAddress now writes an address of IPv4 within IPv6 as RFC 5952 recommends (#931). Finding the run of zeros took less code in return.",
+  "bytes": {
+    "dartc": 32
+  }
+}
