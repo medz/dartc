@@ -123,6 +123,9 @@ final class Model(final Program program) {
   /// program can name.
   late final DartType someType = freshVariable('_').type;
 
+  /// What static types say in its place where the values are no lanes.
+  late final DartType otherType = freshVariable('*', someType).type;
+
   late final DartType dynamicType = type(.dynamicType);
   late final DartType voidType = type(.voidType);
   late final DartType neverType = type(.never);
@@ -158,9 +161,9 @@ final class Model(final Program program) {
   late final InterfaceType futureDynamicType = futureType(dynamicType);
 
   /// A type parameter that no program can name.
-  TypeParameterElement freshVariable(String name) {
+  TypeParameterElement freshVariable(String name, [DartType? bound]) {
     final first = types.addVariables([program.names.add(name)]);
-    types.setBound(first, headers.objectOrNull);
+    types.setBound(first, bound?.id ?? headers.objectOrNull);
     return variable(first);
   }
 
