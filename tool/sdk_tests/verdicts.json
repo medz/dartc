@@ -1292,5 +1292,14 @@
     "verdict": "detail",
     "reason": "The content of a stack trace is not specified.",
     "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "standalone/stack_trace/stack_trace_test": {
+    "digest": "91b4ff1a2a10aa87",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. The test looks for the name of a method that dartc puts into its caller, whose name the trace shows.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
   }
 }
