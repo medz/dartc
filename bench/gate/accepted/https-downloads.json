@@ -1,0 +1,6 @@
+{
+  "why": "HTTPS downloads are 17% faster on Linux x64, because reads end with a TLS record. The compiler holds the source of the library. A program that is a client of HTTPS grows by 176 bytes, a server by 144 and one with only HTTP by 32.",
+  "bytes": {
+    "dartc": 152
+  }
+}

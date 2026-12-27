@@ -62,7 +62,7 @@ final class _RawSecureSocket(
     if (_isClosed) return;
     switch (event) {
       case .read:
-        if (_raw.read() case final bytes?) _session.receive(bytes);
+        _receive();
         _advance();
       case .readClosed:
         _isInputOver = true;
@@ -74,6 +74,14 @@ final class _RawSecureSocket(
       case .closed:
         break;
     }
+  }
+
+  /// Reads whole records if it can. Parts of one would have to be joined.
+  void _receive() {
+    if (_raw case final _RawSocket raw) {
+      raw._usual = _session.wholeRecords(_mostRead);
+    }
+    if (_raw.read() case final bytes?) _session.receive(bytes);
   }
 
   void _fail(Object error, [StackTrace? trace]) {
@@ -262,7 +270,7 @@ final class _RawSecureSocket(
   /// Takes what came already, which can be the end of the other side.
   void _lookForEnd() {
     if (!_isConnected || _isInputOver || _raw.available() == 0) return;
-    if (_raw.read() case final bytes?) _session.receive(bytes);
+    _receive();
     try {
       _decrypt();
     } on TlsFailure catch (failure) {

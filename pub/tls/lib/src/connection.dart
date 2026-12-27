@@ -83,6 +83,12 @@ sealed class TlsConnection(
     if (!_hasEnded && _failure == null) _channel.add(bytes);
   }
 
+  /// How many bytes to read from the network next, at most [most], which is
+  /// positive. If the records to come are as long as the last one, those bytes
+  /// end with a record, and nothing has to be copied to join its parts. Any
+  /// other number is right too.
+  int wholeRecords(int most) => _channel.wholeRecords(most);
+
   /// What to send now, or null if there is nothing.
   Uint8List? takeOutput() => _channel.takeOutput();
 
