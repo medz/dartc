@@ -309,7 +309,7 @@ final class _Numbers(final MirFunction _body) {
         JoinedHalves(:final left, :final right) => _Same(
           index == 0 ? left : right,
         ),
-        final SinglesOf op => _halfOfSingles(op, index),
+        final SinglesOf op when index == 0 => _lowerSingles(op),
         _ => null,
       },
       _ => null,

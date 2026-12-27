@@ -310,30 +310,28 @@ void _doubles() {
 
 void _singles() {
   test('singles stay singles where doubles are only between', () {
-    for (final (index, result) in [(0, IntOr), (1, IntLiteral)]) {
-      final f = MirFunction(_name, [
-        BasicBlock(
-          b(0),
-          [v(0), v(1)],
-          [
-            for (final i in [0, 1]) ...[
-              (v(i + 2), ReadSpan(v(i), v(i), v(i), bytes: 4)),
-              (v(i + 4), SingleToDouble(v(i + 2))),
-            ],
-            (v(6), JoinedHalves(v(4), v(5))),
-            (v(7), SinglesOf(v(6))),
-            (v(8), HalfOf(v(7), index)),
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          for (final i in [0, 1]) ...[
+            (v(i + 2), ReadSpan(v(i), v(i), v(i), bytes: 4)),
+            (v(i + 4), SingleToDouble(v(i + 2))),
           ],
-          Return(v(8)),
-        ),
-      ]).optimize();
-      final ops = f.operations;
-      expect(ops[(f.blocks.single.end as Return).value].runtimeType, result);
-      expect(
-        f.blocks.single.definitions.map((d) => d.$2),
-        isNot(contains(isA<SinglesOf>())),
-      );
-    }
+          (v(6), JoinedHalves(v(4), v(5))),
+          (v(7), SinglesOf(v(6))),
+          (v(8), HalfOf(v(7), 0)),
+        ],
+        Return(v(8)),
+      ),
+    ]).optimize();
+    final ops = f.operations;
+    expect(ops[(f.blocks.single.end as Return).value], isA<IntOr>());
+    expect(
+      f.blocks.single.definitions.map((d) => d.$2),
+      isNot(contains(isA<SinglesOf>())),
+    );
   });
 
   test('a single that was a double in between keeps its low half', () {

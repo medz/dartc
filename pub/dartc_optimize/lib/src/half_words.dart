@@ -53,16 +53,18 @@ extension on _Numbers {
         : null;
   }
 
-  /// The half at [index] of what [op] rounds to singles, if all of it was
-  /// singles before.
-  _Simpler? _halfOfSingles(SinglesOf op, int index) {
-    if (index == 1) return _number(0);
-    final doubles = _ops[op.doubles];
-    if (doubles is! JoinedHalves) return null;
-    final lower = _ops[doubles.left], upper = _ops[doubles.right];
-    if (lower is! SingleToDouble || upper is! SingleToDouble) return null;
-    final high = _made(IntShiftLeft(upper.value, _added(32)));
-    return _Other(IntOr(_low32(lower.value), high));
+  /// The lower half of what [op] rounds to singles, if all of it was singles
+  /// before.
+  _Simpler? _lowerSingles(SinglesOf op) {
+    if (_ops[op.doubles] case JoinedHalves(:final left, :final right)) {
+      if ((_ops[left], _ops[right]) case (
+        SingleToDouble(value: final a),
+        SingleToDouble(value: final b),
+      )) {
+        return _Other(IntOr(_low32(a), _made(IntShiftLeft(b, _added(32)))));
+      }
+    }
+    return null;
   }
 
   /// The low half of [v] before zeros.

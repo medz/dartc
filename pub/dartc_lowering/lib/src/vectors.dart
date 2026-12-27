@@ -38,15 +38,15 @@ extension on _Lowering {
   };
 
   /// What both halves of the word [v] are.
-  ValueId? _repeated(ValueId v) => switch (_sources[v]) {
-    IntOr(:final left, :final right) => switch (_sources[right]) {
-      IntShiftLeft(left: final same, right: final count)
-          when same == left && _bounds.literal(count) == 32 =>
-        left,
-      _ => null,
-    },
-    _ => null,
-  };
+  ValueId? _repeated(ValueId v) {
+    if (_sources[v] case IntOr(:final left, :final right)) {
+      if (_sources[right] case IntShiftLeft(left: final same, right: final by)
+          when same == left && _bounds.literal(by) == 32) {
+        return left;
+      }
+    }
+    return null;
+  }
 
   /// The value of which [low] and [high] are the halves.
   ValueId _whole(ValueId low, ValueId high) =>
