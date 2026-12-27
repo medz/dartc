@@ -26,16 +26,21 @@ enum _Fold() {
 
 /// What the trips make of `parameter`: `next` at the end of each. Only `nodes`
 /// lead there. Numbers are in order as words with a sign unless `unsigned`.
-typedef _Sum = ({
-  ValueId parameter,
-  ValueId next,
-  _Fold fold,
-  Set<ValueId> nodes,
-  bool unsigned,
+final class _Sum(
+  final ValueId parameter,
+  final ValueId next,
+  final _Fold fold,
+  final Set<ValueId> nodes, {
+  final ValueId? pick,
+  final bool unsigned = false,
 
   /// What a trip adds at most if it adds known numbers alone.
-  int? most,
-});
+  final int? most,
+}) {
+  final parts = <_Part>[];
+  List<_Lanes>? added;
+  late bool signed;
+}
 
 extension on _Loop {
   /// How [next] follows from [parameter], if nothing else in the loop reads
@@ -43,15 +48,14 @@ extension on _Loop {
   _Sum? _sumOf(ValueId parameter, ValueId next) {
     final sum = _pick(parameter, next) ?? _path(parameter, next);
     if (sum == null) return null;
-    final own = {parameter, ...sum.nodes};
-    final others = [
-      for (final (id, op) in definitions)
-        if (!sum.nodes.contains(id)) ...op.inputs,
-      for (final test in tests) test.condition,
-    ];
-    final isPrivate =
-        !others.any(own.contains) && _back.where(own.contains).length == 1;
-    return isPrivate ? sum : null;
+    bool own(ValueId v) => v == parameter || sum.nodes.contains(v);
+    for (final (id, op) in definitions) {
+      if (!sum.nodes.contains(id) && op.inputs.any(own)) return null;
+    }
+    for (final test in tests) {
+      if (own(test.condition)) return null;
+    }
+    return _back.where(own).length == 1 ? sum : null;
   }
 
   /// A number that every trip adds is no sum, as that is what a counter does.
@@ -87,21 +91,15 @@ extension on _Loop {
 
     final all = lead(next);
     if (all == no || fold == null || !varies) return null;
-    return (
-      parameter: parameter,
-      next: next,
-      fold: fold!,
-      nodes: {
-        for (final MapEntry(:key, :value) in most.entries)
-          if (value != no && key != parameter) key,
-      },
-      unsigned: false,
-      most: all < unknown ? all : null,
-    );
+    return _Sum(parameter, next, fold!, {
+      for (final MapEntry(:key, :value) in most.entries)
+        if (value != no && key != parameter) key,
+    }, most: all < unknown ? all : null);
   }
 
   /// The less or the greater one of [parameter] and what a trip reads.
   _Sum? _pick(ValueId parameter, ValueId next) {
+    if (this[next] is! SelectI64 && this[next] is! CopyI64) return null;
     final nodes = {next};
     WordOp? chosen(ValueId v) => switch (this[v]) {
       CopyI64(:final value) when nodes.add(value) => chosen(value),
@@ -120,13 +118,13 @@ extension on _Loop {
         (left == parameter) == (right == parameter)) {
       return null;
     }
-    return (
-      parameter: parameter,
-      next: next,
-      fold: least ? .least : .most,
-      nodes: nodes,
+    return _Sum(
+      parameter,
+      next,
+      least ? .least : .most,
+      nodes,
+      pick: left == parameter ? right : left,
       unsigned: order is UnsignedLessI64,
-      most: null,
     );
   }
 }

@@ -97,16 +97,27 @@ final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
     }
   }
 
-  /// Drops what [op] can change. If it stores in a new object, that was made at
-  /// the time [made], and what was found before then is of others.
-  void pass(MirOp op, _Loops loops, int? made) {
+  /// Drops what [op] can change. Fields known before an object was [made]
+  /// belong to other objects.
+  void pass(MirOp op, _Loops loops, ValueTable<int> made) {
+    if (_facts.isEmpty) return;
     final Effects(:calls, :writes) = op.effects;
-    if (_facts.isEmpty || !calls && writes.isEmpty) return;
-    if (op case WriteField(:final field)
-        when made != null && (_facts[_PlaceKind(field)]?.newest ?? -1) < made) {
-      return;
+    if (!calls && writes.isEmpty) return;
+    if (op case WriteField(:final field, :final receiver)) {
+      final when = made[receiver];
+      if (when != null && (_facts[_PlaceKind(field)]?.newest ?? -1) < when) {
+        return;
+      }
     }
     if (calls && (op is! StaticCall || op.writes == null)) {
+      // A clock read cannot change a field. Keeping fields of new objects
+      // known can eliminate them without extending unrelated live ranges.
+      if (op case StaticCall(target: monotonicTime || wallTime)) {
+        for (final kind in _facts.keys) {
+          _filter(kind, (p, _) => p.field != null && made.containsKey(p.owner));
+        }
+        return;
+      }
       _facts = {};
       _isShared = false;
       _owned.clear();
@@ -137,16 +148,13 @@ final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
     }
   }
 
-  /// The places of the fields in [read] that a loop with [changes] changes
+  /// The fields that a loop with [changes] can change
   /// while all the ways to it know them, in the order in which they were found.
-  Iterable<_Place> carried(
-    List<_Known?> others,
-    _Changes changes,
-    Set<int> read,
-  ) {
+  Iterable<_Place> carried(List<_Known?> others, _Changes changes) {
     final found = [
       for (final MapEntry(key: kind, value: facts) in _facts.entries)
-        if (read.contains(kind.number) && changes.reaches(kind))
+        // A field is tracked only if this function also reads it.
+        if (kind.number >= 0 && changes.reaches(kind))
           for (final MapEntry(key: place, value: (_, time))
               in facts.places.entries)
             if (!changes.keeps(place) && others.every((o) => o?[place] != null))

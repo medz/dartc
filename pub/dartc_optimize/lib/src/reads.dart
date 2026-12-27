@@ -3,9 +3,11 @@ part of '../dartc_optimize.dart';
 /// Reads each place once while nothing can change it. A String never
 /// changes, so one read of its length serves every block it dominates.
 MirFunction _shareReads(MirFunction body) {
-  if (_readAgain(body).isEmpty) return body;
+  final kinds = _readAgain(body);
+  if (kinds.isEmpty) return body;
   final dominators = body.dominators;
-  final known = _KnownReads(_enterHeaders(body, dominators));
+  // Moving reads before a loop preserves the read kinds and the edges.
+  final known = _KnownReads(_enterHeaders(body, dominators), kinds);
   final entered = known.body;
   final reads = <(ValueId, int), List<(BlockId, ValueId)>>{};
   final aliases = known.aliases;
