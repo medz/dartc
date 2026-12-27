@@ -32,7 +32,7 @@ extension on _Builder {
       () => _recordText(_as(value, present)),
     ),
     _Record() => _recordText(value),
-    _Functions(nullable: false) => _text('Closure'),
+    _Functions(nullable: false) => _functionText(value),
     _Functions(:final nonNull) => _choose(
       _define(IsNull(value.word)),
       () => _text('null'),
@@ -99,9 +99,15 @@ extension on _Builder {
   _Typed _shownValue(_Typed value) =>
       value.kind == _Value.integer ? value : _stringOf(value);
 
+  _Typed _shown(Node node) {
+    final value = _expression(node);
+    _showParts(value, node);
+    return value;
+  }
+
   Object _shownPart(Node string, int place) {
     final parts = source.tree.leftPlace(string);
-    return _shownValue(_expression(source.tree.itemNode(parts, place)));
+    return _shownValue(_shown(source.tree.itemNode(parts, place)));
   }
 
   bool _isText(Node node) => switch (source.kind(node)) {
@@ -210,7 +216,7 @@ extension on _Builder {
   /// The console borrows a view of a literal, an int or a bool directly.
   _Typed _print(Node argument) {
     final node = source.bare(argument);
-    if (!_isText(node)) return _printValue(_expression(node));
+    if (!_isText(node)) return _printValue(_shown(node));
     final parts = _interpolated(node);
     if (parts case [final String text]) return _printLine(StringLiteral(text));
     final values = parts.whereType<_Typed>().toList();
@@ -360,6 +366,67 @@ extension on _Builder {
     ],
     _ => [_typeOfWord(_typeWord(type))],
   };
+
+  /// The tags of the functions that the text of any object names.
+  Set<int> get _shownTags => {
+    for (final kind in sources._ask(closures.shows.toList))
+      for (final t in _targetsOf(kind)) t.tag,
+  };
+
+  /// The name of [function] and its type, if it is one of
+  /// [shown]. Such a text is the only way from a function to its name.
+  _Typed _functionText(_Typed function, [Set<int>? shown]) {
+    final kind = function.kind as _Functions, targets = kind.targets;
+    if (kind.isOpen) {
+      return _defer(
+        Declaration(library: 'dartc:functions', name: '${kind.key}.toString'),
+        [function],
+        _Value.string,
+        (f, words) =>
+            f._functionText(words.single.as(_Functions(f._targetsOf(kind)))),
+      );
+    }
+    final tag = _define(ClassTag(function.word));
+    if (shown != null) {
+      final named = [
+        for (final t in targets)
+          if (shown.contains(t.tag)) t,
+      ];
+      _Typed plain() => _text('Function');
+      if (named.isEmpty) return plain();
+      return _choose(
+        _anyOf(tag, {for (final t in targets) t.tag: shown.contains(t.tag)}),
+        () => _functionText(function.as(_Functions(named))),
+        plain,
+      );
+    }
+    final names = {for (final t in targets) t.tag: _nameOf(t.element)};
+    return _joined([
+      'Function ',
+      _tellByTag(
+        model.stringType,
+        tag,
+        names.map((t, text) => .new(t, _address(sources._string(text).symbol))),
+        (tabled) => _selectByTag(
+          [
+            for (final MapEntry(:key, :value) in names.entries)
+              if (!tabled.contains(key)) (key, value),
+          ],
+          () => tag,
+          (text, _, _) => _text(text),
+        ),
+      ),
+      _runtimeType(function),
+    ]);
+  }
+
+  /// The name of the function [e], with that of the class around it. It is
+  /// empty for a function expression.
+  String _nameOf(ExecutableElement e) {
+    if (e is LocalFunctionElement) return e.name;
+    final around = e.enclosingElement?.name ?? '';
+    return around == '' ? e.name : '$around.${e.name}';
+  }
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {
     final index = _define(ReadField(receiver.word, 0));

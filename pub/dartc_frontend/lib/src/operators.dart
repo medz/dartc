@@ -35,7 +35,7 @@ extension on _Builder {
       case .either || .both:
         return _booleanValue(node);
       case .ifNull:
-        return _ifNull(own, other);
+        return _ifNull(node, own, other);
       case .add when source.type(node).isDartCoreString:
         final text = source.constantOr(node)?.text;
         if (text != null) return _text(text);
@@ -456,9 +456,9 @@ extension on _Builder {
   }
 
   /// [If-null expressions](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16339-L16346)
-  _Typed _ifNull(Node own, Node other) {
-    final left = _expression(own);
-    _Typed fallback() => _expression(other);
+  _Typed _ifNull(Node node, Node own, Node other) {
+    final left = _arm(own, node);
+    _Typed fallback() => _arm(other, node);
     if (left.kind == _Value.nullValue) return fallback();
     final absent = _isNull(left);
     if (absent == null) return left;

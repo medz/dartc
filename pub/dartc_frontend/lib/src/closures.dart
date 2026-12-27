@@ -108,6 +108,10 @@ final class _Closures(final LibraryMir sources) {
   /// The targets of the functions whose type alone is known somewhere.
   final opened = <int, _Target>{};
 
+  /// The functions that a program has as any object. Only their names show
+  /// where the text of any object is made. The libraries keep others so.
+  final shows = <_Functions>{};
+
   late final _within = _FunctionsWithin();
 
   void open(_Target t) {
