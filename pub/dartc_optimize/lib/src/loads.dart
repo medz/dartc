@@ -328,10 +328,7 @@ final class _KnownReads(final MirFunction _source, [Set<_PlaceKind>? kinds]) {
 
   _Known _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
-    final known = _Known(
-      sources.isEmpty ? null : _out[sources.first.id],
-      _time,
-    );
+    final known = _Known(sources.isEmpty ? null : _out[sources.first.id]);
     if (sources.length == 1 && _loops.blocks(id).isEmpty) return known;
     final others = [
       for (var i = 1; i < sources.length; i++) _out[sources[i].id],

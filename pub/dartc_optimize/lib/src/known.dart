@@ -40,16 +40,15 @@ final class _Found(
 /// What places hold at one point. Each fact has the value and a number that
 /// grows with the time it was found. Points share all facts, and then those of
 /// a kind, until one of them changes these.
-final class _Known(_Known? before, var int _since) {
-  Map<_PlaceKind, _Found> _facts = before?._facts ?? {};
-  bool _isShared = before != null;
+final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
+  /// The kinds whose facts no other point has.
+  final _owned = <_PlaceKind>{};
 
-  this {
-    // A write after sharing belongs to just the point that made it.
-    if (before != null) {
-      before._isShared = true;
-      before._since = _since;
-    }
+  factory([_Known? before]) {
+    if (before == null) return ._({}, false);
+    before._owned.clear();
+    before._isShared = true;
+    return ._(before._facts, true);
   }
 
   ValueId? operator [](_Place place) =>
@@ -61,13 +60,18 @@ final class _Known(_Known? before, var int _since) {
     _isShared = false;
   }
 
-  void set(_Place place, ValueId value, int time) {
+  /// The facts of [kind], for this point alone.
+  _Found _own(_PlaceKind kind) {
     _separate();
-    final kind = _PlaceKind.of(place);
-    var facts = _facts[kind];
-    if (facts == null || facts.newest < _since) {
-      facts = _facts[kind] = _Found({...?facts?.places});
+    if (_owned.add(kind)) {
+      final before = _facts[kind];
+      _facts[kind] = _Found({...?before?.places}, newest: before?.newest ?? -1);
     }
+    return _facts[kind]!;
+  }
+
+  void set(_Place place, ValueId value, int time) {
+    final facts = _own(_PlaceKind.of(place));
     facts.places.update(
       place,
       (before) => (value, before.$2),
@@ -83,7 +87,7 @@ final class _Known(_Known? before, var int _since) {
       return;
     }
     _separate();
-    if (facts.newest < _since) {
+    if (_owned.add(kind)) {
       _facts[kind] = _Found({
         for (final MapEntry(key: place, value: fact) in facts.places.entries)
           if (stays(place, fact.$1)) place: fact,
@@ -116,6 +120,7 @@ final class _Known(_Known? before, var int _since) {
       }
       _facts = {};
       _isShared = false;
+      _owned.clear();
       return;
     }
     final changes = _Changes(loops)..add(op);
