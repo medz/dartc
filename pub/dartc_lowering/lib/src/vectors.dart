@@ -28,9 +28,23 @@ extension on _Lowering {
 
   /// Two halves that are one value repeat it.
   WordOp _ofHalves(ValueId low, ValueId high) => switch (_knownNumber(low)) {
-    _ when low == high => RepeatLane(low, .word, floating: true),
+    _ when low == high => switch (_repeated(low)) {
+      final lane? => RepeatLane(lane, .word32),
+      null => RepeatLane(low, .word, floating: true),
+    },
     final n? when n == _knownNumber(high) => RepeatLane(low, .word),
     _ => JoinWords(low, high),
+  };
+
+  /// What both halves of the word [v] are.
+  ValueId? _repeated(ValueId v) => switch (_sources[v]) {
+    IntOr(:final left, :final right) => switch (_sources[right]) {
+      IntShiftLeft(left: final same, right: final count)
+          when same == left && _bounds.literal(count) == 32 =>
+        left,
+      _ => null,
+    },
+    _ => null,
   };
 
   WordOp _shuffle(ShuffledLanes op) {

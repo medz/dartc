@@ -53,6 +53,22 @@ extension on _Numbers {
         : null;
   }
 
+  /// The half at [index] of what [op] rounds to singles, if all of it was
+  /// singles before.
+  _Simpler? _halfOfSingles(SinglesOf op, int index) {
+    if (index == 1) return _number(0);
+    final doubles = _ops[op.doubles];
+    if (doubles is! JoinedHalves) return null;
+    final lower = _ops[doubles.left], upper = _ops[doubles.right];
+    if (lower is! SingleToDouble || upper is! SingleToDouble) return null;
+    final high = _made(IntShiftLeft(upper.value, _added(32)));
+    return _Other(IntOr(_low32(lower.value), high));
+  }
+
+  /// The low half of [v] before zeros.
+  ValueId _low32(ValueId v) =>
+      _isLow(v, {}) ? v : _made(IntAnd(v, _added(_low)));
+
   ValueId _unmasked(ValueId v) => switch (_ops[v]) {
     IntAnd(:final left, :final right) when _literal(right) == _low => left,
     IntAnd(:final left, :final right) when _literal(left) == _low => right,
