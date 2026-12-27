@@ -39,7 +39,9 @@ extension on _Builder {
 
   _Typed _held(_Typed late) {
     final kind = late.kind as _Late;
-    return _Typed(kind.value, late.lanes.sublist(kind._flagged ? 1 : 0));
+    return _outOfWords(
+      _Typed(kind.value, late.lanes.sublist(kind._flagged ? 1 : 0)),
+    );
   }
 
   /// The value of [slot], which a first read computes and stores. That can
@@ -59,7 +61,7 @@ extension on _Builder {
       );
       if (slot.variable.isFinal) _unwritten(slot);
       slot.store(_given(kind, value));
-      return value;
+      return _outOfWords(value);
     }, variables);
   }
 

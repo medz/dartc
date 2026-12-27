@@ -323,17 +323,8 @@ extension on _Builder {
     return content.hasNull ? value : _neverNull(value);
   }
 
-  _Typed _readWords(ValueId receiver, _Field field) => _Typed(field.kind, [
-    for (final (i, lane) in field.kind.lanes.indexed)
-      _define(
-        ReadField(
-          receiver,
-          field.slot + i,
-          reference: lane.traced,
-          size: field.size,
-        ),
-      ),
-  ]);
+  _Typed _readWords(ValueId receiver, _Field field) =>
+      _inFields(receiver, field.kind, field.slot, size: field.size);
 
   void _writeField(ValueId receiver, _Field field, _Typed value) =>
       _writeWords(receiver, field, _asHeld(field, value));
@@ -344,20 +335,13 @@ extension on _Builder {
     return _as(value, field.kind);
   }
 
-  void _writeWords(ValueId receiver, _Field field, _Typed value) {
-    final words = value.lanes;
-    for (final (i, lane) in field.kind.lanes.indexed) {
-      _define(
-        WriteField(
-          receiver,
-          field.slot + i,
-          words[i],
-          reference: lane.traced,
-          size: field.size,
-        ),
-      );
-    }
-  }
+  void _writeWords(ValueId receiver, _Field field, _Typed value) => _toFields(
+    receiver,
+    field.slot,
+    value,
+    size: field.size,
+    isUpper: field.isUpper,
+  );
 }
 
 /// A constructor body runs on the object, with the parameters that it names.

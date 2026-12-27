@@ -245,6 +245,7 @@ final class _PassedObjects(final MirFunction body) {
               parameters[p]![field]!,
               reference: write.reference,
               size: write.size,
+              isUpper: write.isUpper,
             ),
           ),
       ]);

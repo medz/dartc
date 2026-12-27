@@ -18,10 +18,9 @@ extension on _Lowering {
 
   Null _writeField(ValueId id, WriteField op) {
     final WriteField(:receiver, :field, :value, :reference) = op;
-    _definitions.add((
-      id,
-      StoreWord(receiver, value, .word, heapFormat.offsetOf(field)),
-    ));
+    final offset = heapFormat.offsetOf(field);
+    final store = _storeHalf(receiver, value, offset, isUpper: op.isUpper);
+    _definitions.add((id, store));
     if (reference) _named(receiver, value);
   }
 
