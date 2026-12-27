@@ -31,9 +31,10 @@ jobs:
       contains(join(github.event.pull_request.labels.*.name, ','), 'backport ') ||
       startsWith(github.event.label.name, 'backport '))
     runs-on: ubuntu-24.04
-    # A group holds one waiting run, so each label added later has its own.
-    concurrency: >-
-      backport-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
+    # One run of a pull request at a time, and none replaces another that waits.
+    concurrency:
+      group: backport-${{ github.event.pull_request.number }}
+      queue: max
     permissions:
       actions: write
       contents: write
