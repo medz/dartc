@@ -120,7 +120,7 @@ final class _Division(
       if (b.cold) continue;
       if (b.end is Catch) return false;
       for (final (id, op) in b.definitions) {
-        if (!op.effects.calls && !op.effects.collects) continue;
+        if (!op.effects.calls) continue;
         if (op is! StaticCall || op.arguments.isEmpty) return false;
         final object = op.arguments.first, usual = _inliner._usual(op.target);
         if (usual == null || inside.contains(object)) return false;
