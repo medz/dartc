@@ -136,8 +136,11 @@ const _chunk = 1 << 16;
 const _minimumWindow = 8 * _chunk;
 
 /// Up to 16 MiB of traced objects have at least as much room as they take, and
-/// more than that have less.
+/// more than that have less. A program that moves objects has half of that until
+/// it was granted [_longRun]. One that ends before would pay more for new pages
+/// than it saves by tracing less.
 const _rootScale = stressesCollector ? 1 << 6 : 1 << 12;
+const _longRun = stressesCollector ? 1 << 20 : 1 << 28;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.
