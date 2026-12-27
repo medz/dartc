@@ -1,5 +1,5 @@
 {
-  "why": "The text of a function has its type and name again, as in 0.7.0. The compiler grows by the code that finds which functions a program can show. Programs that show none, all of this gate among them, stay as they were.",
+  "why": "The text of a function has its type and name again, which 0.8.0 lost by oversight. It is the only way to the name, and packages such as petitparser read it. The growth is the code that finds which functions a program can show. A program that shows none does not grow by a byte.",
   "bytes": {
     "dartc": 6596
   }
