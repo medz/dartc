@@ -226,7 +226,10 @@ final class _Leaf(final MirFunction body) {
     (b) => !b.cold && b.definitions.any((d) => d.$2.effects.reads.isNotEmpty),
   );
 
-  late final _callRoom = 2 + body.parameters.length;
+  /// A call loses what the registers for doubles hold, so whoever gets one has
+  /// to keep others on the stack.
+  late final _callRoom =
+      2 + body.parameters.length + (body.signature.returnsDouble ? 1 : 0);
 
   /// What usually runs. Most literals are part of what reads them.
   late final _room = body.blocks

@@ -301,10 +301,15 @@ final class _Numbers(final MirFunction _body) {
         StaticCall(:final classTag?) => _number(classTag),
         _ => null,
       },
+      DoubleToSingle(:final value) => switch (_ops[value]) {
+        SingleToDouble(:final value) => _Same(_low32(value)),
+        _ => null,
+      },
       HalfOf(:final lanes, :final index) => switch (_ops[lanes]) {
         JoinedHalves(:final left, :final right) => _Same(
           index == 0 ? left : right,
         ),
+        final SinglesOf op when index == 0 => _lowerSingles(op),
         _ => null,
       },
       _ => null,

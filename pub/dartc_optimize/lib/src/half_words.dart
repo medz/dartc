@@ -53,6 +53,24 @@ extension on _Numbers {
         : null;
   }
 
+  /// The lower half of what [op] rounds to singles, if all of it was singles
+  /// before.
+  _Simpler? _lowerSingles(SinglesOf op) {
+    if (_ops[op.doubles] case JoinedHalves(:final left, :final right)) {
+      if ((_ops[left], _ops[right]) case (
+        SingleToDouble(value: final a),
+        SingleToDouble(value: final b),
+      )) {
+        return _Other(IntOr(_low32(a), _made(IntShiftLeft(b, _added(32)))));
+      }
+    }
+    return null;
+  }
+
+  /// The low half of [v] before zeros.
+  ValueId _low32(ValueId v) =>
+      _isLow(v, {}) ? v : _made(IntAnd(v, _added(_low)));
+
   ValueId _unmasked(ValueId v) => switch (_ops[v]) {
     IntAnd(:final left, :final right) when _literal(right) == _low => left,
     IntAnd(:final left, :final right) when _literal(left) == _low => right,
