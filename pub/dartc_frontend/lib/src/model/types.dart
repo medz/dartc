@@ -27,7 +27,9 @@ sealed class DartType(final Model model, final TypeId id) {
   bool _isOpen(TypeId type) {
     final types = model.types;
     if (!types.isOpen(type)) return false;
-    if (types.kind(type) == .variable) return type != model.someType.id;
+    if (types.kind(type) == .variable) {
+      return type != model.someType.id && type != model.otherType.id;
+    }
     if (types.kind(type) == .promoted) return true;
     var result = false;
     types.mapParts(type, (part) {
@@ -108,6 +110,10 @@ sealed class DartType(final Model model, final TypeId id) {
   bool get isDartCoreRecord => false;
   bool get isDartAsyncFutureOr => false;
   bool get isDartAsyncFuture => false;
+
+  /// Whether the values are the two or four numbers of `dart:typed_data` that
+  /// an instruction takes at once.
+  bool get isLanes => false;
 
   @override
   String toString() => model.program.texts.of(id);
@@ -204,6 +210,8 @@ final class InterfaceType(
   );
   @override
   bool get isDartAsyncFuture => identical(element, model.futureElement);
+  @override
+  bool get isLanes => element.isLanes;
 
   @override
   String _keyOf(List<TypeParameterElement> bound) {

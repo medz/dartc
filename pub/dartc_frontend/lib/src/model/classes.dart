@@ -87,6 +87,11 @@ sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
   bool isCore(String name) => _coreName == name;
   late final String? _coreName = library.isDartCore ? name : null;
 
+  /// Whether the instances are the numbers that an instruction takes at once.
+  late final bool isLanes =
+      library.isInSdk &&
+      const {'Float32x4', 'Float64x2', 'Int32x4'}.contains(name);
+
   bool get isDartCoreObject => _coreName == 'Object';
 
   late final InterfaceType _plain =

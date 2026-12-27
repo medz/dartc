@@ -56,6 +56,8 @@ void main() { print(<Node>[First()].first.visit()); }
 
   test('a function ends with the call that is the last operand', _ends);
 
+  test('a list of objects is no list of lanes', _lanes);
+
   test('the code of a class has no others among its receivers', () async {
     const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
     final classes = [
@@ -84,6 +86,26 @@ void main() {
       everyElement(isNot(isA<ClassTag>())),
     );
   });
+}
+
+Future<void> _lanes() async {
+  final (:functions, facts: _, library: _) = await build('''
+import 'dart:typed_data';
+final class Node { final int value; Node(this.value); }
+void main() {
+  final lanes = Int32x4List(2);
+  final nodes = [Node(1), Node(2)], fixed = List.filled(2, Node(3));
+  for (final list in [nodes, fixed]) print(list[1].value);
+  print(lanes[1].x);
+}
+''');
+  final read = functions.singleWhere(
+    (f) => f.declaration.name.startsWith(RegExp(r'\*List<\*>.*method \[\]\[')),
+  );
+  expect(
+    read.blocks.expand((b) => b.definitions).map((d) => d.$2),
+    everyElement(isNot(isA<ClassTag>())),
+  );
 }
 
 Future<void> _nulls() async {
