@@ -93,6 +93,26 @@ const used = value;
     final given = Program.load(path, _standard, packages: other);
     expect(constantsOf(given), {'used': 'far'});
   });
+
+  test('a path with a slash in front starts at the libraries of a package', () {
+    _write('.dart_tool/package_config.json', '''
+{"configVersion": 2, "packages": [
+  {"name": "given", "rootUri": "../given/", "packageUri": "lib/",
+   "languageVersion": "3.14"}
+]}''');
+    _write('given/lib/given.dart', "export 'src/used.dart';");
+    _write('given/lib/value.dart', 'const value = 1;');
+    _write('given/lib/src/used.dart', '''
+import '/value.dart';
+import 'package:given/value.dart' as same;
+const used = identical(value, same.value);
+''');
+    final path = _write('main.dart', '''
+import 'package:given/given.dart';
+const all = used;
+''');
+    expect(constantsOf(Program.load(path, _standard)), {'all': true});
+  });
 }
 
 void _libraries() {
