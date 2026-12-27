@@ -294,6 +294,14 @@ void _checkJsonMaps() {
   check((map) => map.remove('b'), '{"a":1,"c":3}');
   check((map) => map.removeWhere((name, _) => name != 'b'), '{"b":2}');
   check((map) => map.clear(), '{}');
+  // The first map can lend its keys before it has a lookup table.
+  final maps = json.decode(
+    '[{},{"a":1,"b":"kept"}]',
+    reviver: (key, value) => key == 0 ? const {'a': 0, 'b': 0} : value,
+  ) as List;
+  final second = maps[1] as Map<String, Object?>;
+  second.removeWhere((key, _) => key == 'a');
+  expect(second['b'], 'kept');
   expect(json.decode('[{"a":1,"b":2},{"a":3,"a":4},{"b":5}]'), [
     {'a': 1, 'b': 2},
     {'a': 4},
