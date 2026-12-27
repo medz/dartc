@@ -1,5 +1,5 @@
 {
-  "why": "Checks which cases a null check of dynamic and FutureOr covers, and what a path means in a package. Both were compile errors, or wrong results, without this.",
+  "why": "Checks which cases a null check of dynamic and FutureOr covers, when a type parameter is null, and what a path means in a package. Both were compile errors, or wrong results, without this.",
   "fixes": "https://github.com/medz/dartc/issues/928",
-  "bytes": {"dartc": 700}
+  "bytes": {"dartc": 1500}
 }
