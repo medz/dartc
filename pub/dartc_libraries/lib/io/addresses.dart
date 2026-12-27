@@ -142,7 +142,7 @@ base class _Address(
       _written ??
       switch (_address.family) {
         .unix => _textOf((_bytes, _bytes.length)),
-        .ipv4 => [for (var i = 0; i < 4; i++) _bytes.getUint8(i)].join('.'),
+        .ipv4 => _decimal(0),
         .ipv6 =>
           isLinkLocal && _address.scope != 0
               ? '$_groups%${_scopeName ?? _address.scope}'
@@ -154,7 +154,12 @@ base class _Address(
       .firstOrNull
       ?.name;
 
-  /// Eight groups of digits, without the longest run of zeros.
+  /// The four bytes from [start], as an address of IPv4 is written.
+  String _decimal(int start) =>
+      [for (var i = 0; i < 4; i++) _bytes.getUint8(start + i)].join('.');
+
+  /// Eight groups of digits, without the longest run of zeros. An address of
+  /// IPv4 that a socket for IPv6 meets keeps its own form at the end.
   /// [RFC 5952](https://www.rfc-editor.org/rfc/rfc5952#section-4)
   String get _groups {
     final groups = [
@@ -170,6 +175,9 @@ base class _Address(
       }
       if (end - i > length) (start, length) = (i, end - i);
       if (end > i) i = end;
+    }
+    if (start == 0 && length == 5 && groups[5] == 0xffff) {
+      return '::ffff:${_decimal(12)}';
     }
     String join(int from, int to) =>
         [for (var i = from; i < to; i++) groups[i].toRadixString(16)].join(':');
