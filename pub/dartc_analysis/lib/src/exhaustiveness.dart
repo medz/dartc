@@ -56,7 +56,13 @@ final class Exhaustiveness(final Program _program, final SourceFile _file) {
       .variable || .promoted => true,
       _ => false,
     };
-    return isVariable && _filtered(space, rest, cases);
+    if (!isVariable) return false;
+    if (_filtered(space, rest, cases)) return true;
+    return _subtypes.canBeNull(space.type) &&
+        [_present(space.type), TypeId.nullType].every(
+          (type) =>
+              _isMatched(Space(type, parts: space.parts), firsts, rest, cases),
+        );
   }
 
   /// Goes on with the cases that match all of [space], and then their parts.
@@ -133,16 +139,24 @@ final class Exhaustiveness(final Program _program, final SourceFile _file) {
   /// The parts of [space] without null, which only a type with null has.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L469-L480)
   List<Space> withoutNull(Space space) {
-    final type = _subtypes.nonNull(space.type);
+    final type = _present(space.type);
     final own = Space(type, restriction: space.restriction, parts: space.parts);
     if (_subtypes.isObject(type)) return [own];
-    return switch (_types.kind(type)) {
-      // Its bound has more values than the type parameter.
-      .variable || .promoted => const [],
-      _ => [
-        for (final part in _parted(own, const []) ?? const <Space>[])
-          ...withoutNull(part),
-      ],
+    return [
+      for (final part in _parted(own, const []) ?? const <Space>[])
+        ...withoutNull(part),
+    ];
+  }
+
+  /// [type] without null, if one type can tell that.
+  TypeId _present(TypeId type) {
+    final own = _subtypes.nonNull(type);
+    return switch (_types.kind(own)) {
+      .variable || .promoted when _subtypes.canBeNull(own) => _types.promoted(
+        _types.variableOf(own),
+        _program.headers.objectType,
+      ),
+      _ => own,
     };
   }
 

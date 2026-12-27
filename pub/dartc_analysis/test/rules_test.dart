@@ -116,6 +116,17 @@ int number(FutureOr<int?> value) => switch (value) {
   FutureOr<int?> _? => 1,
   null => 0,
 };
+int check1<T>(T value) => switch (value) { T _? => 1, null => 0 };
+int check2<T extends dynamic>(T value) =>
+    switch (value) { T _? => 1, null => 0 };
+int check3<T extends FutureOr<int?>>(T value) =>
+    switch (value) { T _? => 1, null => 0 };
+int check4<T extends num?>((T, bool) value) => switch (value) {
+  (T _?, _) => 1,
+  (null, true) => 2,
+  (null, false) => 3,
+};
+int check5<T>(T? value) => switch (value) { T _? => 1, null => 0 };
 int inside(Any value) => switch (value) { null => 0, Object _ => 1 };
 int noNull(dynamic value) =>
     switch (value) { Object _ => 1 }; //! cases do not cover all values
@@ -137,6 +148,8 @@ int free<T>(T value) =>
     switch (value) { T _? => 1 }; //! cases do not cover all values
 int bound<T extends FutureOr<int?>>(T value) =>
     switch (value) { T _? => 1 }; //! cases do not cover all values
+int other<T, S>(T value) =>
+    switch (value) { S _? => 1, null => 0 }; //! cases do not cover all values
 ''');
   });
 }
