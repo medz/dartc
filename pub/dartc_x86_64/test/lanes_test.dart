@@ -60,24 +60,7 @@ void main() {
 
   _testProducts();
   _testCiphers();
-
-  test('one instruction takes the signs of all lanes', () {
-    for (final (width, opcode) in [
-      (AccessWidth.word32, [0x0f, 0x50]),
-      (AccessWidth.word, [0x66, 0x0f, 0x50]),
-    ]) {
-      final f = WordBuilder(Declaration(library: 'test', name: 'signs'));
-      final b = f.block(1);
-      final lanes = b.add(LoadLanes(b.parameters.single));
-      b.end = Return(b.add(LaneSigns(lanes, width)));
-      final code = compileFunction(f.finish(), 'signs', (d) => d.name).code;
-      final expected = [
-        ...[0x0f, 0x10, 0x07],
-        ...[...opcode, 0xc0],
-      ];
-      expect(code.take(expected.length), expected);
-    }
-  });
+  _testSigns();
 
   test('neighbours add up until there are two words', () {
     for (final (width, neighbours) in [
@@ -94,6 +77,26 @@ void main() {
         ...[0x0f, 0x10, 0x07],
         ...neighbours,
         ...[0x66, 0x48, 0x0f, 0x7e, 0xc0],
+      ];
+      expect(code.take(expected.length), expected);
+    }
+  });
+}
+
+void _testSigns() {
+  test('one instruction takes the signs of all lanes', () {
+    for (final (width, opcode) in [
+      (AccessWidth.word32, [0x0f, 0x50]),
+      (AccessWidth.word, [0x66, 0x0f, 0x50]),
+    ]) {
+      final f = WordBuilder(Declaration(library: 'test', name: 'signs'));
+      final b = f.block(1);
+      final lanes = b.add(LoadLanes(b.parameters.single));
+      b.end = Return(b.add(LaneSigns(lanes, width)));
+      final code = compileFunction(f.finish(), 'signs', (d) => d.name).code;
+      final expected = [
+        ...[0x0f, 0x10, 0x07],
+        ...[...opcode, 0xc0],
       ];
       expect(code.take(expected.length), expected);
     }

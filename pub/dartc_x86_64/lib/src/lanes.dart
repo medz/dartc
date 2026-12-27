@@ -201,6 +201,11 @@ extension on _Emitter {
     _copy(d, to);
   }
 
+  void _takeSigns(int d, LaneSigns op) {
+    final lanes = _readLanes(op.value, _floatTemp);
+    a.sse(op.width == .word ? .movmskpd : .movmskps, d, lanes);
+  }
+
   /// Adds neighbours until two words are left.
   void _sumHalves(int d, SumHalves op) {
     final other = _floatRight - _xmm;
