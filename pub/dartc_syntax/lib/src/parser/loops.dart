@@ -31,10 +31,13 @@ extension on Parser {
       final condition = _kind == .semicolon ? Node.none : _expression();
       _expect(.semicolon);
       final from = _items.length;
-      if (_kind != .closeParen) {
-        do {
-          _push(_expression());
-        } while (_take(.comma));
+      // The grammar has no comma after the last update. It is taken all the
+      // same, as it is after the last argument: package:pdf needs one that has
+      // it, and no program means something else without it.
+      // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8498)
+      while (_kind != .closeParen) {
+        _push(_expression());
+        if (!_take(.comma)) break;
       }
       final updates = _list(from);
       parts = _tree.addRecord(first.index, condition.index, updates.index);
