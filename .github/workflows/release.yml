@@ -93,7 +93,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-latest, target: macos_arm64}
+          - {runner: macos-15, target: macos_arm64}
           - {runner: macos-15-intel, target: macos_x64}
           - {runner: ubuntu-latest, target: linux_x64}
           - {runner: ubuntu-24.04-arm, target: linux_arm64}
@@ -150,7 +150,7 @@ jobs:
       - run: cd pub/dartc && dart test
       # C, Swift and Java call what the archived compiler makes for this system
       # and for the mobile ones.
-      - if: matrix.runner == 'macos-latest'
+      - if: matrix.runner == 'macos-15'
         run: |
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
