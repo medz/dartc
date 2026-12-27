@@ -31,7 +31,6 @@ extension type const _PlaceKind(int number) {
 
 /// What the places of one kind hold.
 final class _Found(
-  final Object owner,
   final Map<_Place, (ValueId, int)> places, {
 
   /// The time after which none of them was found.
@@ -41,37 +40,34 @@ final class _Found(
 /// What places hold at one point. Each fact has the value and a number that
 /// grows with the time it was found. Points share all facts, and then those of
 /// a kind, until one of them changes these.
-final class _Known([_Known? before]) {
+final class _Known(_Known? before, var int _since) {
   Map<_PlaceKind, _Found> _facts = before?._facts ?? {};
-
-  /// A point owns the facts it wrote since it last shared them.
-  /// Sharing ends that ownership for both points.
-  Object? _owner = before == null ? Object() : null;
+  bool _isShared = before != null;
 
   this {
-    before?._owner = null;
+    // A write after sharing belongs to just the point that made it.
+    if (before != null) {
+      before._isShared = true;
+      before._since = _since;
+    }
   }
 
   ValueId? operator [](_Place place) =>
       _facts[_PlaceKind.of(place)]?.places[place]?.$1;
 
-  Object _separate() {
-    if (_owner case final owner?) return owner;
+  void _separate() {
+    if (!_isShared) return;
     _facts = {..._facts};
-    return _owner = Object();
-  }
-
-  /// The facts of [kind], for this point alone.
-  _Found _own(_PlaceKind kind) {
-    final owner = _separate(), before = _facts[kind];
-    if (before != null && identical(before.owner, owner)) return before;
-    return _facts[kind] = _Found(owner, {
-      ...?before?.places,
-    }, newest: before?.newest ?? -1);
+    _isShared = false;
   }
 
   void set(_Place place, ValueId value, int time) {
-    final facts = _own(_PlaceKind.of(place));
+    _separate();
+    final kind = _PlaceKind.of(place);
+    var facts = _facts[kind];
+    if (facts == null || facts.newest < _since) {
+      facts = _facts[kind] = _Found({...?facts?.places});
+    }
     facts.places.update(
       place,
       (before) => (value, before.$2),
@@ -86,9 +82,9 @@ final class _Known([_Known? before]) {
         facts.places.entries.every((e) => stays(e.key, e.value.$1))) {
       return;
     }
-    final owner = _separate();
-    if (!identical(facts.owner, owner)) {
-      _facts[kind] = _Found(owner, {
+    _separate();
+    if (facts.newest < _since) {
+      _facts[kind] = _Found({
         for (final MapEntry(key: place, value: fact) in facts.places.entries)
           if (stays(place, fact.$1)) place: fact,
       }, newest: facts.newest);
@@ -119,7 +115,7 @@ final class _Known([_Known? before]) {
         return;
       }
       _facts = {};
-      _owner ??= Object();
+      _isShared = false;
       return;
     }
     final changes = _Changes(loops)..add(op);
