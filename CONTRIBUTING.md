@@ -254,7 +254,8 @@ Reviews of generated code have most often found these:
 
 ## Releases
 
-A release is a tag on a commit of `main`. There are no release branches.
+A release is a tag on a commit of `main`, or of a maintenance branch for an
+earlier minor version. A patch release never gets a branch of its own.
 
 1. A patch release may carry fixes and improvements. Read what `main` has had
    since the last release: a breaking change needs a minor or major release.
@@ -267,5 +268,30 @@ A release is a tag on a commit of `main`. There are no release branches.
 4. When they pass, push the tag `v<version>` to that commit. It publishes what
    Release packaged. If they fail, fix `main` and release a later commit, with
    what `changes/` then holds added to the section.
+
+### Earlier versions
+
+Fixes for security problems, crashes and wrong results also go to the minor
+version before the latest one:
+
+| Versions | Maintained after the first release of the next minor version |
+| --- | --- |
+| Before 1.0 | 4 weeks |
+| From 1.0 | 8 weeks |
+| The last minor version of a major one, from 1.0 | 6 months |
+
+Its patch releases come from the branch `v<major>.<minor>`, made only when
+there is something to fix there.
+
+- Fix `main` first. Then label the merged pull request
+  `backport <major>.<minor>`. The [Maintenance](.github/workflows/maintenance.yml)
+  workflow makes the branch from the last release of that version if there is
+  none, picks the fix and opens a pull request to it. It says so on the pull
+  request where it cannot.
+- Release from the branch as from `main`, on a commit of the branch. Then add
+  the section of the release to CHANGELOG.md on `main`.
+- Once the version is no longer maintained, the same workflow deletes the
+  branch. The tags stay. A branch with commits in no release stays too and gets
+  an issue.
 
 Contributions are under the [MIT license](LICENSE).
