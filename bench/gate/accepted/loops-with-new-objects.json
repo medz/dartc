@@ -1,0 +1,6 @@
+{
+  "why": "A small loop that makes objects gets a copy for the usual class of a list, as one that makes none does. Writing the elements of a List<Float32x4> takes 39% of the time. One loop of the compiler has a copy more.",
+  "bytes": {
+    "dartc": 24
+  }
+}

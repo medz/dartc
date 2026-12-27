@@ -18,6 +18,12 @@ void main() {
     }
   });
 
+  test('a loop that makes objects has a copy too', () {
+    final f = _sum(makes: true);
+    expect(f.dominators.loops, hasLength(2));
+    expect(_operations(f).whereType<NewInstance>(), hasLength(2));
+  });
+
   test('a copy has no part in what else a loop calls', () {
     expect(_sum(calls: true).dominators.loops, hasLength(1));
   });
@@ -56,6 +62,7 @@ const _signature = CallSignature(references: {0});
 MirFunction _sum({
   int? usual = 9,
   bool calls = false,
+  bool makes = false,
   MirOp? before,
   int? below,
 }) {
@@ -86,6 +93,11 @@ MirFunction _sum({
         (_v(12), calls ? StaticCall(_other, [_v(11)]) : IntLiteral(1)),
         (_v(13), IntLiteral(1)),
         (_v(14), IntAdd(_v(7), _v(13))),
+        if (makes) ...[
+          (_v(16), NewInstance(8, 1)),
+          (_v(17), WriteField(_v(16), 0, _v(11))),
+          (_v(18), WriteField(_v(0), 2, _v(16), reference: true)),
+        ],
       ], Jump(Edge(_b(1), [_v(14), _v(11)]))),
       BasicBlock(_b(3), [_v(15)], [], Return(_v(15))),
     ], signature: _signature),
