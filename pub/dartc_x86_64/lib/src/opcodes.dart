@@ -60,6 +60,8 @@ enum Sse(final int opcode, [final int? predicate]) {
   mulps(0x0f59),
   subps(0x0f5c),
   divps(0x0f5e),
+  movmskps(0x0f50),
+  movmskpd(0x660f50),
   sqrtps(0x0f51),
   sqrtpd(0x660f51),
   cvtps2pd(0x0f5a),

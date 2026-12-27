@@ -52,6 +52,7 @@ bool _readsDoubles(WordOp op) =>
     op is HighLanes ||
     op is SwapLanes ||
     op is LaneWord ||
+    op is LaneSigns ||
     op is SumHalves ||
     (op is RepeatLane && op.floating) ||
     op is ProductF64 ||

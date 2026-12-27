@@ -56,6 +56,11 @@ final class LaneWord(
   final bool floating = false,
 }) extends ComputeOp;
 
+/// The highest bit of each lane of [width], 32 bits or a word, the first one
+/// lowest.
+final class LaneSigns(final ValueId value, final AccessWidth width)
+    extends ComputeOp;
+
 /// The doubles [left] and [right], the lower one first.
 final class JoinWords(final ValueId left, final ValueId right)
     extends ComputeOp

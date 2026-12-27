@@ -116,6 +116,10 @@ external Halves xorLanes(Halves a, Halves b);
 external Halves rootSingles(Halves value);
 external Halves rootDoubles(Halves value);
 
+/// The highest bit of each single or double, that of the first one lowest.
+external int signsOfSingles(Halves value);
+external int signsOfDoubles(Halves value);
+
 /// The first two singles as doubles, and the last two.
 external Halves lowDoubles(Halves singles);
 external Halves highDoubles(Halves singles);

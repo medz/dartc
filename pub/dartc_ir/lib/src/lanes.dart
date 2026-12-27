@@ -12,6 +12,10 @@ final class HalfOf(final ValueId lanes, final int index) extends LanesOp;
 final class LanesRoot(final AccessWidth width, final ValueId lanes)
     extends LanesOp;
 
+/// The highest bit of each lane, that of the first one lowest in an int.
+final class SignsOf(final AccessWidth width, final ValueId lanes)
+    extends LanesOp;
+
 /// The lower or [upper] two of four numbers of 32 bits, as doubles.
 final class DoublesOf(final ValueId singles, {required final bool upper})
     extends LanesOp;
@@ -55,7 +59,7 @@ extension FunctionLanes on MirFunction {
     for (final block in blocks)
       for (final (id, op) in block.definitions)
         if (switch (op) {
-          HalfOf() => false,
+          HalfOf() || SignsOf() => false,
           ReadSpan(:final bytes) => bytes == laneBytes,
           _ => op is LanesOp || op is JoinedHalves || op is LanesArithmetic,
         })

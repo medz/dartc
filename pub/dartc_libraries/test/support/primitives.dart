@@ -140,6 +140,8 @@ Halves orLanes(Halves a, Halves b) => _ints(a.ints | b.ints);
 Halves xorLanes(Halves a, Halves b) => _ints(a.ints ^ b.ints);
 Halves rootSingles(Halves value) => _singles(value.singles.sqrt());
 Halves rootDoubles(Halves value) => _doubles(value.doubles.sqrt());
+int signsOfSingles(Halves value) => value.singles.signMask;
+int signsOfDoubles(Halves value) => value.doubles.signMask;
 Halves lowDoubles(Halves singles) => (singles.float32s[0], singles.float32s[1]);
 Halves highDoubles(Halves singles) =>
     (singles.float32s[2], singles.float32s[3]);

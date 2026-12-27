@@ -414,6 +414,9 @@ final class _Emitter(
         _onDoubles(d, op);
       case LaneWord(:final value, :final index):
         _takeLane(d, value, index);
+      case LaneSigns(:final value, :final width):
+        final lanes = _readLanes(value, _floatTemp);
+        a.sse(width == .word ? .movmskpd : .movmskps, d, lanes);
       case RotateRightI64(:final value, :final bits) ||
           RotateRightI32(:final value, :final bits):
         _into(d, value);

@@ -335,7 +335,7 @@ final class Int32x4._(final double _low, final double _high) {
 
   Int32x4 max(Int32x4 other) => greaterThan(other)._choose(this, other);
 
-  int get signMask => _signs(_low, _high);
+  int get signMask => signsOfSingles(_halves);
 
   bool get anyTrue => doubleBits(_low) | doubleBits(_high) != 0;
 
