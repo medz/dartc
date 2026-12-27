@@ -145,7 +145,9 @@ void _clean({required bool delete}) {
     }
     _run('git', ['fetch', '-q', 'origin', branch]);
     final head = _run('git', ['rev-parse', 'FETCH_HEAD']);
-    if (_run('git', ['tag', '--list', 'v*', '--contains', head]).isEmpty) {
+    // A tag whose release failed holds nothing for anyone.
+    final tags = _run('git', ['tag', '--contains', head]).split('\n');
+    if (!releases.any((r) => tags.contains(r.tag))) {
       print('$branch ended on ${_day(end)} with commits in no release.');
       if (delete) _tellUnreleased(branch, head, end);
     } else {

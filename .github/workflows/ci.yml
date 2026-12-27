@@ -140,6 +140,9 @@ jobs:
             # The limits fall on main, and the gate holds each change to them.
             gated="$(digest)"
             gated+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
+            # A maintenance branch is held to the releases of its own line.
+            [[ "$GITHUB_BASE_REF" != release/* ]] ||
+              gated+="-${GITHUB_BASE_REF#release/}"
           fi
           # Whether the job $1 passed for $2, as .github/actions/passed records
           # for a pull request of this repository.
