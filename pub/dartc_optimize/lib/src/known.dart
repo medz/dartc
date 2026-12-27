@@ -31,6 +31,7 @@ extension type const _PlaceKind(int number) {
 
 /// What the places of one kind hold.
 final class _Found(
+  final Object owner,
   final Map<_Place, (ValueId, int)> places, {
 
   /// The time after which none of them was found.
@@ -40,34 +41,33 @@ final class _Found(
 /// What places hold at one point. Each fact has the value and a number that
 /// grows with the time it was found. Points share all facts, and then those of
 /// a kind, until one of them changes these.
-final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
-  /// The kinds whose facts no other point has.
-  final _owned = <_PlaceKind>{};
+final class _Known([_Known? before]) {
+  Map<_PlaceKind, _Found> _facts = before?._facts ?? {};
 
-  factory([_Known? before]) {
-    if (before == null) return ._({}, false);
-    before._owned.clear();
-    before._isShared = true;
-    return ._(before._facts, true);
+  /// A point owns the facts it wrote since it last shared them.
+  /// Sharing ends that ownership for both points.
+  Object? _owner = before == null ? Object() : null;
+
+  this {
+    before?._owner = null;
   }
 
   ValueId? operator [](_Place place) =>
       _facts[_PlaceKind.of(place)]?.places[place]?.$1;
 
-  void _separate() {
-    if (!_isShared) return;
+  Object _separate() {
+    if (_owner case final owner?) return owner;
     _facts = {..._facts};
-    _isShared = false;
+    return _owner = Object();
   }
 
   /// The facts of [kind], for this point alone.
   _Found _own(_PlaceKind kind) {
-    _separate();
-    if (_owned.add(kind)) {
-      final before = _facts[kind];
-      _facts[kind] = _Found({...?before?.places}, newest: before?.newest ?? -1);
-    }
-    return _facts[kind]!;
+    final owner = _separate(), before = _facts[kind];
+    if (before != null && identical(before.owner, owner)) return before;
+    return _facts[kind] = _Found(owner, {
+      ...?before?.places,
+    }, newest: before?.newest ?? -1);
   }
 
   void set(_Place place, ValueId value, int time) {
@@ -86,9 +86,9 @@ final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
         facts.places.entries.every((e) => stays(e.key, e.value.$1))) {
       return;
     }
-    _separate();
-    if (_owned.add(kind)) {
-      _facts[kind] = _Found({
+    final owner = _separate();
+    if (!identical(facts.owner, owner)) {
+      _facts[kind] = _Found(owner, {
         for (final MapEntry(key: place, value: fact) in facts.places.entries)
           if (stays(place, fact.$1)) place: fact,
       }, newest: facts.newest);
@@ -119,8 +119,7 @@ final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
         return;
       }
       _facts = {};
-      _isShared = false;
-      _owned.clear();
+      _owner ??= Object();
       return;
     }
     final changes = _Changes(loops)..add(op);
