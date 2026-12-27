@@ -154,24 +154,25 @@ extension on _Builder {
   void _uncaughtBody() {
     final object = _Typed.of(_Value.managed, _current.parameters.first);
     // What gives the text of the object can throw too, and leave its own trace.
-    final trace = sources.tracesErrors ? _coreCall('_keptTrace', []) : null;
-    void report(List<ValueId> words) => _reported(
-      _printable(
-        _concatenate([
-          ...words,
-          _text('\n').word,
-          if (trace != null) ...[_stringOf(trace).word, _text('\n').word],
-        ]),
-      ),
-    );
+    final trace = sources.tracesErrors
+        ? _coreCall('_reportedTrace', []).word
+        : null;
     final (handler, _) = _guarded(const [], () {
-      report([_text('Unhandled exception:\n').word, _stringOf(object).word]);
+      final text = _concatenate([
+        _text('Unhandled exception:\n').word,
+        _stringOf(object).word,
+        _text('\n').word,
+        ?trace,
+      ]);
+      _reported(_printable(text));
       return true;
     });
     if (handler.throws.isEmpty) return;
     _handle(handler);
-    if (trace != null) return report([_text('Unhandled exception').word]);
-    _reported(_text('Unhandled exception\n').word);
+    final text = _text('Unhandled exception\n');
+    _reported(
+      trace == null ? text.word : _printable(_concatenate([text.word, trace])),
+    );
   }
 
   void _reported(ValueId text) =>

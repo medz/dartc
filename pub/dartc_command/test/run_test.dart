@@ -64,12 +64,17 @@ void _uncaughtErrors() {
       "Error.throwWithStackTrace('none', StackTrace.fromString('given'));",
       'none\ngiven\n',
     ),
+    (
+      'with a trace without a text',
+      "Error.throwWithStackTrace('none', Silent());",
+      'none\n',
+    ),
   ]) {
-    test('an uncaught error $name has its stack trace', () async {
+    test('an uncaught error $name is reported', () async {
       final process = await _run('''
 final list = [1];
 void dig(int depth) { if (depth == 0) throw 'none'; dig(depth - 1); }
-class Silent { String toString() => throw 'no text'; }
+class Silent implements StackTrace { String toString() => throw 'no text'; }
 void main(List<String> arguments) { $body }
 ''');
       final errors = process.stderr.transform(utf8.decoder).join();
@@ -77,7 +82,7 @@ void main(List<String> arguments) { $body }
       final text = await errors;
       expect(text, startsWith('Unhandled exception'));
       expect(text, contains(report));
-      if (!report.contains('given')) expect(text, contains('\n#0 '));
+      if (!body.contains('WithStackTrace')) expect(text, contains('\n#0 '));
       expect(await process.exitCode, 1);
     });
   }
