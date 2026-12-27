@@ -109,15 +109,11 @@ sealed class _Encryption(final Aead _aead, final Uint8List _start)
   /// The nonce of the next record: [_start], with the number of the record
   /// combined into its end.
   Uint8List _next() {
-    final number = _count++;
     _nonce.setAll(0, _start);
-    ByteData.sublistView(_nonce)
-      ..setUint32(4, _nonceWord(4) ^ number >> 32)
-      ..setUint32(8, _nonceWord(8) ^ number & 0xffffffff);
+    final data = ByteData.sublistView(_nonce);
+    data.setUint64(4, data.getUint64(4) ^ _count++);
     return _nonce;
   }
-
-  int _nonceWord(int at) => ByteData.sublistView(_nonce).getUint32(at);
 
   static const _broken = TlsFailure(
     .badRecordMac,
