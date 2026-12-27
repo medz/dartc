@@ -158,11 +158,6 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// Replaces what belongs to the keys by [pack] of it.
   void packEntries(int capacity);
 
-  bool isLive(int index) {
-    final removed = _removed;
-    return removed == null || !_isRemoved(removed, index);
-  }
-
   /// 64 bits, of which the high ones depend on all of [hash].
   static int _spread(int hash) => hash * 0x9e3779b97f4a7c15;
 

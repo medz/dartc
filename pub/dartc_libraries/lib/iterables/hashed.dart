@@ -81,9 +81,9 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   void updateAll(V Function(K key, V value) update) {
-    final changes = this.changes;
+    final changes = this.changes, removed = _removed;
     for (var i = 0; i < used; i++) {
-      if (!isLive(i)) continue;
+      if (removed != null && _isRemoved(removed, i)) continue;
       final value = update(keySlots[i], _values[i]);
       checkChanges(changes);
       _values[i] = value;
