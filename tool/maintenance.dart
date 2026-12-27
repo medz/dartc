@@ -197,11 +197,24 @@ void _backport(String pull, String commit, Line line) {
       'Not backported: $name stopped being maintained on ${_day(end)}.',
     );
   }
+  // A run that stopped half way left some of what follows done.
   final head = 'backport/$name-$pull';
-  if (_run('git', ['ls-remote', '--heads', 'origin', head]).isNotEmpty) {
-    print('$head exists.');
-    return;
+  var pushed = _run('git', ['ls-remote', '--heads', 'origin', head]).isNotEmpty;
+  final opened = _run('gh', [
+    ...['pr', 'list', '--head', head, '--state', 'all'],
+    ...['--json', 'number', '--jq', '.[0].number'],
+  ]).isNotEmpty;
+  if (!opened) {
+    if (!pushed) pushed = _pick(pull, commit, last, base, head);
+    if (!pushed) return;
   }
+  // A pull request that was merged or closed leaves no branch to test.
+  if (pushed) _openBackport(pull, base, head, opened: opened);
+}
+
+/// Pushes [head], the branch of [base] with [commit] picked onto it, and tells
+/// whether that worked.
+bool _pick(String pull, String commit, Release last, String base, String head) {
   try {
     if (!_branches().contains(base)) {
       _run('git', ['push', 'origin', '${last.tag}^{commit}:refs/heads/$base']);
@@ -211,42 +224,57 @@ void _backport(String pull, String commit, Line line) {
     _run('git', ['checkout', '-q', '-f', '-B', head, 'FETCH_HEAD']);
     _run('git', ['cherry-pick', '-x', commit]);
     _run('git', ['push', 'origin', head]);
+    return true;
   } on ProcessException catch (error) {
     Process.runSync('git', ['cherry-pick', '--abort']);
-    return _comment(
+    _comment(
       pull,
       'Not backported to $base. Pick $commit by hand.\n\n'
       '```\n${error.message}\n```',
     );
+    return false;
   }
-  _openBackport(pull, base, head);
 }
 
-void _openBackport(String pull, String base, String head) {
-  // The workflows of a tag may be older than those that release the branch.
-  final stale = Process.runSync('git', [
-    ...['diff', '--quiet', 'origin/main', 'origin/$base'],
-    ...['--', '.github'],
-  ]).exitCode;
-  final note = stale == 0
-      ? ''
-      : '\n\nThe workflows of $base differ from those of main. Bring .github '
-            'from main before its next release.';
-  final title = _run('gh', [
-    ...['pr', 'view', pull, '--json', 'title', '--jq', '.title'],
-  ]);
+/// Opens the pull request of [head] unless it is [opened], and starts CI on it
+/// unless it has run.
+void _openBackport(
+  String pull,
+  String base,
+  String head, {
+  required bool opened,
+}) {
   try {
-    _run('gh', [
-      ...['pr', 'create', '--base', base, '--head', head],
-      ...['--title', '$title [$base]', '--body', 'Backport of #$pull.$note'],
-    ]);
+    if (!opened) {
+      // The workflows of a tag may be older than those that release the branch.
+      _run('git', ['fetch', '-q', 'origin', base]);
+      final stale = Process.runSync('git', [
+        ...['diff', '--quiet', 'origin/main', 'FETCH_HEAD', '--', '.github'],
+      ]).exitCode;
+      final note = stale == 0
+          ? ''
+          : '\n\nThe workflows of $base differ from those of main. Bring '
+                '.github from main before its next release.';
+      final title = _run('gh', [
+        ...['pr', 'view', pull, '--json', 'title', '--jq', '.title'],
+      ]);
+      _run('gh', [
+        ...['pr', 'create', '--base', base, '--head', head],
+        ...['--title', '$title [$base]', '--body', 'Backport of #$pull.$note'],
+      ]);
+    }
+    final ran = _run('gh', [
+      ...['run', 'list', '--workflow', 'ci.yml', '--branch', head],
+      ...['--json', 'databaseId', '--jq', '.[0].databaseId'],
+    ]).isNotEmpty;
     // A pull request that this token opens starts no run by itself.
-    _run('gh', ['workflow', 'run', 'ci.yml', '--ref', head]);
+    if (!ran) _run('gh', ['workflow', 'run', 'ci.yml', '--ref', head]);
   } on ProcessException catch (error) {
     _comment(
       pull,
       'The branch $head is pushed, but opening its pull request to $base or '
-      'starting CI failed.\n\n```\n${error.message}\n```',
+      'starting CI failed. Running the Maintenance job again finishes it.\n\n'
+      '```\n${error.message}\n```',
     );
   }
 }
