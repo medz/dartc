@@ -2,15 +2,15 @@
   "bytes": {
     "class_types": {
       "start": 31400,
-      "lowest": 30712
+      "lowest": 15792
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 1980800
+      "lowest": 1784584
     },
     "dartc": {
       "start": 6049652,
-      "lowest": 5088492
+      "lowest": 4677380
     },
     "hello": {
       "start": 1344,
@@ -18,7 +18,7 @@
     },
     "kept": {
       "start": 4488,
-      "lowest": 4440
+      "lowest": 4408
     },
     "lists": {
       "start": 1888,
@@ -26,23 +26,23 @@
     },
     "medium": {
       "start": 59336,
-      "lowest": 57848
+      "lowest": 47720
     },
     "record_list": {
       "start": 21792,
-      "lowest": 20592
+      "lowest": 20112
     },
     "record_map": {
       "start": 10168,
-      "lowest": 9976
+      "lowest": 9784
     },
     "record_set": {
       "start": 22080,
-      "lowest": 20896
+      "lowest": 20384
     },
     "record_sum": {
       "start": 24400,
-      "lowest": 23776
+      "lowest": 21504
     },
     "sieve": {
       "start": 2448,
@@ -50,16 +50,29 @@
     },
     "sum": {
       "start": 24400,
-      "lowest": 23776
+      "lowest": 21504
     },
     "trees": {
       "start": 4680,
-      "lowest": 4632
+      "lowest": 4584
     }
   },
   "counted": [
+    "cases-of-dynamic.json",
     "digest-next-nonce.json",
+    "functions-in-patterns.json",
+    "judged-by-the-spec.json",
+    "key-log-failure.json",
+    "keys-and-certificates-in-dart.json",
+    "known-parts-of-bounds.json",
+    "names-of-annotations.json",
     "names-of-late-objects.json",
-    "shared-ipv6-servers.json"
+    "operators-of-extension-types.json",
+    "parts-with-imports.json",
+    "shared-ipv6-servers.json",
+    "skip-reads-no-skipped-element.json",
+    "tls-for-android.json",
+    "tls-servers-for-android.json",
+    "unquoted-imports.json"
   ]
 }
