@@ -1,0 +1,6 @@
+{
+  "why": "A read of a Float32List goes into a loop like one of an Int32List, as a call that gives a double also costs its caller what the registers for doubles hold. A single that was a double only in between stays as it is. Making a Float32x4 of four elements takes a third of the time. No other program changes.",
+  "bytes": {
+    "dartc": 1144
+  }
+}
