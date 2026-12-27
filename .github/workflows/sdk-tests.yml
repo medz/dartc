@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     paths: [pub/dartc_libraries/lib/**, tool/sdk_tests/**]
-  # On a release branch, before a minor or major release.
+  # Before a minor or major release, on the commit to release.
   workflow_dispatch:
     inputs:
       all:
@@ -19,8 +19,9 @@ on:
 permissions:
   contents: read
 
+# A push to main does not replace a run by hand that waits.
 concurrency:
-  group: sdk-tests-${{ github.ref }}
+  group: sdk-tests-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
 
 jobs:
   # Most days have no new release, and then nothing else is needed.

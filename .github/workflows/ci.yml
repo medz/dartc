@@ -39,10 +39,9 @@ jobs:
   # right alone but not together. On main it is the same tree, as it is where
   # nothing else was merged meanwhile. What only the gate reads repeats only it.
   #
-  # A pull request is held to these rules for all it changes, a push to main for
-  # what changed since the last commit that passed, and a release branch, run by
-  # hand, for what changed since the release before it. Every host runs every
-  # suite once a day, and for any other run by hand.
+  # A pull request is held to these rules for all it changes, and a push to main
+  # for what changed since the last commit that passed. Every host runs every
+  # suite once a day, and for any run by hand, as before a release.
   scope:
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
@@ -84,8 +83,6 @@ jobs:
             # It is checked out merged.
             pull_request/*) base="$(git rev-parse HEAD^1)" ;;
             push/*) base="$(last push)" ;;
-            workflow_dispatch/release/*)
-              base="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)" ;;
             schedule/*)
               test "$(last schedule)" != "$GITHUB_SHA" || linux='' macos='' windows='' ;;
           esac
