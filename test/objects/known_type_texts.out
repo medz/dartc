@@ -1,12 +1,12 @@
 int
 E
-({int a, int b}) => void
-<T0 extends num>(T0) => T0
+void Function({int a, int b})
+T0 Function<T0 extends num>(T0)
 A<String?>
-List<({int a, int b}) => void>
+List<void Function({int a, int b})>
 Map<String, List<(int, {String a})>>
-({int? a, int? b}) => void
-A<int?> ({int a, int b}) => void
+void Function({int? a, int? b})
+A<int?> void Function({int a, int b})
 (Null, {E right}) false
 (int, {E right}) true
 (Null, {Null right}) false

@@ -10,9 +10,9 @@ E<Duration>: FutureOr<Duration>
 001000010010100
 F<Duration>: (Duration, {Duration? named})
 000001000010000
-G<Duration>: (int, [String?]) => Duration
+G<Duration>: Duration Function(int, [String?])
 000000000010000
-H<Duration>: <T0>(T0) => Duration
+H<Duration>: Duration Function<T0>(T0)
 000000000010000
 I<int, Duration>: int
 010000000010010
@@ -42,9 +42,9 @@ E<Object>: Object
 011111110010000
 F<Object>: (Object, {Object? named})
 000001000010000
-G<Object>: (int, [String?]) => Object
+G<Object>: Object Function(int, [String?])
 000000000010000
-H<Object>: <T0>(T0) => Object
+H<Object>: Object Function<T0>(T0)
 000000000010000
 I<Duration?, Object>: Duration?
 101000000100010
@@ -74,9 +74,9 @@ E<List<Duration>>: FutureOr<List<Duration>>
 000100000010000
 F<List<Duration>>: (List<Duration>, {List<Duration>? named})
 000000000010000
-G<List<Duration>>: (int, [String?]) => List<Duration>
+G<List<Duration>>: List<Duration> Function(int, [String?])
 000000000010000
-H<List<Duration>>: <T0>(T0) => List<Duration>
+H<List<Duration>>: List<Duration> Function<T0>(T0)
 000000000010000
 I<void, List<Duration>>: void
 111111110000010

@@ -521,8 +521,7 @@ String _describeType(_RuntimeType type, int outer) {
   if (sort == .recordShape && end == 1 && named == 1) close = ',)';
   text += close;
   if (!isFunction) return _orNull(text, type);
-  text += ' => ${_describeType(types[0], all)}';
-  return type._isNullable ? '($text)?' : text;
+  return _orNull('${_describeType(types[0], all)} Function$text', type);
 }
 
 String _orNull(String text, _RuntimeType type) =>
@@ -533,36 +532,20 @@ String _orNull(String text, _RuntimeType type) =>
 /// the result is its class, or with a space if that is not so. `static ` can be
 /// before it.
 String _describeFunction(String type, String name) {
-  final end = _endOfParameters(type), first = _unitAt(name, 0);
-  final parameters = _textBetween(type, 0, end);
-  if (first == 0x20) return '${_textBetween(name, 1, name.length)}$parameters';
-  var result = _textBetween(type, end + 4, type.length);
-  final open = _unitAt(result, 0);
-  if (open == 0x28 || open == 0x3c) {
-    // Nothing follows a record, and a question mark one that takes null.
-    final inner = _endOfParameters(result);
-    if (inner < result.length && _unitAt(result, inner) == 0x20) {
-      result = '($result)';
-    }
+  // The word comes after the last space that nothing encloses.
+  var end = 0;
+  for (var i = 0, depth = 0; i < type.length; i++) {
+    final unit = _unitAt(type, i);
+    if (unit == 0x28 || unit == 0x3c) depth++; // ( and <
+    if (unit == 0x29 || unit == 0x3e) depth--; // ) and >
+    if (unit == 0x20 && depth == 0) end = i;
   }
-  if (first == 0x2e) return '$result$name$parameters';
+  final result = _textBetween(type, 0, end), first = _unitAt(name, 0);
+  final rest = _textBetween(type, end + ' Function'.length, type.length);
+  if (first == 0x20) return '${_textBetween(name, 1, name.length)}$rest';
+  if (first == 0x2e) return '$result$name$rest';
   if (name.length > 7 && _unitAt(name, 6) == 0x20) {
-    return 'static $result ${_textBetween(name, 7, name.length)}$parameters';
+    return 'static $result ${_textBetween(name, 7, name.length)}$rest';
   }
-  return '$result $name$parameters';
-}
-
-/// Where the parameters of a function end that [type] starts with, or the
-/// parentheses that it starts with.
-int _endOfParameters(String type) {
-  for (var i = 0, depth = 0; ; i++) {
-    switch (_unitAt(type, i)) {
-      case 0x28 || 0x3c: // ( and <
-        depth++;
-      case 0x29: // )
-        if (--depth == 0) return i + 1;
-      case 0x3e when _unitAt(type, i - 1) != 0x3d: // > but not =>
-        depth--;
-    }
-  }
+  return '$result $name$rest';
 }
