@@ -412,10 +412,8 @@ final class _Emitter(
           ProductF64() ||
           BinaryF64():
         _onDoubles(d, op);
-      case LaneWord(:final value, :final index):
-        _takeLane(d, value, index);
-      case LaneSigns():
-        _takeSigns(d, op);
+      case LaneWord(:final value) || LaneSigns(:final value):
+        _takeFrom(_readLanes(value, _floatTemp), d, op);
       case RotateRightI64(:final value, :final bits) ||
           RotateRightI32(:final value, :final bits):
         _into(d, value);
