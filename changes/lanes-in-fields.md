@@ -4,4 +4,4 @@
 
 ### 🐛 Fixes
 
-- Two reads of one element of a `Float32x4List`, or of the lists of the other two types, are equal and `identical`. Values of these types now compare by their bits.
+- Two reads of one element of a `Float32x4List`, or of the lists of the other two types, are equal and `identical`. Values of these types now compare by their bits, also as keys of maps and in sets. So one with a NaN equals itself, and `0.0` and `-0.0` make different values, unlike with `==` of a `double`.

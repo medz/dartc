@@ -7,7 +7,8 @@ import 'dart:async' show Future, Zone;
 import 'dart:collection';
 import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:math' show Random, min;
-import 'dart:typed_data' show TypedData, Uint16List, Uint8List;
+import 'dart:typed_data'
+    show Float32x4, Float64x2, Int32x4, TypedData, Uint16List, Uint8List;
 
 import 'package:dartc_libraries/bytes.dart' show bytesOf;
 import 'package:dartc_libraries/decimal.dart';

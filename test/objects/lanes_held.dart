@@ -191,6 +191,47 @@ void identities() {
   print(identical((b.place, 1), (b.place, 1)));
 }
 
+bool isSame<T>(T a, T b) =>
+    a == b && identical(a, b) && a.hashCode == b.hashCode;
+
+/// Whether [a] and [b] are the same wherever they go.
+List<bool> compared<T extends Object>(T a, T b) {
+  final Object left = a, right = b;
+  final dynamic one = a, other = b;
+  return [
+    isSame<T>(a, b),
+    isSame<Object?>(left, right),
+    one == other && identical(one, other) && one.hashCode == other.hashCode,
+    identityHashCode(a) == identityHashCode(right),
+    <T, int>{a: 1}.containsKey(b),
+    <Object, int>{a: 1}[b] == 1,
+    (Map<T, int>.identity()..[a] = 1).containsKey(b),
+    {a}.contains(b),
+    (Set<Object>.identity()..add(a)).contains(b),
+    <T>[a].contains(b),
+    <Object?>[a].indexOf(b) == 0,
+    (a, 1) == (b, 1),
+  ];
+}
+
+/// Each value comes from a field, from a list or from an expression.
+void everywhere() {
+  final b = Body.moving(), v = same(b.place) as Float32x4;
+  final singles = Float32x4List.fromList([v]);
+  print(compared(b.place, v).toSet());
+  print(compared(b.place, singles[0]).toSet());
+  print(compared(b.marks, Int32x4(0, 1, 0, 0) + b.marks).toSet());
+  print(isSame(b.marks, b.marks));
+  print(isSame(b.place, singles[0]));
+  // A number that is none is the same bits, and the zeros differ in one.
+  final none = Holder(Float32x4.splat(double.nan)), zero = Float32x4.zero();
+  print(compared(none.value, Float32x4.splat(double.nan)).toSet());
+  print(compared(zero, Float32x4.splat(-0.0)).toSet());
+  final wide = Float64x2(double.nan, 0);
+  print(compared(wide, Holder(wide).value).toSet());
+  print(compared(wide, Float64x2(double.nan, -0.0)).toSet());
+}
+
 Stream<Float32x4> placesOf(Body b) async* {
   for (var i = 0; i < 3; i++) {
     b.step();
@@ -244,6 +285,7 @@ void main() async {
   variables();
   closures();
   identities();
+  everywhere();
   await suspended();
   collected();
 }
