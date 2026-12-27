@@ -168,13 +168,9 @@ base class _Address(
     ];
     var start = 0;
     var length = 1;
-    for (var i = 0; i < 8; i++) {
-      var end = i;
-      while (end < 8 && groups[end] == 0) {
-        end++;
-      }
-      if (end - i > length) (start, length) = (i, end - i);
-      if (end > i) i = end;
+    for (var i = 0, zeros = 0; i < 8; i++) {
+      zeros = groups[i] == 0 ? zeros + 1 : 0;
+      if (zeros > length) (start, length) = (i + 1 - zeros, zeros);
     }
     if (start == 0 && length == 5 && groups[5] == 0xffff) {
       return '::ffff:${_decimal(12)}';
@@ -216,7 +212,7 @@ base class _Address(
   /// The name of the records that lead from the address to its name.
   String get _reverseName {
     final digits = _address.family == .ipv4
-        ? [for (var i = 0; i < 4; i++) '${_bytes.getUint8(i)}']
+        ? _decimal(0).split('.')
         : [
             for (var i = 0; i < 32; i++)
               (_bytes.getUint8(i >> 1) >> 4 * (1 - i % 2) & 15).toRadixString(
