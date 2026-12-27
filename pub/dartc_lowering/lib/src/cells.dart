@@ -14,11 +14,11 @@ extension on _Lowering {
       word.traced
           ? LoadReference(_bindingAddress(), bindings[word]!)
           : LoadWord(_bindingAddress(), .word, bindings[word]!),
-    WriteBinding(:final word, :final value) => StoreWord(
+    WriteBinding(:final word, :final value, :final isUpper) => _storeHalf(
       _bindingAddress(),
       value,
-      .word,
       bindings[word]!,
+      isUpper: isUpper,
     ),
   };
 

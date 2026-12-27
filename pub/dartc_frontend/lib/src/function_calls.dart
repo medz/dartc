@@ -507,6 +507,8 @@ extension on _Builder {
     if (_numbers(a) != null && _numbers(b) != null) {
       return _sameLanes(left, right);
     }
+    if (_areLanes(a)) return _equality(left, right);
+    if (_areLanes(b)) return _equality(right, left);
     if (_isNamed(a) || _isNamed(b)) {
       return _define(WordEquals(_toGeneral(left).word, _toGeneral(right).word));
     }
@@ -522,10 +524,18 @@ extension on _Builder {
     ]);
   }
 
+  /// Whether [kind] is only of lanes. A field holds just their words, so they
+  /// have no identity but that of those, which their operator == compares.
+  bool _areLanes(_Kind kind) =>
+      kind is _Instances &&
+      kind.length > 0 &&
+      kind.types.isEmpty &&
+      kind.classes.every((c) => c.element.isLanes);
+
   /// Whether one word names each object of [kind]. A number has a word in each
   /// of its boxes.
   bool _isNamed(_Kind kind) =>
-      kind is _Instances ||
+      kind is _Instances && !kind.classes.any((c) => c.element.isLanes) ||
       kind is _Functions ||
       kind == _Value.string ||
       kind == _Value.optionalString;
