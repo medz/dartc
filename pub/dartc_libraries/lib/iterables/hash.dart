@@ -330,8 +330,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final changes = _changes, doomed = Bytes((_used + 7) >> 3);
     var last = -1;
     for (var i = 0; i < _used; i++) {
-      final removed = _removed;
-      if ((removed == null || !_isRemoved(removed, i)) && test(i)) {
+      if ((_removed == null || !_isRemoved(_removed!, i)) && test(i)) {
         last = i;
         doomed.set8(i >> 3, doomed.getUint8(i >> 3) | 1 << (i & 7));
       }
