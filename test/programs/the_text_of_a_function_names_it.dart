@@ -1,6 +1,5 @@
 // Neither the specification nor the documentation of Function says what the
-// toString of a function tells. It is the only way to the name of one, and
-// packages such as petitparser read it.
+// toString of a function tells. It is the only way to the name of one.
 class Pages {
   Pages();
   Pages.named();
@@ -23,9 +22,6 @@ void inList() {}
 void joined() {}
 T same<T>(T value) => value;
 
-String? nameOf(Function f) =>
-    RegExp("from Function '([^']+)':").firstMatch('$f')?[1];
-
 void show(Object? object) => print(object);
 
 void main() {
@@ -43,7 +39,6 @@ void main() {
   print(Box<int>().same);
   print(3.twice);
   print('a'.contains);
-  print((nameOf(top), nameOf(Pages().login), nameOf(local)));
 
   final Map<String, Function> routes = {
     '/': Pages.home,

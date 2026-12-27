@@ -373,7 +373,7 @@ extension on _Builder {
       for (final t in _targetsOf(kind)) t.tag,
   };
 
-  /// The type of [function] and the name it was declared with, if it is one of
+  /// The name of [function] and its type, if it is one of
   /// [shown]. Such a text is the only way from a function to its name.
   _Typed _functionText(_Typed function, [Set<int>? shown]) {
     final kind = function.kind as _Functions, targets = kind.targets;
@@ -392,7 +392,7 @@ extension on _Builder {
         for (final t in targets)
           if (shown.contains(t.tag)) t,
       ];
-      _Typed plain() => _text('Closure');
+      _Typed plain() => _text('Function');
       if (named.isEmpty) return plain();
       return _choose(
         _anyOf(tag, {for (final t in targets) t.tag: shown.contains(t.tag)}),
@@ -402,6 +402,7 @@ extension on _Builder {
     }
     final names = {for (final t in targets) t.tag: _nameOf(t.element)};
     return _joined([
+      'Function ',
       _tellByTag(
         model.stringType,
         tag,
@@ -423,8 +424,8 @@ extension on _Builder {
   /// empty one if it is local.
   String _nameOf(ExecutableElement e) {
     if (e is LocalFunctionElement) return '';
-    final name = e.name ?? '', around = e.enclosingElement?.name ?? '';
-    return around == '' ? name : '$around.$name';
+    final around = e.enclosingElement?.name ?? '';
+    return around == '' ? e.name : '$around.${e.name}';
   }
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {

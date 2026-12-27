@@ -1,6 +1,6 @@
 {
-  "why": "The text of a function has its type and name again, which 0.8.0 lost by oversight. It is the only way to the name, and packages such as petitparser read it. The growth is the code that finds which functions a program can show. A program that shows none does not grow by a byte.",
+  "why": "The text of a function tells its name and type again, which 0.8.0 lost by oversight. It is the only way to the name. The growth is the code that finds which functions a program can show. A program that shows none does not grow by a byte.",
   "bytes": {
-    "dartc": 7160
+    "dartc": 7016
   }
 }

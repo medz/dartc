@@ -1,26 +1,25 @@
-Closure: () => void from Function 'top': static.
-Closure: () => void from Function 'top': static.
-Closure: () => void from Function 'home': static.
-Closure: () => void from Function 'login':.
-Closure: () => Pages from Function 'Pages.new': static.
-Closure: () => Pages from Function 'Pages.named': static.
-Closure: (String, {int? b}) => int
-Closure: () => int
-Closure: <T0>(T0) => T0 from Function 'same': static.
-Closure: (int) => int from Function 'same': static.
-Closure: (Object?) => int from Function 'same':.
-Closure: () => int from Function 'twice':.
-Closure: (Pattern, [int]) => bool from Function 'contains':.
-(top, login, null)
-{/: Closure: () => void from Function 'home': static., /login: Closure: () => void from Function 'login':.}
-/ Closure: () => void from Function 'home': static.
-/login Closure: () => void from Function 'login':.
-[Closure: () => void from Function 'top': static., 1]
-[Closure: () => void from Function 'top': static.]
-Closure: () => void from Function 'home': static.
-[Closure: () => void from Function 'top': static.]
+Function top() => void
+Function top() => void
+Function Pages.home() => void
+Function Pages.login() => void
+Function Pages.new() => Pages
+Function Pages.named() => Pages
+Function (String, {int? b}) => int
+Function () => int
+Function same<T0>(T0) => T0
+Function same(int) => int
+Function Box.same(Object?) => int
+Function twice() => int
+Function String.contains(Pattern, [int]) => bool
+{/: Function Pages.home() => void, /login: Function Pages.login() => void}
+/ Function Pages.home() => void
+/login Function Pages.login() => void
+[Function top() => void, 1]
+[Function top() => void]
+Function Pages.home() => void
+[Function top() => void]
 none
-Closure: () => void from Function 'other': static.
-Closure: () => void from Function 'another': static.
-[Closure: () => void from Function 'inList': static.]
-Closure: () => void from Function 'joined': static.
+Function other() => void
+Function another() => void
+[Function inList() => void]
+Function joined() => void
