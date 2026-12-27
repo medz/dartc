@@ -1,0 +1,6 @@
+{
+  "why": "The text of a function is its declaration, which tells functions, members and closures apart (#943). The growth is the code that puts the name into the text of the type. A program that shows no function does not grow by a byte.",
+  "bytes": {
+    "dartc": 288
+  }
+}

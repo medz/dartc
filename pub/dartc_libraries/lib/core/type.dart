@@ -521,9 +521,31 @@ String _describeType(_RuntimeType type, int outer) {
   if (sort == .recordShape && end == 1 && named == 1) close = ',)';
   text += close;
   if (!isFunction) return _orNull(text, type);
-  text += ' => ${_describeType(types[0], all)}';
-  return type._isNullable ? '($text)?' : text;
+  return _orNull('${_describeType(types[0], all)} Function$text', type);
 }
 
 String _orNull(String text, _RuntimeType type) =>
     type._isNullable ? '$text?' : text;
+
+/// The declaration of a function with the [type] of this text, where [name]
+/// stands for the word Function. It starts with a period for a constructor, as
+/// the result is its class, or with a space if that is not so. `static ` can be
+/// before it.
+String _describeFunction(String type, String name) {
+  // The word comes after the last space that nothing encloses.
+  var end = 0;
+  for (var i = 0, depth = 0; i < type.length; i++) {
+    final unit = _unitAt(type, i);
+    if (unit == 0x28 || unit == 0x3c) depth++; // ( and <
+    if (unit == 0x29 || unit == 0x3e) depth--; // ) and >
+    if (unit == 0x20 && depth == 0) end = i;
+  }
+  final result = _textBetween(type, 0, end), first = _unitAt(name, 0);
+  final rest = _textBetween(type, end + ' Function'.length, type.length);
+  if (first == 0x20) return '${_textBetween(name, 1, name.length)}$rest';
+  if (first == 0x2e) return '$result$name$rest';
+  if (name.length > 7 && _unitAt(name, 6) == 0x20) {
+    return 'static $result ${_textBetween(name, 7, name.length)}$rest';
+  }
+  return '$result $name$rest';
+}

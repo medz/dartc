@@ -1,7 +1,7 @@
-<T0>(T0, List<<T1 extends num>(T1) => void>) => T0
+T0 Function<T0>(T0, List<void Function<T1 extends num>(T1)>)
 true
 true
 true
 true
 false
-<T0>(T0, List<int>) => T0
+T0 Function<T0>(T0, List<int>)

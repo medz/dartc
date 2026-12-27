@@ -4,10 +4,16 @@ class Pages {
   Pages();
   Pages.named();
   void login() {}
+  int Function() maker() =>
+      () => 1;
+  void Function()? found((int, int) at) => null;
+  (int, String) pair() => (1, '');
   static void home() {}
 }
 
 class Box<T> {
+  Box();
+  Box.of(T value);
   T same(T value) => value;
 }
 
@@ -15,7 +21,12 @@ extension on int {
   int twice() => this * 2;
 }
 
+extension type Id(int value) {
+  Id.next(this.value);
+}
+
 void top() {}
+T bounded<T extends void Function(List<int>)>(T value) => value;
 void other() {}
 void another() {}
 void inList() {}
@@ -42,6 +53,19 @@ void main() {
   print(same<int>);
   print(Box<int>().same);
   print(3.twice);
+  print(Box<int>.new);
+  print(Box<int>.of);
+  print(Id.new);
+  print(Id.next);
+  print(Pages().maker);
+  print(Pages().found);
+  print(Pages().pair);
+  print(bounded);
+  print(<T>(T value) => value);
+  () {
+    void inner() {}
+    print(inner);
+  }();
   print('a'.contains);
 
   final Map<String, Function> routes = {
