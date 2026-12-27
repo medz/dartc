@@ -342,7 +342,13 @@ jobs:
           measure base HEAD^1
           # Small rises that each pass add up, so what is measured is also held
           # to the latest release.
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$GITHUB_BASE_REF" == release/* ]]; then
+            # That of the line that the branch maintains.
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+              "[.[].tag_name | select(startswith(\"v${GITHUB_BASE_REF#release/}.\"))][0]")
+          else
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
           git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
           measure release "$tag"
       - if: steps.measures.outputs.base

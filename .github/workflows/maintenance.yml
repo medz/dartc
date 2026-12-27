@@ -1,0 +1,76 @@
+# Keeps the branches that maintain an earlier minor version, release/<major>.<minor>:
+# a label `backport <major>.<minor>` picks a merged pull request onto one, and
+# each day those of versions no longer maintained are deleted.
+name: Maintenance
+
+on:
+  # The token may write, so only tool/maintenance.dart of main runs here, and
+  # nothing of the pull request.
+  pull_request_target:
+    types: [closed, labeled]
+    branches: [main]
+  schedule:
+    - cron: '37 6 * * *'
+  # A run by hand only tells what it would delete, unless asked.
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete the branches that have ended
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  backport:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.merged &&
+      (github.event.action == 'closed' &&
+      contains(join(github.event.pull_request.labels.*.name, ','), 'backport ') ||
+      startsWith(github.event.label.name, 'backport '))
+    runs-on: ubuntu-24.04
+    concurrency: backport-${{ github.event.pull_request.number }}
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          LABELS: >-
+            ${{ github.event.action == 'labeled' &&
+            format('["{0}"]', github.event.label.name) ||
+            toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          lines="$(jq -r '.[] | select(startswith("backport ")) | ltrimstr("backport ")' <<< "$LABELS")"
+          # shellcheck disable=SC2086
+          dart tool/maintenance.dart backport "$PULL" "$COMMIT" $lines
+
+  clean:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DELETE: ${{ (github.event_name == 'schedule' || inputs.delete) && '--delete' || '' }}
+        run: dart tool/maintenance.dart clean $DELETE >> "$GITHUB_STEP_SUMMARY"
