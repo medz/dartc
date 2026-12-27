@@ -128,12 +128,12 @@ base mixin OfClient on Handshake {
 
   /// Takes what the server answers to [hello]. Besides that it may say what is
   /// in [others].
-  void takeExtensions(Map<int, Uint8List> extensions, Set<int> others) {
-    hello.check(extensions, {
+  void takeExtensions(Map<int, Uint8List> extensions, List<int> others) {
+    hello.check(extensions, [
       Extension.serverName,
       Extension.protocols,
       ...others,
-    });
+    ]);
     if (extensions[Extension.serverName]?.isNotEmpty ?? false) {
       throw malformedMessage;
     }

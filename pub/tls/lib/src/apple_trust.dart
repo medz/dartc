@@ -12,11 +12,7 @@ import 'failure.dart';
 ///
 /// It does not load what the server left out, so this waits for no other
 /// server.
-TlsFailure? judgeByApple(
-  List<Uint8List> certificates,
-  String? host,
-  DateTime now,
-) {
+TlsFailure? judgeByApple(List<Uint8List> certificates, String? host, int now) {
   final objects = <int>[];
   int keep(int object) {
     if (object == 0) throw const TlsFailure(.internalError, 'No memory.');
@@ -52,7 +48,7 @@ TlsFailure? judgeByApple(
           );
     final policy = keep(_newPolicy(host == null ? 0 : 1, name));
     // Dates count from the start of 2001.
-    final seconds = now.millisecondsSinceEpoch / 1000 - 978307200;
+    final seconds = now / 1000000 - 978307200;
     return _inMemory(8, (memory) {
       final place = memory.cast<Int64>();
       final chain = array([...known.where((it) => it != 0)]);

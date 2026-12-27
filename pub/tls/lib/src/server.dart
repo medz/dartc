@@ -191,7 +191,7 @@ final class TlsServer._(
   }
 
   @override
-  TlsFailure? _judge(Handshake handshake, TlsRoots roots, DateTime now) =>
+  TlsFailure? _judge(Handshake handshake, TlsRoots roots, int now) =>
       judgeClient(
         handshake.leaf,
         handshake.others,

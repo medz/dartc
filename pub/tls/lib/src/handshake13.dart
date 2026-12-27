@@ -241,16 +241,16 @@ final class ClientHandshake13(
   void _takeEarly(int type, FieldReader fields) {
     switch ((_step, type)) {
       case (.extensions, MessageType.encryptedExtensions):
-        takeExtensions(fields.extensions(), const {Extension.supportedGroups});
+        takeExtensions(fields.extensions(), const [Extension.supportedGroups]);
         fields.close();
         _step = .certificate;
       case (.certificate, MessageType.certificateRequest) when wanted == null:
         if (fields.list(1).isNotEmpty) throw Handshake.wrong;
         final extensions = fields.extensions();
         fields.close();
-        hello.check(extensions, const {
+        hello.check(extensions, const [
           Extension.signatureAlgorithms,
-        }, ignoresOthers: true);
+        ], ignoresOthers: true);
         final kinds = extensions[Extension.signatureAlgorithms];
         if (kinds == null) {
           throw const TlsFailure(
@@ -265,7 +265,7 @@ final class ClientHandshake13(
         keepCertificates(
           Handshake13._certificatesIn(
             fields,
-            (extensions) => hello.check(extensions, const {}),
+            (extensions) => hello.check(extensions, const []),
           ),
         );
         _step = .proof;

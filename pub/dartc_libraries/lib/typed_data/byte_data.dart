@@ -22,7 +22,7 @@ final class ByteData._(super._bytes, super._start, super._length)
       buffer.asByteData(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 1);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 1);
     return ByteData._of(data.buffer, offset, length);
   }
 

@@ -12,14 +12,8 @@ final class GeneralName(final int tag, final Uint8List value) {
   static const _uri = 0x86;
 
   /// The name as text in small letters. Only that of a [host] is used.
-  late final text = _small(value);
+  late final text = String.fromCharCodes(value).toLowerCase();
 }
-
-/// The text of [units] with small letters. Only those of ASCII have two forms
-/// that are the same in a name.
-String _small(Iterable<int> units) => String.fromCharCodes([
-  for (final unit in units) unit >= 0x41 && unit <= 0x5a ? unit + 0x20 : unit,
-]);
 
 /// Reads the encoded name of an owner or a signer.
 Uint8List readName(DerReader reader) {
@@ -99,7 +93,9 @@ bool includesHost(List<GeneralName> names, String host) {
 /// The name of [host] in DNS, in small letters and without a dot at its end, or
 /// null if it is an address or no name.
 String? domainOf(String host) {
-  final name = _small(host.codeUnits), end = name.length - 1;
+  // Some letters beyond ASCII have a small one within it.
+  if (host.codeUnits.any((unit) => unit > 127)) return null;
+  final name = host.toLowerCase(), end = name.length - 1;
   final domain = name.endsWith('.') ? name.substring(0, end) : name;
   return _isDomain(domain) ? domain : null;
 }
@@ -111,9 +107,9 @@ List<int>? _addressOf(String host) {
       // The network card that leads there is no part of the address.
       return Uri.parseIPv6Address(host.split('%').first);
     }
-    final address = Uri.parseIPv4Address(host);
     // Others read a number that starts with a zero as an octal one.
-    return address.join('.') == host ? address : null;
+    final hasOctal = host.split('.').any((n) => n.length > 1 && n[0] == '0');
+    return hasOctal ? null : Uri.parseIPv4Address(host);
   } on FormatException {
     return null;
   }
@@ -301,6 +297,6 @@ final class NameConstraints._(
     final tag = text.tag, units = text.value(tag);
     if (!kinds.contains(tag)) return null;
     if (units.any((unit) => unit < 32 || unit > 126)) return null;
-    return _small(units.where((unit) => unit != 0x20));
+    return String.fromCharCodes(units).toLowerCase().replaceAll(' ', '');
   }
 }

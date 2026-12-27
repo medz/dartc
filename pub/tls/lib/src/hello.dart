@@ -74,7 +74,7 @@ final class ClientHello(
 
   /// What the server may answer to, by the numbers of extensions. It may ask
   /// for a cookie without an offer.
-  late final _offered = {
+  late final _offered = [
     Extension.cookie,
     if (domain != null) Extension.serverName,
     Extension.supportedGroups,
@@ -82,12 +82,12 @@ final class ClientHello(
     if (protocols.isNotEmpty) Extension.protocols,
     Extension.supportedVersions,
     Extension.keyShare,
-    if (allowsTls12) ...{
+    if (allowsTls12) ...[
       Extension.pointFormats,
       Extension.mainSecret,
       Extension.renegotiation,
-    },
-  };
+    ],
+  ];
 
   /// The message with the keys of [shares], and with the [cookie] of a server that
   /// asked for it.
@@ -99,54 +99,50 @@ final class ClientHello(
       ...field(2, version12),
       ...random,
       ...sized(1, _session),
-      ...sized(2, [for (final suite in suites) ...field(2, suite.code)]),
+      ...sized(2, _numbers([for (final suite in suites) suite.code])),
       // No compression, the only one there is.
       ...sized(1, [0]),
-      ...sized(2, [
-        if (domain case final domain?)
-          ...extension(
-            Extension.serverName,
-            sized(2, [0, ...sized(2, domain.codeUnits)]),
-          ),
-        ...extension(
-          Extension.supportedGroups,
-          sized(2, [for (final group in Group.values) ...field(2, group.code)]),
-        ),
-        ...extension(
-          Extension.signatureAlgorithms,
-          sized(2, [for (final kind in signatureKinds) ...field(2, kind)]),
-        ),
-        if (protocols.isNotEmpty)
-          ...extension(
-            Extension.protocols,
-            sized(2, [for (final name in protocols) ...sized(1, name)]),
-          ),
-        ...extension(
-          Extension.supportedVersions,
-          sized(1, [
-            ...field(2, version13),
-            if (allowsTls12) ...field(2, version12),
-          ]),
-        ),
-        if (allowsTls12) ...[
-          // Points as they are, which is the only format left.
-          ...extension(Extension.pointFormats, sized(1, [0])),
-          ...extension(Extension.mainSecret, const []),
-          ...extension(Extension.renegotiation, sized(1, const [])),
-        ],
-        if (cookie != null) ...extension(Extension.cookie, sized(2, cookie)),
-        ...extension(
-          Extension.keyShare,
-          sized(2, [
-            for (final share in shares) ...[
-              ...field(2, share.group.code),
-              ...sized(2, share.public),
-            ],
-          ]),
-        ),
-      ]),
+      ...sized(2, _extensions(shares, cookie)),
     ]);
   }
+
+  List<int> _extensions(List<KeyShare> shares, Uint8List? cookie) {
+    final all = <int>[];
+    void add(int type, List<int> content) =>
+        all.addAll(extension(type, content));
+
+    if (domain case final domain?) {
+      add(Extension.serverName, sized(2, [0, ...sized(2, domain.codeUnits)]));
+    }
+    final groups = _numbers([for (final group in Group.values) group.code]);
+    add(Extension.supportedGroups, sized(2, groups));
+    add(Extension.signatureAlgorithms, sized(2, _numbers(signatureKinds)));
+    if (protocols.isNotEmpty) {
+      final names = [for (final name in protocols) ...sized(1, name)];
+      add(Extension.protocols, sized(2, names));
+    }
+    final versions = [version13, if (allowsTls12) version12];
+    add(Extension.supportedVersions, sized(1, _numbers(versions)));
+    if (allowsTls12) {
+      // Points as they are, which is the only format left.
+      add(Extension.pointFormats, sized(1, [0]));
+      add(Extension.mainSecret, const []);
+      add(Extension.renegotiation, sized(1, const []));
+    }
+    if (cookie != null) add(Extension.cookie, sized(2, cookie));
+    final keys = <int>[];
+    for (final share in shares) {
+      keys
+        ..addAll(field(2, share.group.code))
+        ..addAll(sized(2, share.public));
+    }
+    add(Extension.keyShare, sized(2, keys));
+    return all;
+  }
+
+  static List<int> _numbers(List<int> numbers) => [
+    for (final number in numbers) ...field(2, number),
+  ];
 
   /// The one of [protocols] that the extension [bytes] of the server chooses.
   /// [RFC 7301](https://www.rfc-editor.org/rfc/rfc7301#section-3.1)
@@ -169,12 +165,12 @@ final class ClientHello(
   /// [ignoresOthers] that nobody knows.
   void check(
     Map<int, Uint8List> extensions,
-    Set<int> allowed, {
+    List<int> allowed, {
     bool ignoresOthers = false,
   }) {
-    for (final type in extensions.keys) {
+    extensions.forEach((type, _) {
       if (!_offered.contains(type)) {
-        if (ignoresOthers) continue;
+        if (ignoresOthers) return;
         throw const TlsFailure(
           .unsupportedExtension,
           'The server answers what nobody asked.',
@@ -186,7 +182,7 @@ final class ClientHello(
           'The server says something at the wrong time.',
         );
       }
-    }
+    });
   }
 }
 
@@ -242,11 +238,11 @@ final class ServerHello._(
     if (isOld) {
       answer._checkAge();
     } else {
-      client.check(extensions, {
+      client.check(extensions, [
         Extension.supportedVersions,
         Extension.keyShare,
         if (answer.asksAgain) Extension.cookie,
-      });
+      ]);
     }
     return answer;
   }

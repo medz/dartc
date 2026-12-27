@@ -39,7 +39,10 @@ enum Alert(final int code) {
   unknownPskIdentity(115),
   certificateRequired(116),
   generalError(117),
-  noApplicationProtocol(120),
+  noApplicationProtocol(120);
+
+  @override
+  String toString() => name;
 }
 
 /// The end of a connection that cannot be secure.

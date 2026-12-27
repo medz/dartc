@@ -39,6 +39,8 @@ void main() {
     }
   });
 
+  test('base 64 with all that it needs', _testBase64);
+
   test('where a system keeps its roots', () {
     final directory = Directory.systemTemp.createTempSync('tls');
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -77,6 +79,32 @@ void main() {
     file.deleteSync();
     expect(hosts(off.path), _both);
   });
+}
+
+void _testBase64() {
+  List<int> key(String text) => keyIn(
+    utf8.encode('-----BEGIN PRIVATE KEY-----$text-----END PRIVATE KEY-----'),
+  );
+  expect(key(''), isEmpty);
+  expect(key('Zm8='), utf8.encode('fo'));
+  expect(key(' Zg\t\r\n=\n= '), utf8.encode('f'));
+  for (var length = 0; length < 4; length++) {
+    final bytes = [for (var i = 0; i < 256 + length; i++) i * 91 & 0xff];
+    expect(key(base64.encode(bytes)), bytes);
+  }
+  for (final wrong in [
+    // Too few characters, or too many at the end.
+    ...['Z', 'Zg', 'Zg=', 'Zm8', 'Zm9v=', 'Zm9v====', '=', '====', 'Z==='],
+    // Something after the end.
+    ...['Zg==Zg==', 'Zg=g'],
+    // Bits that belong to no byte.
+    ...['Zh==', 'Zm9='],
+    // Other characters, of which some have a place in URLs.
+    ...['Zm-v', 'Zm_v', 'Zm9@', 'Zm9[', 'Zm9`', 'Zm9{', 'Zm9:', 'Zm9\u00c1'],
+    'Zg%3D%3D',
+  ]) {
+    expect(() => key(wrong), throwsA(isA<TlsFailure>()), reason: wrong);
+  }
 }
 
 const _both = ['p256-sha512.test', 'p384-sha512.test'];
