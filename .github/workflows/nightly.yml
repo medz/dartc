@@ -43,7 +43,6 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" \
               --jq '[.[] | .name + " " + .sha] | join("\n")'
           }
-          taggable() { [ "$(workflows "$1")" = "$(workflows "$BRANCH")" ]; }
           # The workflow that packages is the one of main today, and checks
           # what the compiler of main today does.
           changed="$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" \
@@ -57,7 +56,10 @@ jobs:
               exit 0
               ;;
           esac
-          if ! taggable "$sha"; then
+          # Assigned by themselves, so that a lookup that fails fails the step.
+          theirs="$(workflows "$sha")"
+          ours="$(workflows "$BRANCH")"
+          if [ "$theirs" != "$ours" ]; then
             echo "The workflows of main have changed since $short passed CI."
             exit 0
           fi
@@ -149,7 +151,9 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" \
               --jq '[.[] | .name + " " + .sha] | join("\n")'
           }
-          if [ "$(workflows "$SHA")" != "$(workflows "$BRANCH")" ]; then
+          theirs="$(workflows "$SHA")"
+          ours="$(workflows "$BRANCH")"
+          if [ "$theirs" != "$ours" ]; then
             echo "::warning::Not published: the workflows of main have changed."
             exit 0
           fi
@@ -182,15 +186,19 @@ jobs:
         run: |
           body="$GITHUB_SHA failed: $RUN"
           if [ "$FAILED" != true ]; then
-            read -r published tag <<< "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
               '[.[] | select((.draft | not) and (.tag_name | startswith("nightly-")))] |
               sort_by(.published_at) | last // empty | "\(.published_at) \(.tag_name)"')"
-            test -n "$tag" || exit 0
-            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)"
-            [[ "$head" != "${tag##*-}"* ]] || exit 0
-            # Two nights have gone by, however late their runs started.
-            (($(date +%s) - $(date -d "$published" +%s) > 40 * 3600)) || exit 0
-            body="There is no nightly build since $tag, and $BRANCH has moved on: $RUN"
+            read -r published tag <<< "$latest"
+            if [ -z "$tag" ]; then
+              body="There is no nightly build: $RUN"
+            else
+              head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)"
+              [[ "$head" != "${tag##*-}"* ]] || exit 0
+              # Two nights have gone by, however late their runs started.
+              (($(date +%s) - $(date -d "$published" +%s) > 40 * 3600)) || exit 0
+              body="There is no nightly build since $tag, and $BRANCH has moved on: $RUN"
+            fi
           fi
           title='The nightly build fails'
           issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --search "in:title \"$title\"" --json number --jq '.[0].number')"
