@@ -435,6 +435,10 @@ extension on _Builder {
       _exit(_flag(false));
     });
     _onRecords(a, b, left, isIdentity: true);
+    // What is equal to lanes are the same lanes.
+    _onTag(left, [
+      for (final c in _covered((c) => c.element.isLanes)) c.tag,
+    ], () => _exit(_boolean(_generalCall(_equalsGeneral, [a, b]))));
     _exit(_flag(false));
   }
 

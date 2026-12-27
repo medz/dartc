@@ -378,6 +378,16 @@ final class Int32x4._(final double _low, final double _high) {
   Float32x4 select(Float32x4 trueValue, Float32x4 falseValue) =>
       Float32x4._of(chooseBits(_halves, trueValue._halves, falseValue._halves));
 
+  /// The lanes are all that there is of the object. A field keeps no more.
+  @override
+  bool operator ==(Object other) =>
+      other is Int32x4 &&
+      identical(_low, other._low) &&
+      identical(_high, other._high);
+
+  @override
+  int get hashCode => _hashOf(_low, _high);
+
   @override
   String toString() => '[$x, $y, $z, $w]';
 }

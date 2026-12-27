@@ -21,11 +21,40 @@ extension on _Builder {
     }
   }
 
-  /// The [kind] in the fields of an object from [slot] on.
-  _Typed _inFields(ValueId object, _Kind kind, int slot) => _Typed(kind, [
-    for (final (i, lane) in kind.lanes.indexed)
-      _define(ReadField(object, slot + i, reference: lane.traced)),
-  ]);
+  /// The [kind] in the fields of an object from [slot] on. It has [size] of them
+  /// at least.
+  _Typed _inFields(ValueId object, _Kind kind, int slot, {int size = 0}) =>
+      _outOfWords(_wordsIn(object, kind, slot, size: size));
+
+  _Typed _wordsIn(ValueId object, _Kind kind, int slot, {int size = 0}) =>
+      _Typed(kind, [
+        for (final (i, lane) in kind.lanes.indexed)
+          _define(
+            ReadField(object, slot + i, reference: lane.traced, size: size),
+          ),
+      ]);
+
+  /// Writes [value] to the fields of an object from [slot] on.
+  void _toFields(
+    ValueId object,
+    int slot,
+    _Typed value, {
+    int size = 0,
+    bool isUpper = false,
+  }) {
+    for (final (i, lane) in value.kind.lanes.indexed) {
+      _define(
+        WriteField(
+          object,
+          slot + i,
+          value.lanes[i],
+          reference: lane.traced,
+          size: size,
+          isUpper: isUpper || _isUpper(value.kind, i),
+        ),
+      );
+    }
+  }
 
   /// The function [e] that [node] names behind [target]. Without [e] it is the
   /// constructor that a class has if it declares none.
@@ -168,21 +197,19 @@ extension on _Builder {
       );
       return .of(kind, _define(ConstantReference(symbol)));
     }
-    final traced = [
-      for (final value in values)
-        for (final lane in value.kind.lanes) lane.traced,
-    ];
-    final words = [
-      for (final value in values) ...value.lanes,
-      ..._heldTypes(target, types),
-    ];
+    final held = _heldTypes(target, types);
+    final size = values.fold(held.length, (n, v) => n + v.lanes.length);
     if (target.isShared) sources._layOut(target);
     final object = _define(
-      NewInstance(target.tag, words.length, storage: .unlessEscaping),
+      NewInstance(target.tag, size, storage: .unlessEscaping),
     );
-    for (final (i, word) in words.indexed) {
-      final isTraced = i >= traced.length || traced[i];
-      _define(WriteField(object, i, word, reference: isTraced));
+    var slot = 0;
+    for (final value in values) {
+      _toFields(object, slot, value);
+      slot += value.lanes.length;
+    }
+    for (final word in held) {
+      _define(WriteField(object, slot++, word, reference: true));
     }
     return .of(kind, object);
   }

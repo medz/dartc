@@ -6,6 +6,9 @@ Object _requireIdentity(Object object, String name) => switch (object) {
   String() ||
   bool() ||
   Record() ||
+  Float32x4() ||
+  Int32x4() ||
+  Float64x2() ||
   ForeignObject() => throw ArgumentError.value(
     object,
     name,

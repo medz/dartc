@@ -350,8 +350,23 @@ final class Float32x4._(final double _low, final double _high) {
 
   Float32x4 reciprocalSqrt() => reciprocal().sqrt();
 
+  /// The lanes are all that there is of the object. A field keeps no more.
+  @override
+  bool operator ==(Object other) =>
+      other is Float32x4 &&
+      identical(_low, other._low) &&
+      identical(_high, other._high);
+
+  @override
+  int get hashCode => _hashOf(_low, _high);
+
   @override
   String toString() => '[$x, $y, $z, $w]';
+}
+
+int _hashOf(double low, double high) {
+  final bits = doubleBits(low) * 31 + doubleBits(high);
+  return bits ^ bits >>> 32;
 }
 
 /// The same [bits] in both halves.
@@ -417,6 +432,14 @@ final class Float64x2._(final double x, final double y) {
   );
 
   Float64x2 sqrt() => Float64x2._of(rootDoubles(_halves));
+
+  /// The lanes are all that there is of the object. A field keeps no more.
+  @override
+  bool operator ==(Object other) =>
+      other is Float64x2 && identical(x, other.x) && identical(y, other.y);
+
+  @override
+  int get hashCode => _hashOf(x, y);
 
   @override
   String toString() => '[$x, $y]';
