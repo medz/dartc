@@ -37,6 +37,13 @@ jobs:
             --jq '.workflow_runs[0].head_sha // empty')"
           test -n "$sha" || { echo "No commit of main has passed CI."; exit 0; }
           short="${sha:0:7}"
+          # GitHub lets this token tag a commit only while its workflows are
+          # those of main.
+          workflows() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" \
+              --jq '[.[] | .name + " " + .sha] | join("\n")'
+          }
+          taggable() { [ "$(workflows "$1")" = "$(workflows "$BRANCH")" ]; }
           # The workflow that packages is the one of main today, and checks
           # what the compiler of main today does.
           changed="$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" \
@@ -50,6 +57,10 @@ jobs:
               exit 0
               ;;
           esac
+          if ! taggable "$sha"; then
+            echo "The workflows of main have changed since $short passed CI."
+            exit 0
+          fi
           if gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' |
               grep -qx "nightly-[0-9]*-$short"; then
             echo "$short, the last commit that passed CI, has a nightly build."
@@ -96,6 +107,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.repository.default_branch }}
       TAG: ${{ needs.decide.outputs.tag }}
       SHA: ${{ needs.decide.outputs.sha }}
     steps:
@@ -131,6 +143,16 @@ jobs:
             while read -r draft; do
               gh release delete "$draft" --yes --cleanup-tag
             done
+          # A change of the workflows merged while the archives were built
+          # takes the right to tag this commit; the next night has a newer one.
+          workflows() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" \
+              --jq '[.[] | .name + " " + .sha] | join("\n")'
+          }
+          if [ "$(workflows "$SHA")" != "$(workflows "$BRANCH")" ]; then
+            echo "::warning::Not published: the workflows of main have changed."
+            exit 0
+          fi
           gh release create "$TAG" --prerelease --latest=false \
             --target "$SHA" --title "dartc nightly ${TAG#nightly-}" \
             --notes-file "$notes" dartc-*.tar.xz dartc-*.json SHA256SUMS
@@ -141,3 +163,24 @@ jobs:
             while read -r old; do
               gh release delete "$old" --yes --cleanup-tag
             done
+
+  # A night that fails shows nowhere else.
+  report:
+    needs: [decide, package, publish]
+    if: ${{ failure() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='The nightly build fails'
+          body="$GITHUB_SHA failed: $RUN"
+          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --search "in:title \"$title\"" --json number --jq '.[0].number')"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
