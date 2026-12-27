@@ -1,4 +1,4 @@
-# Keeps the branches that maintain an earlier minor version, release/<major>.<minor>:
+# Keeps the branches that maintain an earlier minor version, v<major>.<minor>:
 # a label `backport <major>.<minor>` picks a merged pull request onto one, and
 # each day those of versions no longer maintained are deleted.
 name: Maintenance

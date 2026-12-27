@@ -280,7 +280,7 @@ version before the latest one:
 | From 1.0 | 8 weeks |
 | The last minor version of a major one, from 1.0 | 6 months |
 
-Its patch releases come from `release/<major>.<minor>`, which is made only when
+Its patch releases come from the branch `v<major>.<minor>`, made only when
 there is something to fix there.
 
 - Fix `main` first. Then label the merged pull request

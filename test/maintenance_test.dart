@@ -27,11 +27,10 @@ void main() {
 
   test('reads only releases and maintenance branches', () {
     expect(releases, hasLength(7));
-    expect(lineOf('release/0.9'), (major: 0, minor: 9));
-    for (final other in ['main', 'release/0.9.2', 'release/next', 'v0.9']) {
+    expect(lineOf('v0.9'), (major: 0, minor: 9));
+    for (final other in ['main', 'v0.9.2', 'v0.9.x', 'release/0.9', 'x/v0.9']) {
       expect(lineOf(other), isNull);
     }
-    expect(lineOf('x/release/0.9'), isNull);
   });
 
   test('takes the last patch of a line', () {

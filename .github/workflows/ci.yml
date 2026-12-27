@@ -141,8 +141,8 @@ jobs:
             gated="$(digest)"
             gated+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
             # A maintenance branch is held to the releases of its own line.
-            [[ "$GITHUB_BASE_REF" != release/* ]] ||
-              gated+="-${GITHUB_BASE_REF#release/}"
+            [[ ! "$GITHUB_BASE_REF" =~ ^v[0-9]+\.[0-9]+$ ]] ||
+              gated+="-$GITHUB_BASE_REF"
           fi
           # Whether the job $1 passed for $2, as .github/actions/passed records
           # for a pull request of this repository.
@@ -341,14 +341,14 @@ jobs:
             echo "$1=$name" >> "$GITHUB_OUTPUT"
           }
           echo "own=$(named HEAD)" >> "$GITHUB_OUTPUT"
-          line="${GITHUB_BASE_REF#release/}"
+          line="${GITHUB_BASE_REF#v}"
           if [[ "$GITHUB_EVENT_NAME/$GITHUB_REF_NAME" =~ \
             ^workflow_dispatch/backport/([0-9]+\.[0-9]+)- ]]; then
             # The Maintenance workflow runs a backport by hand, as the pull
             # request that its token opens starts no run.
             line="${BASH_REMATCH[1]}"
             # Where it left the branch, which may have moved on since.
-            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/release/$line...$GITHUB_SHA" \
+            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/v$line...$GITHUB_SHA" \
               --jq .merge_base_commit.sha)"
             git fetch --depth 1 origin "$base"
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then

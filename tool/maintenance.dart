@@ -1,4 +1,5 @@
-/// Keeps the maintenance branches, `release/<major>.<minor>`.
+/// Keeps the maintenance branches, `v<major>.<minor>`. A tag names all three
+/// parts of a version, so no tag shares a name with a branch.
 ///
 ///     dart tool/maintenance.dart clean [--delete]
 ///
@@ -32,7 +33,7 @@ typedef Line = ({int major, int minor});
 typedef Release = ({String tag, Line line, int patch, DateTime date});
 
 final _tag = RegExp(r'^v(\d+)\.(\d+)\.(\d+)$');
-final _branch = RegExp(r'^release/(\d+)\.(\d+)$');
+final _branch = RegExp(r'^v(\d+)\.(\d+)$');
 
 /// The release that [tag] names, or null for any other tag, such as that of a
 /// prerelease or of a nightly build.
@@ -142,7 +143,7 @@ void _clean({required bool delete}) {
       print('$branch is maintained$until.');
       continue;
     }
-    _run('git', ['fetch', '-q', 'origin', branch]);
+    _run('git', ['fetch', '-q', 'origin', 'refs/heads/$branch']);
     final head = _run('git', ['rev-parse', 'FETCH_HEAD']);
     // A tag whose release failed holds nothing for anyone.
     final tags = _run('git', ['tag', '--contains', head]).split('\n');
@@ -155,7 +156,7 @@ void _clean({required bool delete}) {
         // Fails if the branch has moved since it was read.
         _run('git', [
           'push',
-          '--force-with-lease=$branch:$head',
+          '--force-with-lease=refs/heads/$branch:$head',
           'origin',
           ':refs/heads/$branch',
         ]);
@@ -185,7 +186,7 @@ void _comment(String pull, String body) {
 
 void _backport(String pull, String commit, Line line) {
   final name = '${line.major}.${line.minor}';
-  final base = 'release/$name';
+  final base = 'v$name';
   final releases = _releases();
   final last = lastOf(line, releases);
   if (last == null) {
@@ -220,7 +221,7 @@ bool _pick(String pull, String commit, Release last, String base, String head) {
     if (!_branches().contains(base)) {
       _run('git', ['push', 'origin', '${last.tag}^{commit}:refs/heads/$base']);
     }
-    _run('git', ['fetch', '-q', 'origin', base]);
+    _run('git', ['fetch', '-q', 'origin', 'refs/heads/$base']);
     // What `dart pub get` rewrote does not matter.
     _run('git', ['checkout', '-q', '-f', '-B', head, 'FETCH_HEAD']);
     _run('git', ['cherry-pick', '-x', commit]);
@@ -248,7 +249,7 @@ void _openBackport(
   try {
     if (!opened) {
       // The workflows of a tag may be older than those that release the branch.
-      _run('git', ['fetch', '-q', 'origin', base]);
+      _run('git', ['fetch', '-q', 'origin', 'refs/heads/$base']);
       final stale = Process.runSync('git', [
         ...['diff', '--quiet', 'origin/main', 'FETCH_HEAD', '--', '.github'],
       ]).exitCode;
@@ -290,7 +291,7 @@ void main(List<String> arguments) {
       _clean(delete: true);
     case ['backport', final pull, final commit, ...final lines]:
       for (final text in lines) {
-        final line = lineOf('release/$text');
+        final line = lineOf('v$text');
         if (line != null) _backport(pull, commit, line);
       }
     default:
