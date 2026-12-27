@@ -37,7 +37,11 @@ final class _Target(
 
   /// Whether this holds the address of the object that it is bound to, which
   /// tells it from every other object.
-  bool get bindsAddress => bound is _Functions || bound is _Instances;
+  bool get bindsAddress => switch (bound) {
+    _Functions() => true,
+    _Instances(:final classes) => !classes.any((c) => c.element.isLanes),
+    _ => false,
+  };
 }
 
 /// A function object, whose class tag names its target. Either the [targets]

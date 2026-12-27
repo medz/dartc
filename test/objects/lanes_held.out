@@ -1,0 +1,58 @@
+5.0 10.0 15.0 20.0 | 10.0 20.0 30.0 40.0 | 5 9 8 7 6
+2.0 4.0 6.0 8.0
+null
+3.0 4.0
+not yet
+18.0 32.0
+1 2 3 4 1 2 3 4 1
+given: 2.0 4.0 6.0 8.0
+4.0 4.0 4.0 4.0
+5 6 7 8 8.0 9.0 2.0 4.0 6.0 8.0
+8.0 9.0
+5 6 7 8
+-3 3 -3 3 3 3 3 3
+2.0 4.0 6.0 8.0
+40.0 48.0 56.0 64.0
+1.0 0.0 0.0 1.0
+no number
+2.0 2.0 3.0 3.0
+true
+2.0 2.0 3.0 3.0
+1.0 7.0
+3 6 5 12
+3.0 7.0 3.0 3.0
+5
+not set
+1.0 3.0
+16 12 8 4
+[true, true, true]
+true
+[true, true]
+false
+[false, false, false]
+2
+true
+[true, false, true]
+[true, false]
+true
+{true}
+{true}
+{false}
+true
+true
+{true}
+{false}
+[true, false]
+[true, true]
+[true, true]
+Another object can stand for the same value
+Another object can stand for the same value
+Another object can stand for the same value
+{true}
+{false}
+6.0 6.0 6.0 6.0
+8.0 8.0 8.0 8.0
+10.0 10.0 10.0 10.0
+0 1 2 3, 4 5 6 7, 8 9 10 11
+12.0 12.0 12.0 12.0 | 10.0 10.0 10.0 10.0 4 3
+89969184.0 89969184.0 89969184.0 89969184.0 120 50380.0 50380.0 50380.0 50380.0

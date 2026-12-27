@@ -35,6 +35,7 @@ extension on _Builder {
   _Typed _converted(_Typed value, _Kind to) {
     final from = value.kind;
     if (to is _Late) return _given(to, value);
+    if (from is _Lanes) return _as(_outOfWords(value), to);
     if (from is _Instances && to is _Instances) return value.as(to);
     if (from == _Value.string && to == _Value.optionalString ||
         from == _Value.optionalString && to == _Value.string) {
@@ -57,6 +58,7 @@ extension on _Builder {
           ? value.as(to)
           : _zero(to);
     }
+    if (to is _Lanes) return _wordsIn(value.word, to, 0, size: to.lanes.length);
     if (from is _Record && to is _Record) return _asRecord(value, from, to);
     if (to == _Value.managed) return _toGeneral(value);
     if (from == _Value.managed) return _fromGeneral(value.word, to);

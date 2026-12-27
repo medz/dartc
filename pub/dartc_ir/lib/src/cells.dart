@@ -7,7 +7,7 @@ sealed class CellOp() extends MirOp {
     ReadCell o => ReadCell(use(o.area), o.slot),
     WriteCell o => WriteCell(use(o.area), o.slot, use(o.value)),
     NewCells() || ReadBinding() => this,
-    WriteBinding o => WriteBinding(o.word, use(o.value)),
+    WriteBinding o => WriteBinding(o.word, use(o.value), isUpper: o.isUpper),
   };
 
   @override
@@ -54,8 +54,12 @@ final class const BindingWord(
 
 final class ReadBinding(final BindingWord word) extends CellOp;
 
-final class WriteBinding(final BindingWord word, final ValueId value)
-    extends CellOp;
+/// One that [isUpper] is as with [WriteField].
+final class WriteBinding(
+  final BindingWord word,
+  final ValueId value, {
+  final bool isUpper = false,
+}) extends CellOp;
 
 /// Records, whose words never change.
 sealed class RecordOp() extends MirOp {

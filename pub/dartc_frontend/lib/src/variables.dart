@@ -15,11 +15,14 @@ extension on _Builder {
 
   /// What holds every value of [v]. All closures of a function share theirs,
   /// whatever its type arguments are.
-  _Kind _keptKind(VariableElement v) =>
-      (closures.boxed.contains(v)
-          ? sources._declared(scope.resolveShared(v.type))
-          : _declared(v.type)) ??
-      (throw const _OutsideSlice());
+  _Kind _keptKind(VariableElement v) {
+    final isBoxed = closures.boxed.contains(v);
+    final kind = isBoxed
+        ? sources._declared(scope.resolveShared(v.type))
+        : _declared(v.type);
+    if (kind == null) throw const _OutsideSlice();
+    return isBoxed ? _Lanes.within(kind) : kind;
+  }
 
   /// Declares the variables of [node].
   void _declare(Node node) {
@@ -60,6 +63,7 @@ extension on _Builder {
   }
 
   _Typed _boxed(_Typed value) {
+    value = _as(value, _Lanes.within(value.kind));
     final kind = value.kind;
     final box = _define(
       NewInstance(
@@ -104,11 +108,7 @@ extension on _Builder {
     final value => value,
   };
 
-  void _writeBox(_Typed box, _Typed value) {
-    for (final (i, lane) in value.kind.lanes.indexed) {
-      _define(WriteField(box.word, i, value.lanes[i], reference: lane.traced));
-    }
-  }
+  void _writeBox(_Typed box, _Typed value) => _toFields(box.word, 0, value);
 
   _Place _variablePlace(VariableElement v) {
     return _Place(

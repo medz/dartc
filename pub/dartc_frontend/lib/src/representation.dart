@@ -242,9 +242,11 @@ extension on LibraryMir {
   _Kind? _heldKind(DartType type, {required bool late, InterfaceType? made}) {
     final declared = _declared(type);
     if (declared == null) return null;
-    final kind = made != null && declared is _Instances
-        ? _objects.at(made).kind
-        : declared;
+    final kind = _Lanes.within(
+      made != null && declared is _Instances
+          ? _objects.at(made).kind
+          : declared,
+    );
     return late ? _Late(kind) : kind;
   }
 

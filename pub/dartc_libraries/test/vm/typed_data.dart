@@ -182,10 +182,15 @@ Map<int, Float32x4> _mixed(Float32x4 a, Float32x4 b) => {
 };
 
 void _vectors() {
-  test('vectors keep who they are in lists, records and loops', () {
+  test('vectors are their bits in lists, records and loops', () {
     final one = Float32x4.splat(1), kept = <Object>[one, (one, 2)];
     expect(identical(kept.first, one), isTrue);
-    expect(one == Float32x4.splat(1), isFalse);
+    // Nobody can tell whether two are one object, as a field holds no object.
+    expect(one == Float32x4.splat(1), isTrue);
+    expect(one.hashCode, Float32x4.splat(1).hashCode);
+    expect(one == Float32x4(1, 1, 1, 2), isFalse);
+    expect(Float32x4.zero() == Float32x4.splat(-0.0), isFalse);
+    expect(Float64x2.splat(1) == (one as Object), isFalse);
     expect((kept.last as (Float32x4, int)).$1.w, 1);
     var sum = Float64x2.zero(), most = Float32x4.zero(), last = one;
     for (var i = 0; i < 9; i++) {

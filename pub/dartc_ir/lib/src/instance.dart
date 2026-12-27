@@ -22,6 +22,7 @@ sealed class InstanceOp() extends MirOp {
       reference: o.reference,
       size: o.size,
       memo: o.memo,
+      isUpper: o.isUpper,
     ),
     KeepAlive o => KeepAlive(use(o.value)),
   };
@@ -38,7 +39,14 @@ sealed class InstanceOp() extends MirOp {
     NewInstance() || NewChain() => this,
     ClassTag() || IdentityHash() || KeepAlive() => runtimeType,
     ReadField o => (ReadField, o.field, o.reference, o.size, o.weak),
-    WriteField o => (WriteField, o.field, o.reference, o.size, o.memo),
+    WriteField o => (
+      WriteField,
+      o.field,
+      o.reference,
+      o.size,
+      o.memo,
+      o.isUpper,
+    ),
   };
 
   @override
@@ -130,6 +138,7 @@ sealed class FieldAccess(
       reference: o.reference,
       size: size,
       memo: o.memo,
+      isUpper: o.isUpper,
     ),
   };
 }
@@ -146,7 +155,8 @@ final class ReadField(
 
 /// A store of a reference must tell the collector when an old object comes
 /// to name a young one. A [memo] keeps what its reader would find again from
-/// what never changes.
+/// what never changes. One that [isUpper] writes the second half of sixteen
+/// bytes, which others read at once: that waits long for two stores.
 final class WriteField(
   super.receiver,
   super.field,
@@ -154,6 +164,7 @@ final class WriteField(
   super.reference = false,
   super.size = 0,
   final bool memo = false,
+  final bool isUpper = false,
 }) extends FieldAccess;
 
 /// A lexical use after the last expression in a Finalizable scope.

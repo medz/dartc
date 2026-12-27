@@ -115,14 +115,16 @@ extension on _Builder {
     return variable.initial == null ? null : variable;
   }
 
-  _Typed _load(LibraryVariable variable) => _Typed(
-    variable._kind,
-    [
-      for (final (i, _) in variable._kind.lanes.indexed)
-        _define(ReadBinding(variable._lane(i))),
-    ],
-    variable._made,
-    variable._made,
+  _Typed _load(LibraryVariable variable) => _outOfWords(
+    _Typed(
+      variable._kind,
+      [
+        for (final (i, _) in variable._kind.lanes.indexed)
+          _define(ReadBinding(variable._lane(i))),
+      ],
+      variable._made,
+      variable._made,
+    ),
   );
 
   void _store(LibraryVariable variable, _Typed value) {
@@ -132,7 +134,13 @@ extension on _Builder {
       sources._redirectPrint();
     }
     for (final (i, word) in _as(value, variable._kind).lanes.indexed) {
-      _define(WriteBinding(variable._lane(i), word));
+      _define(
+        WriteBinding(
+          variable._lane(i),
+          word,
+          isUpper: _isUpper(variable._kind, i),
+        ),
+      );
     }
   }
 
