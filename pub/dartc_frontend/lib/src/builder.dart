@@ -409,9 +409,13 @@ final class _Builder(
     final kind = paths
         .map((path) => path.$2.kind)
         .reduce((a, b) => _joinKinds(a, b) ?? (throw const _OutsideSlice()));
+    final mixes =
+        kind == _Value.managed &&
+        paths.any((p) => p.$2.kind is! _Functions && p.$2.kind != kind);
     (OpenBlock, List<ValueId>) leave((OpenBlock, _Typed, List<ValueId>) path) {
       final (exit, value, bindings) = path;
       _current = exit;
+      if (mixes) _show(value);
       final lanes = _as(value, kind).lanes;
       return (_current, [...bindings, ...lanes]);
     }

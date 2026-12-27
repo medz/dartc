@@ -294,8 +294,11 @@ extension on _Builder {
     final word = _current.parameters.first;
     _perFamily(
       word,
-      (single) =>
-          single.kind is _Instances ? _instanceText(single) : _stringOf(single),
+      (single) => switch (single.kind) {
+        _Instances() => _instanceText(single),
+        _Functions() => _functionText(single, closures.shown),
+        _ => _stringOf(single),
+      },
       record: () => _boxedText(word),
     );
   }

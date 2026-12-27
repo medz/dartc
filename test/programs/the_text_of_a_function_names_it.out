@@ -1,0 +1,23 @@
+Closure: () => void from Function 'top': static.
+Closure: () => void from Function 'top': static.
+Closure: () => void from Function 'home': static.
+Closure: () => void from Function 'login':.
+Closure: () => Pages from Function 'Pages.new': static.
+Closure: () => Pages from Function 'Pages.named': static.
+Closure: (String, {int? b}) => int
+Closure: () => int
+Closure: <T0>(T0) => T0 from Function 'same': static.
+Closure: (int) => int from Function 'same': static.
+Closure: (Object?) => int from Function 'same':.
+Closure: () => int from Function 'twice':.
+Closure: (Pattern, [int]) => bool from Function 'contains':.
+(top, login, null)
+{/: Closure: () => void from Function 'home': static., /login: Closure: () => void from Function 'login':.}
+/ Closure: () => void from Function 'home': static.
+/login Closure: () => void from Function 'login':.
+[Closure: () => void from Function 'top': static., 1]
+[Closure: () => void from Function 'top': static.]
+Closure: () => void from Function 'home': static.
+[Closure: () => void from Function 'top': static.]
+none
+Closure: () => void from Function 'top': static.

@@ -32,7 +32,7 @@ extension on _Builder {
       () => _recordText(_as(value, present)),
     ),
     _Record() => _recordText(value),
-    _Functions(nullable: false) => _text('Closure'),
+    _Functions(nullable: false) => _functionText(value),
     _Functions(:final nonNull) => _choose(
       _define(IsNull(value.word)),
       () => _text('null'),
@@ -101,7 +101,7 @@ extension on _Builder {
 
   Object _shownPart(Node string, int place) {
     final parts = source.tree.leftPlace(string);
-    return _shownValue(_expression(source.tree.itemNode(parts, place)));
+    return _shownValue(_shown(source.tree.itemNode(parts, place)));
   }
 
   bool _isText(Node node) => switch (source.kind(node)) {
@@ -210,7 +210,7 @@ extension on _Builder {
   /// The console borrows a view of a literal, an int or a bool directly.
   _Typed _print(Node argument) {
     final node = source.bare(argument);
-    if (!_isText(node)) return _printValue(_expression(node));
+    if (!_isText(node)) return _printValue(_shown(node));
     final parts = _interpolated(node);
     if (parts case [final String text]) return _printLine(StringLiteral(text));
     final values = parts.whereType<_Typed>().toList();
@@ -359,6 +359,61 @@ extension on _Builder {
       '>',
     ],
     _ => [_typeOfWord(_typeWord(type))],
+  };
+
+  /// The type of [function] and the name it was declared with, if it is one of
+  /// [shown]. Such a text is the only way from a function to its name.
+  _Typed _functionText(_Typed function, [Set<int>? shown]) {
+    final kind = function.kind as _Functions, targets = kind.targets;
+    if (kind.isOpen) {
+      return _defer(
+        Declaration(library: 'dartc:functions', name: '${kind.key}.toString'),
+        [function],
+        _Value.string,
+        (f, words) =>
+            f._functionText(words.single.as(_Functions(f._targetsOf(kind)))),
+      );
+    }
+    final tag = _define(ClassTag(function.word));
+    if (shown != null) {
+      final named = targets.where((t) => shown.contains(t.tag)).toList();
+      if (named.isEmpty) return _text('Closure');
+      return _choose(
+        _anyOf(tag, {for (final t in targets) t.tag: shown.contains(t.tag)}),
+        () => _functionText(function.as(_Functions(named))),
+        () => _text('Closure'),
+      );
+    }
+    final origins = {for (final t in targets) t.tag: _originOf(t.element)};
+    return _joined([
+      'Closure: ',
+      _runtimeType(function),
+      _tellByTag(
+        model.stringType,
+        tag,
+        origins.map(
+          (t, text) => .new(t, _address(sources._string(text).symbol)),
+        ),
+        (tabled) => _selectByTag(
+          [
+            for (final MapEntry(:key, :value) in origins.entries)
+              if (!tabled.contains(key)) (key, value),
+          ],
+          () => tag,
+          (text, _, _) => _text(text),
+        ),
+      ),
+    ]);
+  }
+
+  /// What the text of the function [e] says after its type. An unnamed
+  /// constructor is torn off as `new`.
+  String _originOf(ExecutableElement e) => switch (e) {
+    LocalFunctionElement() => '',
+    ConstructorElement(:final name) =>
+      " from Function '${e.enclosingElement.name}.$name': static.",
+    MethodElement(isStatic: false) => " from Function '${e.name}':.",
+    _ => " from Function '${e.name}': static.",
   };
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {

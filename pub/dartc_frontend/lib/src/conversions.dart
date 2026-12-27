@@ -375,6 +375,34 @@ extension on _Builder {
         : _null;
   }
 
+  /// Notes that a program has [value], which [node] gives, as an object of any
+  /// [type].
+  void _showAs(DartType type, _Typed value, [Node node = .none]) {
+    type = scope.resolve(type);
+    if (type is DynamicType || type.isDartCoreObject) _show(value, node);
+  }
+
+  _Typed _shown(Node node) {
+    final value = _expression(node);
+    _show(value, node);
+    return value;
+  }
+
+  /// Notes that a program can show [value] if that is a function or has some.
+  /// The libraries keep others as objects, but do not show them.
+  void _show(_Typed value, [Node node = .none]) {
+    if (sources.libraries.standard.contains(routine.element.library)) return;
+    if (value.kind case final _Functions kind) return closures.show(kind);
+    final type = node.isNone ? value.type : scope.resolve(_typeOf(node));
+    if (type case InterfaceType(:final typeArguments)) {
+      for (final type in typeArguments) {
+        if (sources._declared(type) case final _Functions kind) {
+          closures.show(kind);
+        }
+      }
+    }
+  }
+
   /// What [test], which was just made, always gives, or null if that depends.
   bool? _answerOf(ValueId test) => switch (_constantOf(test)) {
     final known? => known != 0,
@@ -404,6 +432,7 @@ extension on _Builder {
   /// a dynamic check unboxes the value for a setter or variable.
   ({_Typed result, _Typed checked}) _incoming(Node rhs, DartType type) {
     final value = _expression(rhs);
+    _showAs(type, value, rhs);
     return (
       result: value,
       checked: _checked(type, value, own: scope.resolve(_typeOf(rhs))),

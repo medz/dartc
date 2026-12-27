@@ -121,6 +121,7 @@ extension on _Builder {
     final taken = checks || _isCovariant(p, byClass: !isOwn)
         ? _parameter(type, value)
         : _passedAs(type, value);
+    if (!isOpen) _showAs(type, taken);
     return switch ((taken.kind, _declared(type))) {
       (_Functions(isOpen: false, :final nullable), final _Functions formal)
           when isOpen || !sources._isCalled(p) =>
