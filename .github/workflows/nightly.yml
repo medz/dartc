@@ -164,20 +164,35 @@ jobs:
               gh release delete "$old" --yes --cleanup-tag
             done
 
-  # A night that fails shows nowhere else.
+  # A night that fails shows nowhere else, and one that is skipped looks like
+  # one with nothing to build.
   report:
     needs: [decide, package, publish]
-    if: ${{ failure() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       issues: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title='The nightly build fails'
           body="$GITHUB_SHA failed: $RUN"
+          if [ "$FAILED" != true ]; then
+            read -r published tag <<< "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+              '[.[] | select((.draft | not) and (.tag_name | startswith("nightly-")))] |
+              sort_by(.published_at) | last // empty | "\(.published_at) \(.tag_name)"')"
+            test -n "$tag" || exit 0
+            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)"
+            [[ "$head" != "${tag##*-}"* ]] || exit 0
+            # Two nights have gone by, however late their runs started.
+            (($(date +%s) - $(date -d "$published" +%s) > 40 * 3600)) || exit 0
+            body="There is no nightly build since $tag, and $BRANCH has moved on: $RUN"
+          fi
+          title='The nightly build fails'
           issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --search "in:title \"$title\"" --json number --jq '.[0].number')"
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
