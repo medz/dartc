@@ -162,8 +162,8 @@ of the latest stable release and runs them, and this repository holds no copy.
 The [SDK tests](.github/workflows/sdk-tests.yml) workflow looks for a new
 release once a day and runs the tests that changed. A change to a library on
 `main` runs the tests of that library, and those that failed last and have an
-issue. Before a minor or major release, all of them run on the release branch by
-hand.
+issue. Before a minor or major release, all of them run by hand on the commit to
+release, as [Releases](#releases) says.
 
 A failure that the official `dart` shares on the same host counts for neither
 side. Any other gets an issue with the label `needs verdict`. A test has one
@@ -251,5 +251,21 @@ Reviews of generated code have most often found these:
     and removes the files. It may then start with one sentence that sums up the
     release. A minor or major release follows it with a table of measured sizes
     and times, before and now.
+
+## Releases
+
+A release is a tag on a commit of `main`. There are no release branches.
+
+1. A patch release may carry fixes and improvements. Read what `main` has had
+   since the last release: a breaking change needs a minor or major release.
+2. A pull request sets the version in `pub/dartc/pubspec.yaml` and gathers
+   `changes/` into its section of [CHANGELOG.md](CHANGELOG.md).
+3. Once it is merged, run CI, Conformance, SDK tests and Release by hand on
+   `main`, which runs every suite on every host and packages the commit. Each
+   run names its commit. If `main` has moved past the one to release, run them
+   on a temporary branch at that commit and delete the branch afterwards.
+4. When they pass, push the tag `v<version>` to that commit. It publishes what
+   Release packaged. If they fail, fix `main` and release a later commit, with
+   what `changes/` then holds added to the section.
 
 Contributions are under the [MIT license](LICENSE).
