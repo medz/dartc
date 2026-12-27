@@ -29,24 +29,10 @@ extension on _Lowering {
 
   /// Two halves that are one value repeat it.
   WordOp _ofHalves(ValueId low, ValueId high) => switch (_knownNumber(low)) {
-    _ when low == high => switch (_repeated(low)) {
-      final lane? => RepeatLane(lane, .word32),
-      null => RepeatLane(low, .word, floating: true),
-    },
+    _ when low == high => RepeatLane(low, .word, floating: true),
     final n? when n == _knownNumber(high) => RepeatLane(low, .word),
     _ => _loadOf(low, high) ?? JoinWords(low, high),
   };
-
-  /// What both halves of the word [v] are.
-  ValueId? _repeated(ValueId v) {
-    if (_sources[v] case IntOr(:final left, :final right)) {
-      if (_sources[right] case IntShiftLeft(left: final same, right: final by)
-          when same == left && _bounds.literal(by) == 32) {
-        return left;
-      }
-    }
-    return null;
-  }
 
   /// The value of which [low] and [high] are the halves.
   ValueId _whole(ValueId low, ValueId high) =>
