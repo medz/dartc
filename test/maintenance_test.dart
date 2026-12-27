@@ -45,7 +45,7 @@ void main() {
     expect(end(0, 9), _day('2027-03-01'));
     expect(end(0, 10), _day('2027-03-29'));
     expect(end(1, 0), _day('2027-05-27'));
-    expect(end(1, 1), _day('2027-10-31'));
+    expect(end(1, 1), _day('2027-11-01'));
     expect(end(2, 0), isNull);
   });
 }

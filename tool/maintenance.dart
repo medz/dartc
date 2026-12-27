@@ -21,9 +21,9 @@ import 'dart:io';
 /// version: before 1.0, and from 1.0 on.
 const _daysBeforeOne = 28, _daysOfMinor = 56;
 
-/// The days that the last line of a major version from 1.0 on is maintained
+/// The months that the last line of a major version from 1.0 on is maintained
 /// after the first release of the next major version.
-const _daysOfMajor = 183;
+const _monthsOfMajor = 6;
 
 /// The minor versions that a maintenance branch is for.
 typedef Line = ({int major, int minor});
@@ -82,11 +82,10 @@ DateTime? endOf(Line line, List<Release> releases) {
   final lastOfMajor = !releases.any(
     (r) => r.line.major == line.major && r.line.minor > line.minor,
   );
-  final days = line.major == 0
-      ? _daysBeforeOne
-      : lastOfMajor
-      ? _daysOfMajor
-      : _daysOfMinor;
+  if (line.major > 0 && lastOfMajor) {
+    return next.date.copyWith(month: next.date.month + _monthsOfMajor);
+  }
+  final days = line.major == 0 ? _daysBeforeOne : _daysOfMinor;
   return next.date.add(Duration(days: days));
 }
 
@@ -239,7 +238,7 @@ bool _pick(String pull, String commit, Release last, String base, String head) {
 }
 
 /// Opens the pull request of [head] unless it is [opened], and starts CI on it
-/// unless it has run.
+/// unless its last commit has a run.
 void _openBackport(
   String pull,
   String base,
@@ -265,8 +264,10 @@ void _openBackport(
         ...['--title', '$title [$base]', '--body', 'Backport of #$pull.$note'],
       ]);
     }
+    _run('git', ['fetch', '-q', 'origin', head]);
+    final commit = _run('git', ['rev-parse', 'FETCH_HEAD']);
     final ran = _run('gh', [
-      ...['run', 'list', '--workflow', 'ci.yml', '--branch', head],
+      ...['run', 'list', '--workflow', 'ci.yml', '--commit', commit],
       ...['--json', 'databaseId', '--jq', '.[0].databaseId'],
     ]).isNotEmpty;
     // A pull request that this token opens starts no run by itself.

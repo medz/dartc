@@ -301,8 +301,11 @@ jobs:
         # A release of an earlier line leaves the latest one as it is, which
         # the install scripts take.
         run: |
-          highest="$(git tag --list 'v*' --sort=-v:refname |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+          # A tag whose release failed does not count.
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          highest="$(printf '%s\n' "$published" "$GITHUB_REF_NAME" |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
           latest=false
           test "$highest" != "$GITHUB_REF_NAME" || latest=true
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$latest"

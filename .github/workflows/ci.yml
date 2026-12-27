@@ -347,8 +347,10 @@ jobs:
             # The Maintenance workflow runs a backport by hand, as the pull
             # request that its token opens starts no run.
             line="${BASH_REMATCH[1]}"
-            git fetch --depth 1 origin "release/$line"
-            base="$(git rev-parse FETCH_HEAD)"
+            # Where it left the branch, which may have moved on since.
+            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/release/$line...$GITHUB_SHA" \
+              --jq .merge_base_commit.sha)"
+            git fetch --depth 1 origin "$base"
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             base=HEAD^1
           else
@@ -359,9 +361,9 @@ jobs:
           # to the latest release.
           if [[ "$line" =~ ^[0-9]+\.[0-9]+$ ]]; then
             # That of the line that the branch maintains.
-            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
-              "[.[] | select((.draft or .prerelease) | not) | .tag_name |
-              select(startswith(\"v$line.\"))][0]")
+            tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select((.draft or .prerelease) | not) | .tag_name |
+              select(startswith(\"v$line.\"))" | sed -n 1p)
           else
             tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           fi
