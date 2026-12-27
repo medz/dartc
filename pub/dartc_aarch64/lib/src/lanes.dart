@@ -112,6 +112,19 @@ extension on FunctionEmitter {
     _write(id, d);
   }
 
+  /// Leaves the signs alone in their lanes, and then puts them side by side.
+  void _takeSigns(ValueId id, LaneSigns op) {
+    final d = _target(id), n = _readLanes(op.value, d0 + 30);
+    final isWord = op.width == .word;
+    _words.add((isWord ? 0x6f410400 : 0x6f210400) | n << 5 | 30); // USHR
+    if (!isWord) _words.add(0x6f6117de); // USRA of words, by 31
+    _words
+      ..add(0x1e2603c0 | d) // FMOV
+      ..add((isWord ? 0x4e183fc0 : 0x0e143fc0) | _right) // UMOV
+      ..add(0x2a000000 | _right << 16 | (isWord ? 1 : 2) << 10 | d << 5 | d);
+    _write(id, d);
+  }
+
   /// A right shift is a left one by a negative count.
   void _shiftLanes(ShiftLanes op, int d) {
     final n = _readLanes(op.value, _doubleScratch);

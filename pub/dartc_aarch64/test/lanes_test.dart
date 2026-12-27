@@ -18,6 +18,7 @@ void main() {
 
   test('neighbours add up until there are two words', _sums);
 
+  test('the signs of all lanes come side by side', _signs);
   test('a choice of lanes writes over one of what it reads', _choices);
 
   test('a choice of units keeps the other values', _shuffles);
@@ -247,6 +248,36 @@ void _sums() {
           words.getUint32(i, .little),
       ],
       [0x3dc00000, ...add, 0x4e083c00],
+    );
+  }
+}
+
+void _signs() {
+  const v = ValueId.new;
+  for (final (width, taken) in [
+    // USHR, USRA, FMOV, UMOV, ORR
+    (
+      AccessWidth.word32,
+      [0x6f21041e, 0x6f6117de, 0x1e2603c0, 0x0e143fd1, 0x2a110800],
+    ),
+    // USHR, FMOV, UMOV, ORR
+    (AccessWidth.word, [0x6f41041e, 0x1e2603c0, 0x4e183fd1, 0x2a110400]),
+  ]) {
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [v(0)],
+      [(v(1), LoadLanes(v(0))), (v(2), LaneSigns(v(1), width))],
+      Return(v(2)),
+    );
+    final f = LirFunction(Declaration(library: 'test', name: 'signs'), [block]);
+    final code = compileFunction(f, 'signs', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    expect(
+      [
+        for (var i = 0; i < code.length - 4; i += 4)
+          words.getUint32(i, .little),
+      ],
+      [0x3dc00000, ...taken],
     );
   }
 }

@@ -112,9 +112,12 @@ external Halves greaterInts(Halves a, Halves b);
 external Halves andLanes(Halves a, Halves b);
 external Halves orLanes(Halves a, Halves b);
 external Halves xorLanes(Halves a, Halves b);
-
 external Halves rootSingles(Halves value);
 external Halves rootDoubles(Halves value);
+
+/// The highest bit of each single or double, that of the first one lowest.
+external int signsOfSingles(Halves value);
+external int signsOfDoubles(Halves value);
 
 /// The first two singles as doubles, and the last two.
 external Halves lowDoubles(Halves singles);
@@ -212,7 +215,6 @@ external bool isNarrow(String text);
 
 /// The bytes that the units of [text] take.
 external int textBytes(String text);
-
 external int narrowUnitAt(String text, int index);
 external int wideUnitAt(String text, int index);
 
@@ -240,8 +242,7 @@ external int singleBits(double value);
 external double singleFromBits(int bits);
 
 /// The whole number that `truncateToDouble`, `floorToDouble`, `ceilToDouble` or
-/// `roundToDouble` gives. One out of range is the nearest int. A NaN gives some
-/// int.
+/// `roundToDouble` gives. One out of range is the nearest int, and a NaN is any.
 external int truncated(double value);
 external int floored(double value);
 external int ceiled(double value);
@@ -262,8 +263,7 @@ external int classOf(Object? object);
 /// so many classes that this is no fast question gets false.
 external bool comparesByIdentity(int number);
 
-/// Whether [a] and [b] are the same object. Two numbers or records can be
-/// identical without that.
+/// Whether [a] and [b] are one object, which identical numbers need not be.
 external bool areSame(Object? a, Object? b);
 
 /// [object], which is a [T] that is not null, without a test.

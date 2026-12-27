@@ -361,6 +361,7 @@ final class _Numbers(final MirFunction _body) {
       DoubleSqrt(:final value) => (op.runtimeType, value, null),
       HalfOf(lanes: final value) ||
       LanesRoot(lanes: final value) ||
+      SignsOf(lanes: final value) ||
       DoublesOf(singles: final value) ||
       SinglesOf(doubles: final value) => (op.form, value, null),
       ValueTag(:final value) ||
