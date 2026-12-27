@@ -1,7 +1,7 @@
 name: Release
 
 on:
-  # main is packaged by the nightly build, and a release branch by hand.
+  # main is packaged by the nightly build, and a commit to release by hand.
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # A release branch has this workflow run by hand before its tag. The tag
+  # A commit of main has this workflow run by hand before its tag. The tag
   # then publishes what that run packaged and ran, and does neither again.
   # Without such a run of this commit, the tag's run does both itself.
   checked:
@@ -259,15 +259,12 @@ jobs:
             > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - run: cd pub/dartc && dart pub publish --dry-run
-      # A fix of a release that main has left behind has a branch of its own,
-      # release/<version>.
-      - name: Check that the tag names this version of main or of its branch
+      - name: Check that the tag names this version of a commit of main
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           version="${{ steps.package.outputs.version }}"
           test "$GITHUB_REF_NAME" = "v$version"
-          git merge-base --is-ancestor HEAD origin/main ||
-            git merge-base --is-ancestor HEAD "origin/release/$version"
+          git merge-base --is-ancestor HEAD origin/main
       # The release stays a draft until pub.dev has the package, which nobody
       # can take back from there. A run that failed can be run again: it keeps
       # the draft and what pub.dev already has.

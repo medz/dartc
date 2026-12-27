@@ -65,6 +65,8 @@ const _failures = {
   'class A { static A.b(); }': 10,
   'f() { var (a, var b) = c; }': 18,
   'f() { for (final [final a] in b) {} }': 24,
+  'f() { for (;;,) {} }': 13,
+  'f() { for (;; a,,) {} }': 16,
   'f() { switch (a) { case {}: } }': 25,
   'var a = const (1);': 8,
   'f() { late a = 1; }': 6,
@@ -110,6 +112,15 @@ void _takesNames() {
 }
 
 void main() {
+  test('takes a comma after the last update of a loop', () {
+    for (final updates in ['a', 'a, b']) {
+      expect(
+        _statement('for (;; $updates,) {}'),
+        _statement('for (;; $updates) {}'),
+      );
+    }
+  });
+
   test('takes a word as a name where it is no keyword', _takesNames);
 
   test('tells what starts alike apart', () {
