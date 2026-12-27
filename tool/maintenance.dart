@@ -252,7 +252,7 @@ Pull _pullOf(Map<String, dynamic> json) => (
 List<Pull> _pulls(List<String> filter) => [
   for (final json in jsonDecode(
     _run('gh', [
-      ...['pr', 'list', ...filter, '--limit', '500'],
+      ...['pr', 'list', ...filter, '--limit', '1000000'],
       ...['--json', _fields],
     ]),
   ) as List)
@@ -266,6 +266,17 @@ Map<String, dynamic> _view(int pull, String fields) =>
 /// The pull request from the branch [head], or null if there is none.
 Pull? _from(String head) =>
     _pulls(['--head', head, '--state', 'all']).firstOrNull;
+
+/// The pull requests that took the fix of [origin] further, those of [releases]
+/// and [more] being the lines it can have been taken to.
+List<Pull> _carriers(int origin, List<Release> releases, [Line? more]) => [
+  for (final target in {
+    for (final r in releases) _name(r.line),
+    if (more != null) _name(more),
+    'main',
+  })
+    ?_from('forward/$target-$origin'),
+];
 
 /// The targets that the labels of a pull request skip.
 Set<String> _skips(Set<String> labels) => {
@@ -300,9 +311,15 @@ void _sync() {
       _trying(pull, () => _backport(pull, line, releases, now));
     }
   }
-  for (final branch in _branches()) {
-    for (final pull in _pulls(['--state', 'merged', '--base', branch])) {
-      _trying(pull, () => _forward(pull, lineOf(branch)!, releases, now));
+  // The branch of a line may be gone while a fix of it has still to go up.
+  final lines = {
+    for (final r in releases) r.line,
+    for (final branch in _branches()) lineOf(branch)!,
+  };
+  for (final line in lines) {
+    final base = 'v${_name(line)}';
+    for (final pull in _pulls(['--state', 'merged', '--base', base])) {
+      _trying(pull, () => _forward(pull, line, releases, now));
     }
   }
 }
@@ -359,7 +376,13 @@ void _forward(Pull pull, Line line, List<Release> releases, DateTime now) {
   final origin = carried == null ? pull.number : int.parse(carried[1]!);
   final skipped = _skips(pull.labels);
   if (origin != pull.number) {
-    skipped.addAll(_skips(_pullOf(_view(origin, _fields)).labels));
+    // What any pull request on the way here skips stays skipped.
+    for (final p in [
+      _pullOf(_view(origin, _fields)),
+      ..._carriers(origin, releases, line),
+    ]) {
+      skipped.addAll(_skips(p.labels));
+    }
   } else {
     final files = _view(origin, 'files')['files'] as List;
     if (upkeep([for (final f in files) (f as Map)['path'] as String])) return;
@@ -488,15 +511,7 @@ void _check(String version) {
         continue;
       }
       if (_holds(pull.commit)) continue;
-      final carriers = [
-        for (final target in {
-          for (final r in releases)
-            if (_compare(r.line, from) > 0) _name(r.line),
-          _name(line),
-          'main',
-        })
-          ?_from('forward/$target-${pull.number}'),
-      ];
+      final carriers = _carriers(pull.number, releases, line);
       if (carriers.any((c) => _holds(c.commit))) continue;
       final said = [pull, ...carriers];
       final skipping = [
