@@ -265,7 +265,7 @@ jobs:
           version="${{ steps.package.outputs.version }}"
           test "$GITHUB_REF_NAME" = "v$version"
           git merge-base --is-ancestor HEAD origin/main ||
-            git merge-base --is-ancestor HEAD "origin/release/${version%.*}"
+            git merge-base --is-ancestor HEAD "origin/release/$(cut -d. -f1,2 <<< "$version")"
       # The release stays a draft until pub.dev has the package, which nobody
       # can take back from there. A run that failed can be run again: it keeps
       # the draft and what pub.dev already has.
