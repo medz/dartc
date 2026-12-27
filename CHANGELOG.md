@@ -1,3 +1,27 @@
+## [0.9.2](https://github.com/medz/dartc/compare/v0.9.1...v0.9.2) — 2026-12-27
+
+Fixes a `switch` on a `dynamic` value that did not compile and a null check in a pattern that gave a wrong result, both new since 0.8.6, and makes programs smaller and faster.
+
+### ⚡ Speed
+
+- **A type test for a generic class, such as `is Node`, is one comparison however many type arguments the program uses.** `package:alien_signals` executes 3% to 5% fewer instructions ([#922](https://github.com/medz/dartc/issues/922)).
+- **Changing the order of bytes takes one instruction.** Code that turns four or eight bytes around with shifts and masks becomes the instruction of the processor for it, as does a rotation of 64 bits.
+- **Short messages over TLS take a fifth less time to encrypt with AES-GCM.** The tag of one below 64 bytes takes one multiplication of four blocks fewer. The time is that of Linux x64.
+- **A server signs with an RSA key in a sixth less time.** Squares of long numbers take three quarters of the products they took. A whole handshake takes 6% to 16% less.
+- **Reading a top-level or static variable that holds a new object costs one load.** Where making the object only allocates and computes, it happens before `main`, and no read asks whether it has happened. Small functions also move into the `try` blocks that call them. The stack trace of an exception no longer names a small function that was inlined. `package:alien_signals` runs its ten workloads in 5% to 44% less time on x64 ([#922](https://github.com/medz/dartc/issues/922)).
+
+### 📦 Size
+
+- **Programs are up to 3% smaller.** Code that calls something anyway, or seldom runs, makes its objects with a call instead of in place. The `dart_style` command takes 2.3% less and `dartc` itself 2.7%.
+- **Programs that use HTTPS are up to 34 KB smaller.** What the smallest one with an `HttpClient` has for it fell from 196 KB to 161 KB. The arithmetic for keys and signatures now has one form, which also checks the signatures of certificates.
+
+### 🐛 Fixes
+
+- **A switch expression on a `dynamic` value can cover it with `null` and `Object`.** This holds for `FutureOr<dynamic>` and for what is in lists and records, too. A type parameter `T` can be covered with `T _?` and `null` again ([#928](https://github.com/medz/dartc/issues/928)).
+- **A null check on a type with null no longer counts as a case for null.** A case such as `dynamic v?` was taken for one that matches all values, and null then gave a wrong result instead of an error when compiling ([#928](https://github.com/medz/dartc/issues/928)).
+- **`import '/a.dart'` in a package starts at the package's `lib` directory.** It was looked for at the root of the disk ([#928](https://github.com/medz/dartc/issues/928)).
+- **The address of an IPv4 client on an IPv6 server is `::ffff:127.0.0.1`, no longer `::ffff:7f00:1`.** All addresses that a program did not write itself have this form, which RFC 5952 recommends ([#931](https://github.com/medz/dartc/issues/931)).
+
 ## [0.9.1](https://github.com/medz/dartc/compare/v0.9.0...v0.9.1) — 2026-12-26
 
 Loops over typed lists run faster, programs that use `HttpClient` get smaller, and Linux isolates can hand off large byte lists without copying them.
