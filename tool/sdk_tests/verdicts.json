@@ -224,6 +224,15 @@
     "reason": "compareTo promises the sign only.",
     "basis": "https://api.dart.dev/dart-core/String/compareTo.html"
   },
+  "corelib/type_tostring_test": {
+    "digest": "b05e2a89964551ba",
+    "failures": [
+      "Expect.equals(expected: <() => void>, actual: <void Function()>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Type.toString documents that it has no guaranteed format. dartc writes function types as in Dart.",
+    "basis": "https://api.dart.dev/dart-core/Type/toString.html"
+  },
   "corelib/uri_file_test": {
     "digest": "d4e0324c53f748a4",
     "failures": [
