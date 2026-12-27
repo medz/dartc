@@ -1,0 +1,4 @@
+{
+  "why": "A program gets the larger room of its heap only once it was granted 256 MB. One that ends before that has the peak it had before that room was doubled: 12 MB instead of 19 to read a CSV file. Longer runs keep what the room saves them. Asking for what was granted takes these bytes in each program whose new objects move.",
+  "bytes": {"dartc": 640, "dart_style": 64}
+}

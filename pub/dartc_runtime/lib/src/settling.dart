@@ -113,7 +113,12 @@ abstract base class _Settling(
         b.add(SqrtF64(b.add(SignedI64ToF64(traced)))),
       ),
     );
-    return b.larger(repeated, b.scaled(root, _rootScale));
+    var room = b.scaled(root, _rootScale);
+    if (moves) {
+      final long = b.less(b.number(_longRun), b.read(heap, _granted));
+      room = b.choose(long, room, b.shiftedRight(room, 1));
+    }
+    return b.larger(repeated, room);
   }
 
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {
