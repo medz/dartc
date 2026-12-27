@@ -296,7 +296,7 @@ extension on _Builder {
       word,
       (single) => switch (single.kind) {
         _Instances() => _instanceText(single),
-        _Functions() => _functionText(single, closures.shown),
+        _Functions() => _functionText(single, _shownTags),
         _ => _stringOf(single),
       },
       record: () => _boxedText(word),

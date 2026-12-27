@@ -375,31 +375,35 @@ extension on _Builder {
         : _null;
   }
 
-  /// Notes that a program has [value], which [node] gives, as an object of any
-  /// [type].
-  void _showAs(DartType type, _Typed value, [Node node = .none]) {
-    type = scope.resolve(type);
-    if (type is DynamicType || type.isDartCoreObject) _show(value, node);
-  }
-
-  _Typed _shown(Node node) {
+  /// The value of [node], one of those that the expression [whole] can have.
+  _Typed _arm(Node node, Node whole) {
     final value = _expression(node);
-    _show(value, node);
+    _showAs(_typeOf(whole), value, node);
     return value;
   }
 
-  /// Notes that a program can show [value] if that is a function or has some.
-  /// The libraries keep others as objects, but do not show them.
-  void _show(_Typed value, [Node node = .none]) {
-    if (sources.libraries.standard.contains(routine.element.library)) return;
-    if (value.kind case final _Functions kind) return closures.show(kind);
+  /// Notes that a program has [value], which [node] gives, as an object of any
+  /// [type], if that is a function or has some. The libraries keep others as
+  /// objects, but do not show them.
+  void _showAs(DartType type, _Typed value, [Node node = .none]) {
+    type = scope.resolve(type);
+    if (type is! DynamicType && !type.isDartCoreObject) return;
+    _showParts(value, node);
+    if (value.kind case final _Functions kind) _show(kind);
+  }
+
+  /// Notes that a program shows the functions which [value] has as elements.
+  void _showParts(_Typed value, Node node) {
     final type = node.isNone ? value.type : scope.resolve(_typeOf(node));
-    if (type case InterfaceType(:final typeArguments)) {
-      for (final type in typeArguments) {
-        if (sources._declared(type) case final _Functions kind) {
-          closures.show(kind);
-        }
-      }
+    if (type is! InterfaceType) return;
+    for (final type in type.typeArguments) {
+      if (sources._declared(type) case final _Functions kind) _show(kind);
+    }
+  }
+
+  void _show(_Functions kind) {
+    if (!sources.libraries.standard.contains(routine.element.library)) {
+      closures.shows.add(kind);
     }
   }
 

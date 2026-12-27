@@ -99,6 +99,12 @@ extension on _Builder {
   _Typed _shownValue(_Typed value) =>
       value.kind == _Value.integer ? value : _stringOf(value);
 
+  _Typed _shown(Node node) {
+    final value = _expression(node);
+    _showParts(value, node);
+    return value;
+  }
+
   Object _shownPart(Node string, int place) {
     final parts = source.tree.leftPlace(string);
     return _shownValue(_shown(source.tree.itemNode(parts, place)));
@@ -361,6 +367,12 @@ extension on _Builder {
     _ => [_typeOfWord(_typeWord(type))],
   };
 
+  /// The tags of the functions that the text of any object names.
+  Set<int> get _shownTags => {
+    for (final kind in sources._ask(closures.shows.toList))
+      for (final t in _targetsOf(kind)) t.tag,
+  };
+
   /// The type of [function] and the name it was declared with, if it is one of
   /// [shown]. Such a text is the only way from a function to its name.
   _Typed _functionText(_Typed function, [Set<int>? shown]) {
@@ -376,12 +388,16 @@ extension on _Builder {
     }
     final tag = _define(ClassTag(function.word));
     if (shown != null) {
-      final named = targets.where((t) => shown.contains(t.tag)).toList();
-      if (named.isEmpty) return _text('Closure');
+      final named = [
+        for (final t in targets)
+          if (shown.contains(t.tag)) t,
+      ];
+      _Typed plain() => _text('Closure');
+      if (named.isEmpty) return plain();
       return _choose(
         _anyOf(tag, {for (final t in targets) t.tag: shown.contains(t.tag)}),
         () => _functionText(function.as(_Functions(named))),
-        () => _text('Closure'),
+        plain,
       );
     }
     final origins = {for (final t in targets) t.tag: _originOf(t.element)};
@@ -408,13 +424,14 @@ extension on _Builder {
 
   /// What the text of the function [e] says after its type. An unnamed
   /// constructor is torn off as `new`.
-  String _originOf(ExecutableElement e) => switch (e) {
-    LocalFunctionElement() => '',
-    ConstructorElement(:final name) =>
-      " from Function '${e.enclosingElement.name}.$name': static.",
-    MethodElement(isStatic: false) => " from Function '${e.name}':.",
-    _ => " from Function '${e.name}': static.",
-  };
+  String _originOf(ExecutableElement e) {
+    if (e is LocalFunctionElement) return '';
+    final name = e is ConstructorElement
+        ? '${e.enclosingElement.name}.${e.name}'
+        : e.name;
+    final kind = e is MethodElement && !e.isStatic ? '' : ' static';
+    return " from Function '$name':$kind.";
+  }
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {
     final index = _define(ReadField(receiver.word, 0));

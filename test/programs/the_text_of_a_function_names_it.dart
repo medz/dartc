@@ -17,6 +17,10 @@ extension on int {
 }
 
 void top() {}
+void other() {}
+void another() {}
+void inList() {}
+void joined() {}
 T same<T>(T value) => value;
 
 String? nameOf(Function f) =>
@@ -55,6 +59,13 @@ void main() {
   show([top]);
   Function? none;
   print(none ?? 'none');
-  final Object either = routes.isEmpty ? 0 : top;
+  final Object number = routes.isEmpty ? 0 : 'text';
+  final Object either = routes.isEmpty ? number : other;
   show(either);
+  show(switch (routes.length) {
+    2 => another,
+    _ => number,
+  });
+  print(<Function>[inList].toString());
+  print(<Function>[joined].join());
 }

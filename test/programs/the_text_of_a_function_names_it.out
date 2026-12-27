@@ -20,4 +20,7 @@ Closure: (Pattern, [int]) => bool from Function 'contains':.
 Closure: () => void from Function 'home': static.
 [Closure: () => void from Function 'top': static.]
 none
-Closure: () => void from Function 'top': static.
+Closure: () => void from Function 'other': static.
+Closure: () => void from Function 'another': static.
+[Closure: () => void from Function 'inList': static.]
+Closure: () => void from Function 'joined': static.
