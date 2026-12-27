@@ -24,7 +24,7 @@ abstract final class Float32x4List implements TypedDataList<Float32x4> {
       buffer.asFloat32x4List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 16);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 16);
     return _Float32x4List.of(data.buffer, offset, length);
   }
 
@@ -75,7 +75,7 @@ abstract final class Int32x4List implements TypedDataList<Int32x4> {
       buffer.asInt32x4List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 16);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 16);
     return _Int32x4List.of(data.buffer, offset, length);
   }
 
@@ -126,7 +126,7 @@ abstract final class Float64x2List implements TypedDataList<Float64x2> {
       buffer.asFloat64x2List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 16);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 16);
     return _Float64x2List.of(data.buffer, offset, length);
   }
 

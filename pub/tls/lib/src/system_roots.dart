@@ -30,8 +30,8 @@ TlsRoots systemRoots({Map<String, String>? environment}) {
 /// What [systemRoots] gives, or nothing if there are none.
 List<Certificate> rootsInFiles([Map<String, String>? environment]) {
   final roots = environment == null ? _known : _read(environment);
-  final refused = _refused;
-  return refused == null ? roots : withoutRefused(roots, refused);
+  if (!Platform.isAndroid) return roots;
+  return withoutRefused(roots, _refused);
 }
 
 /// Reading them again for each connection would take as long as the rest.
@@ -42,22 +42,18 @@ List<Certificate> _read(Map<String, String> environment) {
   final directories = environment['SSL_CERT_DIR'];
   final roots = <Certificate>[];
   final hasFiles = Platform.isLinux || Platform.isAndroid;
-  if (file != null) {
-    _addFile(roots, file);
-  } else if (hasFiles) {
-    // The file and the directories of a system hold the same.
-    for (final file in _files) {
-      if (_addFile(roots, file)) break;
-    }
+  final files = file != null ? [file] : (hasFiles ? _files : const <String>[]);
+  // The files of a system all hold the same, and so do its directories.
+  for (final file in files) {
+    if (_addFile(roots, file)) break;
   }
-  if (directories != null) {
-    directories
-        .split(Platform.isWindows ? ';' : ':')
-        .forEach((path) => _addDirectory(roots, path));
-  } else if (hasFiles && roots.isEmpty && file == null) {
-    for (final directory in _directories) {
-      if (_addDirectory(roots, directory)) break;
-    }
+  final isDefault = directories == null;
+  if (isDefault && (!hasFiles || roots.isNotEmpty || file != null)) {
+    return roots;
+  }
+  final separator = Platform.isWindows ? ';' : ':';
+  for (final path in directories?.split(separator) ?? _directories) {
+    if (_addDirectory(roots, path) && isDefault) break;
   }
   return roots;
 }
@@ -65,7 +61,6 @@ List<Certificate> _read(Map<String, String> environment) {
 /// Where Android keeps a copy of each root that this user turned off. An app
 /// may read it, and those in Java obey it too.
 final _refused = () {
-  if (!Platform.isAndroid) return null;
   // `Uid:`, a tab and four numbers. That of the user is their start.
   final status = File('/proc/self/status').readAsStringSync();
   final id = status.substring(status.indexOf('Uid:') + 5).split('\t').first;

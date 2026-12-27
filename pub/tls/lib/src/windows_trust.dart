@@ -17,7 +17,7 @@ import 'failure.dart';
 FutureOr<TlsFailure?> judgeByWindows(
   List<Uint8List> certificates,
   String? host,
-  DateTime now,
+  int now,
 ) {
   final (:failure, :lacksRoot) = _judge(certificates, host, now, loads: false);
   if (!lacksRoot) return failure;
@@ -31,7 +31,7 @@ FutureOr<TlsFailure?> judgeByWindows(
 ({TlsFailure? failure, bool lacksRoot}) _judge(
   List<Uint8List> certificates,
   String? host,
-  DateTime now, {
+  int now, {
   required bool loads,
 }) {
   final memory = _Memory(certificates, host);
@@ -115,7 +115,7 @@ final class _Memory._(
   }
 
   /// The way from [leaf] to a root, by what is in [store] and in the system.
-  int chainOf(int leaf, int store, DateTime now, {required bool loads}) {
+  int chainOf(int leaf, int store, int now, {required bool loads}) {
     // A CERT_CHAIN_PARA that asks for one use, that of servers or clients.
     _words[1] = 32;
     _words[2] = 0;
@@ -127,7 +127,7 @@ final class _Memory._(
       '1.3.6.1.5.5.7.3.${_host == null ? 2 : 1}\x00'.codeUnits,
     );
     // Times count tenths of microseconds from the start of 1601.
-    _words[6] = (now.microsecondsSinceEpoch + 11644473600000000) * 10;
+    _words[6] = (now + 11644473600000000) * 10;
     final isFound = _find(
       0,
       leaf,

@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'wipe.dart';
+
 /// A hash function whose input comes in parts.
 sealed class Hash(
   /// The bytes of a digest.
@@ -76,8 +78,8 @@ sealed class Hash(
   /// Overwrites what tells of the input, after which there may be no more.
   void clear() {
     _block.fillRange(0, blockBytes, 0);
-    _state.fillRange(0, _state.length, 0);
-    _words.fillRange(0, _words.length, 0);
+    wipe(_state);
+    wipe(_words);
   }
 }
 
@@ -108,7 +110,9 @@ final class Sha256() extends Hash {
 /// SHA-512, and SHA-384, which starts from other words and gives fewer.
 final class Sha512._(int digestBytes, int start) extends Hash {
   @override
-  final Int64List _state = Int64List(8)..setRange(0, 8, _squareRoots, start);
+  final Int64List _state = Int64List.fromList([
+    for (var i = start; i < start + 8; i++) _squareRoots[i],
+  ]);
 
   @override
   final Int64List _words = Int64List(80);

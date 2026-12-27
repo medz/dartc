@@ -11,32 +11,35 @@ import 'public_key.dart';
 
 /// A kind of signature, by its number.
 /// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#section-4.3.3)
-final class _Kind(
+final class const _Kind(
+  final int number,
   final SignatureScheme scheme,
   final Hash Function() hash, [
-  final Curve? curve,
+
+  /// The bytes of a number of the curve.
+  final int? curve,
 ]) {
   /// Whether a key of [curve], or of RSA if that is null, makes such signatures.
   bool fits(Curve? curve, {required bool isOld}) => isOld
       ? (this.curve == null) == (curve == null)
-      : this.curve == curve && scheme != .pkcs1;
+      : this.curve == curve?.bytes && scheme != .pkcs1;
 }
 
 /// All kinds, the best first. The ones of PKCS #1 are for
 /// certificates and for TLS 1.2.
-final _kinds = {
-  0x0403: _Kind(.ecdsa, Sha256.new, .p256),
-  0x0804: _Kind(.pss, Sha256.new),
-  0x0401: _Kind(.pkcs1, Sha256.new),
-  0x0503: _Kind(.ecdsa, Sha512.sha384, .p384),
-  0x0805: _Kind(.pss, Sha512.sha384),
-  0x0501: _Kind(.pkcs1, Sha512.sha384),
-  0x0806: _Kind(.pss, Sha512.new),
-  0x0601: _Kind(.pkcs1, Sha512.new),
-};
+const _kinds = [
+  _Kind(0x0403, .ecdsa, Sha256.new, 32),
+  _Kind(0x0804, .pss, Sha256.new),
+  _Kind(0x0401, .pkcs1, Sha256.new),
+  _Kind(0x0503, .ecdsa, Sha512.sha384, 48),
+  _Kind(0x0805, .pss, Sha512.sha384),
+  _Kind(0x0501, .pkcs1, Sha512.sha384),
+  _Kind(0x0806, .pss, Sha512.new),
+  _Kind(0x0601, .pkcs1, Sha512.new),
+];
 
 /// The numbers of the kinds that are known.
-Iterable<int> get signatureKinds => _kinds.keys;
+List<int> get signatureKinds => [for (final kind in _kinds) kind.number];
 
 /// The kind of signature by [key] that this side likes most of the [wanted]
 /// ones, or null if none fits. In TLS 1.2, where [isOld], the kinds say less of
@@ -47,12 +50,12 @@ Iterable<int> get signatureKinds => _kinds.keys;
   bool isOld = false,
 }) {
   if (wanted.length.isOdd) throw malformedMessage;
-  final numbers = {
+  final numbers = [
     for (var i = 0; i < wanted.length; i += 2) wanted[i] << 8 | wanted[i + 1],
-  };
-  for (final MapEntry(key: number, value: kind) in _kinds.entries) {
-    if (numbers.contains(number) && kind.fits(key.curve, isOld: isOld)) {
-      return (number, .new(kind.scheme, kind.hash));
+  ];
+  for (final kind in _kinds) {
+    if (numbers.contains(kind.number) && kind.fits(key.curve, isOld: isOld)) {
+      return (kind.number, .new(kind.scheme, kind.hash));
     }
   }
   return null;
@@ -66,7 +69,8 @@ void checkSignature(
   Uint8List content, {
   bool isOld = false,
 }) {
-  final kind = _kinds[fields.number(2)], signature = fields.list(2);
+  final number = fields.number(2), signature = fields.list(2);
+  final kind = _kinds.where((kind) => kind.number == number).firstOrNull;
   fields.close();
   if (kind == null || !kind.fits(key.curve, isOld: isOld)) {
     throw const TlsFailure(

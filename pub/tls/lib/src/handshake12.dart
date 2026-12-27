@@ -187,12 +187,12 @@ final class ClientHandshake12(
 
   this {
     final extensions = _answer.extensions;
-    takeExtensions(extensions, const {
+    takeExtensions(extensions, const [
       Extension.supportedGroups,
       Extension.pointFormats,
       Extension.mainSecret,
       Extension.renegotiation,
-    });
+    ]);
     // A server without it might continue the connection of somebody else.
     // https://www.rfc-editor.org/rfc/rfc9325#section-3.5
     final renegotiation = extensions[Extension.renegotiation];

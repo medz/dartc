@@ -4,6 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'multiply_high.dart';
+import 'wipe.dart';
 
 /// The public key of the private [key] of 32 random bytes.
 Uint8List x25519PublicKey(Uint8List key) =>
@@ -71,9 +72,9 @@ Uint8List _multiple(Uint8List key, Uint8List point) {
   _invert(z2, z2);
   _multiply(x2, x2, z2);
   final result = _write(x2);
-  scalar.fillRange(0, 32, 0);
+  wipe(scalar);
   for (final number in [x2, z2, x3, z3, a, b, c, d]) {
-    number.fillRange(0, 5, 0);
+    wipe(number);
   }
   return result;
 }
@@ -267,6 +268,6 @@ void _invert(_Number out, _Number a) {
   _square(t, ones, 5);
   _multiply(out, t, x11);
   for (final number in [x2, x9, x11, t, ones, ten, fifty]) {
-    number.fillRange(0, 5, 0);
+    wipe(number);
   }
 }

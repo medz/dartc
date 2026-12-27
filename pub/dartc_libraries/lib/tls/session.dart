@@ -86,10 +86,10 @@ final class TlsSession._(
       return true;
     }
     certificate = _side.certificates.first;
-    final now = DateTime.now();
+    final now = wallMicroseconds();
     final answer = _identity.withSystemRoots
-        ? own.judgeAsSystem(_side, now: now, others: _identity._roots)
-        : _side.judge(_identity._roots, now: now);
+        ? own.judgeAsSystemAt(_side, now, others: _identity._roots)
+        : _side.judgeAt(_identity._roots, now);
     if (answer is! Future<own.TlsFailure?>) {
       _decide(answer);
       return true;

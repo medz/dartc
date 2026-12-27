@@ -6,6 +6,7 @@ library;
 import 'dart:typed_data';
 
 import 'keccak.dart';
+import 'wipe.dart';
 
 /// The bytes of what the sides send each other, and of a secret.
 const publicKeyBytes = 3 * 384 + 32, sealedBytes = 3 * 320 + 128;
@@ -88,16 +89,14 @@ final class MlKemKey._(
       secret[i] ^= (secret[i] ^ other[i]) & mask;
     }
     message.fillRange(0, message.length, 0);
-    hidden.fillRange(0, hidden.length, 0);
-    noise.fillRange(0, noise.length, 0);
+    wipe(hidden);
+    wipe(noise);
     return secret;
   }
 
   /// Overwrites the key.
   void clear() {
-    for (final numbers in _secret) {
-      numbers.fillRange(0, 256, 0);
-    }
+    _secret.forEach(wipe);
     _decoy.fillRange(0, _seedBytes, 0);
   }
 }
@@ -142,9 +141,7 @@ final class _PublicKey(
     final hidden = _sum(_restore(_product(_numbers, once)), _small(seed, 6));
     final bits = _expand(_unpack(message, 0, 1), 1);
     _pack(_shorten(_sum(hidden, bits), 4), 4, sealed, 3 * 320);
-    for (final numbers in [...once, hidden, bits]) {
-      numbers.fillRange(0, 256, 0);
-    }
+    [...once, hidden, bits].forEach(wipe);
     seed.fillRange(0, _seedBytes, 0);
     return (secret, sealed);
   }

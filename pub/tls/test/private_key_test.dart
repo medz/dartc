@@ -8,8 +8,6 @@ import 'package:tls/src/failure.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/prime_field.dart';
 import 'package:tls/src/public_key.dart';
-import 'package:tls/src/public_number.dart' hide bytesOf;
-import 'package:tls/src/public_number.dart' as numbers show bytesOf;
 
 import 'support/vectors.dart';
 
@@ -99,8 +97,8 @@ void _testExamples() {
 
 void _testPrimes() {
   final random = Random(1);
-  for (final bytes in [32, 48, 128, 192, 256, 512]) {
-    for (final byte in [128, 255]) {
+  for (final bytes in [32, 48, 128, 192, 256, 512, 1024]) {
+    for (final byte in [1, 15, 128, 255]) {
       for (var i = 0; i < 8; i++) {
         Uint8List some(int count) => switch (i) {
           0 => Uint8List(count)..fillRange(0, count, 255),
@@ -113,20 +111,26 @@ void _testPrimes() {
         final modulus = some(bytes)
           ..[0] = byte
           ..[bytes - 1] |= 1;
-        final field = AnyPrime(modulus), m = numberOf(modulus);
-        final a = some(2 * bytes), b = some(bytes), exponent = some(9);
-        final x = field.enterDouble(a), y = field.enter(b);
+        final field = AnyModulus(modulus), m = numberOf(modulus);
+        final a = some(bytes), b = some(bytes), exponent = some(9);
+        final x = field.enter(a), y = field.enter(b);
         expect(numberOf(field.leave(x)), numberOf(a) % m);
         expect(
           numberOf(field.leave(field.power(x, exponent))),
           numberOf(a).modPow(numberOf(exponent), m),
         );
+        final power = random.nextInt(1 << 32) | 3;
+        expect(
+          numberOf(field.publicPower(b, power)),
+          numberOf(b).modPow(.from(power), m),
+        );
         field.multiply(x, x, y);
         expect(numberOf(field.leave(x)), numberOf(a) * numberOf(b) % m);
-        expect(
-          field.multiplyAdd(b, modulus),
-          numbers.bytesOf(m * numberOf(b) + m, 2 * bytes),
-        );
+        if (byte < 128) continue;
+        final secret = SecretPrime(modulus), both = some(2 * bytes);
+        final z = secret.enterDouble(both);
+        expect(numberOf(secret.leave(z)), numberOf(both) % m);
+        expect(numberOf(secret.multiplyAdd(b, modulus)), m * numberOf(b) + m);
       }
     }
   }

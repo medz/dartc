@@ -8,6 +8,7 @@ library;
 import 'dart:typed_data';
 
 import 'aead.dart';
+import 'wipe.dart';
 
 final class ChaCha20Poly1305(Uint8List key) extends Aead {
   /// Constants, the key, the number of a block and the nonce. Each word is there
@@ -71,13 +72,13 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
     _poly1305(words, lengths, 16);
     final tag = _tag(words, key);
     if (opens) _encrypt(start, buffer, length);
-    start.fillRange(0, start.length, Int32x4.splat(0));
-    words.fillRange(0, words.length, 0);
+    wipe(start);
+    wipe(words);
     return tag;
   }
 
   @override
-  void erase() => _state.fillRange(0, _state.length, Int32x4.splat(0));
+  void erase() => wipe(_state);
 }
 
 const _word = 0xffffffff;
