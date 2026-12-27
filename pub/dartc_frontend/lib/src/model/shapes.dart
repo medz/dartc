@@ -98,8 +98,9 @@ InterfaceType staticShapeOf(InterfaceType type) {
 }
 
 /// Whether a value of [type], which admits no scalars, can be lanes. A list of
-/// those is held in a way of its own.
+/// those is held in a way of its own. The [type] can itself be of a shape.
 bool admitsLanes(DartType type) {
+  if (_isOrNull(type, type.model.someType)) return true;
   type = type.closure;
   return type is InterfaceType && type.isDartAsyncFutureOr
       ? admitsLanes(type.typeArguments.single)
@@ -143,11 +144,9 @@ bool admitsScalars(DartType type) {
 bool hasShape(InterfaceType own, InterfaceType wide) =>
     own.model.shapes.of(own, wide, () => _fits(own, wide));
 
-/// Whether [type] stands for those that admit no lanes.
-bool _isOther(DartType type) {
-  final other = type.model.otherType;
-  return type == other || type == other.orNull;
-}
+/// Whether [type] is [one], which null may have too.
+bool _isOrNull(DartType type, DartType one) =>
+    type == one || type == one.orNull;
 
 bool _fits(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {
@@ -185,7 +184,9 @@ bool _isCovered(InterfaceType own, List<DartType> seen, InterfaceType wide) {
   return seen.indexed.every((t) {
     final (at, argument) = t;
     final limit = wide.typeArguments[at];
-    if (own.typeArguments[at].isLanes && _isOther(limit)) return false;
+    if (own.typeArguments[at].isLanes && _isOrNull(limit, model.otherType)) {
+      return false;
+    }
     // A record with a reference in it is one of the values that share code.
     return model.isSubtypeOf(own.typeArguments[at], limit) ||
         model.isSubtypeOf(argument, limit) ||

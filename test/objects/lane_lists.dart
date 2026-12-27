@@ -31,6 +31,39 @@ int length(List<Object?> list) => list.length;
 Object? first(List<Object?> list) => list[0];
 int sumOf(Iterable<Int32x4> lanes) => lanes.fold(0, (sum, v) => sum + v.w);
 
+// Only what these say tells whether a list is one of lanes.
+List<Node> nodes(int count) {
+  final list = <Node>[];
+  for (var i = 0; i < count; i++) {
+    list.add(Node(i));
+  }
+  return list;
+}
+
+List<Int32x4> lanes(int count) {
+  final list = Int32x4List(count);
+  for (var i = 0; i < count; i++) {
+    list[i] = Int32x4(i, 1, 2, 3);
+  }
+  return list;
+}
+
+List<Int32x4?> someLanes(int count) {
+  if (count > 5) return [null];
+  return lanes(count);
+}
+
+List<Node?> someNodes(int count) => [Node(1), null, if (count > 9) Node(2)];
+
+void both(bool flag) {
+  final list = flag ? nodes(3) : lanes(4);
+  print((list.length, list[1] is Node, list.last is Int32x4));
+  final other = flag ? lanes(4) : nodes(3);
+  print((other.length, other[1] is Node, other.last is Int32x4));
+  final some = flag ? someNodes(2) : someLanes(4);
+  print((some.length, some[1] is Node, some.last is Int32x4));
+}
+
 T pick<T>(List<T> list, int i) => list[i];
 
 void store(List<Object?> list, Object? value) {
@@ -96,9 +129,12 @@ Future<void> main() async {
   print(ends(ints) + ends(grown));
   final List<Open<Int32x4>> opened = ints as List<Open<Int32x4>>;
   print(opened[2].value.y);
-  final List<Int32x4> Function() make = () => ints;
+  List<Int32x4> make() => ints;
   final Iterable<Int32x4> Function() later = make;
   print(later().elementAt(2).x);
+
+  both(true);
+  both(false);
 
   // Classes with a type parameter.
   final box = Box(ints[2])..add(ints[0]);

@@ -20,6 +20,12 @@ null
 19
 3
 2
+(3, true, false)
+(4, false, true)
+(2, false, false)
+(4, false, true)
+(3, true, false)
+(4, false, true)
 (3, true, false, 2)
 (5, false, 4)
 (1, 5, 1.5)
