@@ -20,6 +20,7 @@ void other() {}
 void another() {}
 void inList() {}
 void joined() {}
+void logged() {}
 T same<T>(T value) => value;
 
 void show(Object? object) => print(object);
@@ -63,4 +64,5 @@ void main() {
   });
   print(<Function>[inList].toString());
   print(<Function>[joined].join());
+  <void Function(Object)>[show, print].first(logged);
 }

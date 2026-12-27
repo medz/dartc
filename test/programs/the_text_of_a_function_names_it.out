@@ -23,3 +23,4 @@ Function other() => void
 Function another() => void
 [Function inList() => void]
 Function joined() => void
+Function logged() => void

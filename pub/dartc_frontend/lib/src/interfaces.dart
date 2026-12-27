@@ -47,24 +47,25 @@ extension on _Builder {
 
   /// [value] as no more than its [type] tells, if it is known to have that.
   /// Never says that the type is a variable, where a value is a general word.
-  _Typed _asKnown(DartType type, _Typed value) => switch ((
-    value.kind,
-    type is NeverType ? _Value.managed : sources._declared(type),
-  )) {
-    (_Functions(isOpen: false, :final nullable), final _Functions open) => _as(
-      value,
-      open._or(nullable: nullable),
-    ),
-    (final own, _Value.managed) when _representable(own) => _as(
-      value,
-      _Value.managed,
-    ),
-    (final _Instances own, final _Instances kind)
-        when sources._boundsOf(own).every((t) => _isSubtype(t, type)) &&
-            (!own.nullable || model.isNullable(type)) =>
-      _as(value, kind),
-    _ => value,
-  };
+  _Typed _asKnown(DartType type, _Typed value) {
+    _showAs(type, value);
+    return switch ((
+      value.kind,
+      type is NeverType ? _Value.managed : sources._declared(type),
+    )) {
+      (_Functions(isOpen: false, :final nullable), final _Functions open) =>
+        _as(value, open._or(nullable: nullable)),
+      (final own, _Value.managed) when _representable(own) => _as(
+        value,
+        _Value.managed,
+      ),
+      (final _Instances own, final _Instances kind)
+          when sources._boundsOf(own).every((t) => _isSubtype(t, type)) &&
+              (!own.nullable || model.isNullable(type)) =>
+        _as(value, kind),
+      _ => value,
+    };
+  }
 
   /// Leaves the choice to a function that knows every class.
   _Typed _sendLater(
