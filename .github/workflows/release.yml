@@ -216,6 +216,8 @@ jobs:
     permissions:
       actions: read
       contents: write
+      # For the check that no fix of an earlier version is missing.
+      pull-requests: read
       # pub.dev knows the workflow by the token that GitHub signs for it.
       id-token: write
     steps:
@@ -259,6 +261,10 @@ jobs:
             > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - run: cd pub/dartc && dart pub publish --dry-run
+      - name: Check that no fix of an earlier version is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dart tool/maintenance.dart check "${{ steps.package.outputs.version }}"
       - name: Check that the tag names this version of main or of its line
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
