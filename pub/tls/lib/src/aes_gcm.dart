@@ -34,36 +34,33 @@ final class AesGcm(Uint8List key) extends Aead {
     counter[3] = 1;
     _encrypt(_keys, counter, mask, 0, 4);
     final sum = Int64List(2);
-    final aside = Int32x4List(additional.length + 15 >> 4);
-    Uint8List.sublistView(aside).setAll(0, additional);
-    _hash(_factors, sum, aside, 0, aside.length);
     final data = Int32x4List.sublistView(buffer);
+    // The last blocks go together with the one for both lengths, and those of a
+    // short text with the ones before it too.
+    final aside = additional.length + 15 >> 4, whole = length >> 6 << 2;
+    final end = aside + (length + 15 >> 4) - whole, last = Int32x4List(end + 1);
+    Uint8List.sublistView(last).setAll(0, additional);
     counter[3] = 2;
-    final whole = length >> 6 << 2;
-    _apply(_keys, _factors, counter, sum, data, whole, opens: opens);
-    // The last blocks go together with the one for both lengths.
-    final rest = (length + 15 >> 4) - whole, last = Int32x4List(rest + 1);
-    if (opens) last.setRange(0, rest, data, whole);
-    if (rest > 0) {
+    if (whole > 0) {
+      _hash(_factors, sum, last, 0, aside);
+      _apply(_keys, _factors, counter, sum, data, whole, opens: opens);
+    }
+    if (opens) last.setRange(aside, end, data, whole);
+    if (aside < end) {
       _encrypt(_keys, counter, data, whole, whole + 4);
       buffer.fillRange(length, 16 * whole + 64, 0);
     }
-    if (!opens) last.setRange(0, rest, data, whole);
-    ByteData.sublistView(last, rest)
-      ..setUint64(0, 8 * additional.length)
-      ..setUint64(8, 8 * length);
-    _hash(_factors, sum, last, 0, rest + 1);
-    final tag = Uint8List(Aead.tagBytes);
-    ByteData.sublistView(tag)
-      ..setInt64(0, sum[0])
-      ..setInt64(8, sum[1]);
-    final hidden = Uint8List.sublistView(mask);
-    for (var i = 0; i < Aead.tagBytes; i++) {
-      tag[i] ^= hidden[i];
-    }
-    wipe(mask);
-    wipe(sum);
-    return tag;
+    if (!opens) last.setRange(aside, end, data, whole);
+    last[end] = _joined(
+      _backward(8 * additional.length),
+      _backward(8 * length),
+    );
+    _hash(_factors, sum, last, whole > 0 ? aside : 0, end + 1);
+    final tag = Int32x4List(1);
+    tag[0] = mask[0] ^ _joined(_backward(sum[0]), _backward(sum[1]));
+    mask.fillRange(0, 4, Int32x4.splat(0));
+    sum[0] = sum[1] = 0;
+    return Uint8List.sublistView(tag);
   }
 
   @override
