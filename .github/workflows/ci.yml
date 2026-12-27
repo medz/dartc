@@ -338,19 +338,32 @@ jobs:
             echo "$1=$name" >> "$GITHUB_OUTPUT"
           }
           echo "own=$(named HEAD)" >> "$GITHUB_OUTPUT"
-          test "$GITHUB_EVENT_NAME" = pull_request || exit 0
-          measure base HEAD^1
+          line="${GITHUB_BASE_REF#release/}"
+          if [[ "$GITHUB_EVENT_NAME/$GITHUB_REF_NAME" =~ \
+            ^workflow_dispatch/backport/([0-9]+\.[0-9]+)- ]]; then
+            # The Maintenance workflow runs a backport by hand, as the pull
+            # request that its token opens starts no run.
+            line="${BASH_REMATCH[1]}"
+            git fetch --depth 1 origin "release/$line"
+            base="$(git rev-parse FETCH_HEAD)"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          else
+            exit 0
+          fi
+          measure base "$base"
           # Small rises that each pass add up, so what is measured is also held
           # to the latest release.
-          if [[ "$GITHUB_BASE_REF" == release/* ]]; then
+          if [[ "$line" =~ ^[0-9]+\.[0-9]+$ ]]; then
             # That of the line that the branch maintains.
             tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
-              "[.[].tag_name | select(startswith(\"v${GITHUB_BASE_REF#release/}.\"))][0]")
+              "[.[].tag_name | select(startswith(\"v$line.\"))][0]")
           else
             tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           fi
           git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
           measure release "$tag"
+          echo 'compare=--base=gate-base.json --release=gate-release.json' >> "$GITHUB_OUTPUT"
       - if: steps.measures.outputs.base
         uses: actions/upload-artifact@v7
         with:
@@ -365,10 +378,7 @@ jobs:
           path: gate-release.json
           retention-days: 30
           overwrite: true
-      - run: >-
-          dart tool/gate.dart --out=gate-own.json
-          ${{ github.event_name == 'pull_request' &&
-          '--base=gate-base.json --release=gate-release.json' || '' }}
+      - run: dart tool/gate.dart --out=gate-own.json ${{ steps.measures.outputs.compare }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.measures.outputs.own }}

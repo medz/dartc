@@ -12,7 +12,7 @@
 /// opens a pull request there. A branch that does not exist starts at the last
 /// release of its line.
 ///
-/// Both read the tags of the checkout and need `gh`.
+/// Both take the releases and their dates from GitHub with `gh`.
 library;
 
 import 'dart:io';
@@ -104,21 +104,18 @@ String _run(String command, List<String> arguments) {
 }
 
 List<Release> _releases() {
-  final tags = _run('git', [
-    'for-each-ref',
-    '--format=%(refname:short) %(creatordate:unix)',
-    'refs/tags',
+  // The date of publication, which that of a tag or of its commit need not be.
+  final published = _run('gh', [
+    ...['api', '--paginate', 'repos/{owner}/{repo}/releases?per_page=100'],
+    ...[
+      '--jq',
+      '.[] | select(.draft | not) | "\\(.tag_name) \\(.published_at)"',
+    ],
   ]);
   return [
-    for (final line in tags.split('\n'))
-      if (line.split(' ') case [final tag, final seconds])
-        ?release(
-          tag,
-          DateTime.fromMillisecondsSinceEpoch(
-            int.parse(seconds) * 1000,
-            isUtc: true,
-          ),
-        ),
+    for (final line in published.split('\n'))
+      if (line.split(' ') case [final tag, final date])
+        ?release(tag, DateTime.parse(date)),
   ];
 }
 
