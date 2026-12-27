@@ -527,3 +527,42 @@ String _describeType(_RuntimeType type, int outer) {
 
 String _orNull(String text, _RuntimeType type) =>
     type._isNullable ? '$text?' : text;
+
+/// The declaration of a function with the [type] of this text, where [name]
+/// stands for the word Function. It starts with a period for a constructor, as
+/// the result is its class, or with a space if that is not so. `static ` can be
+/// before it.
+String _describeFunction(String type, String name) {
+  final end = _endOfParameters(type), first = _unitAt(name, 0);
+  final parameters = _textBetween(type, 0, end);
+  if (first == 0x20) return '${_textBetween(name, 1, name.length)}$parameters';
+  var result = _textBetween(type, end + 4, type.length);
+  final open = _unitAt(result, 0);
+  if (open == 0x28 || open == 0x3c) {
+    // Nothing follows a record, and a question mark one that takes null.
+    final inner = _endOfParameters(result);
+    if (inner < result.length && _unitAt(result, inner) == 0x20) {
+      result = '($result)';
+    }
+  }
+  if (first == 0x2e) return '$result$name$parameters';
+  if (name.length > 7 && _unitAt(name, 6) == 0x20) {
+    return 'static $result ${_textBetween(name, 7, name.length)}$parameters';
+  }
+  return '$result $name$parameters';
+}
+
+/// Where the parameters of a function end that [type] starts with, or the
+/// parentheses that it starts with.
+int _endOfParameters(String type) {
+  for (var i = 0, depth = 0; ; i++) {
+    switch (_unitAt(type, i)) {
+      case 0x28 || 0x3c: // ( and <
+        depth++;
+      case 0x29: // )
+        if (--depth == 0) return i + 1;
+      case 0x3e when _unitAt(type, i - 1) != 0x3d: // > but not =>
+        depth--;
+    }
+  }
+}

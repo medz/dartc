@@ -1,29 +1,39 @@
-Function top() => void
-Function top() => void
-Function Pages.home() => void
-Function Pages.login() => void
-Function Pages.new() => Pages
-Function Pages.named() => Pages
-Function local(String, {int? b}) => int
-Function () => int
-Function same<T0>(T0) => T0
-Function same(int) => int
-Function Box.same(Object?) => int
-Function twice() => int
-Function String.contains(Pattern, [int]) => bool
-{/: Function Pages.home() => void, /login: Function Pages.login() => void}
-/ Function Pages.home() => void
-/login Function Pages.login() => void
-[Function top() => void, 1]
-[Function top() => void]
-Function Pages.home() => void
-[Function top() => void]
+void top()
+void top()
+static void Pages.home()
+void Pages.login()
+Pages.new()
+Pages.named()
+int main.local(String, {int? b})
+int <closure>()
+T0 same<T0>(T0)
+int same(int)
+int Box.same(Object?)
+int twice()
+Box<int>.new()
+Box<int>.of(int)
+Id.new(int)
+Id.next(int)
+(() => int) Pages.maker()
+(() => void)? Pages.found((int, int))
+(int, String) Pages.pair()
+T0 bounded<T0 extends (List<int>) => void>(T0)
+T0 <closure><T0>(T0)
+void main.<closure>.inner()
+bool String.contains(Pattern, [int])
+{/: static void Pages.home(), /login: void Pages.login()}
+/ static void Pages.home()
+/login void Pages.login()
+[void top(), 1]
+[void top()]
+static void Pages.home()
+[void top()]
 none
-Function other() => void
-Function another() => void
-[Function inList() => void]
-Function joined() => void
-Function logged() => void
-{GET: (Function nested() => void, doc)}
-[(1, field: Function inRecord() => void)]
-{a: {b: [Function deep() => void]}}
+void other()
+void another()
+[void inList()]
+void joined()
+void logged()
+{GET: (void nested(), doc)}
+[(1, field: void inRecord())]
+{a: {b: [void deep()]}}
