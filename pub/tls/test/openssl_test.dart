@@ -67,11 +67,14 @@ Future<String> _sayCompactly(
   List<String> options, {
   required String trusts,
 }) async {
-  final built = Platform.environment['DARTC'];
-  final result = await Process.run(built ?? Platform.resolvedExecutable, [
+  // Others run the tests of this package from above it.
+  const script = 'test/support/compact_client.dart';
+  // The program that runs is this one where dartc has built the tests.
+  final command = Platform.environment['DARTC'] ?? 'dart';
+  final result = await Process.run(command, [
     'run',
     '-Dtls.compact=true',
-    'test/support/compact_client.dart',
+    File(script).existsSync() ? script : 'pub/tls/$script',
     '${await _serve('p256', options)}',
     fileOf(trusts, 'pem'),
   ]);
