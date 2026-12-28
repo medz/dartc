@@ -4,4 +4,4 @@
 
 ### 🐛 Fixes
 
-- Two reads of one element of a `Float32x4List`, or of the lists of the other two types, are equal and `identical`. Values of these types now compare by their bits, also as keys of maps and in sets. So one with a NaN equals itself, and `0.0` and `-0.0` make different values, unlike with `==` of a `double`. As for numbers and records, an `Expando`, a `WeakReference` or a `Finalizer` for one throws an `ArgumentError`.
+- Two reads of one element of a `Float32x4List`, or of the lists of the other two types, are equal and `identical`. Values of these types now compare by their bits, also as keys of maps and in sets. So one with a NaN equals itself, and `0.0` and `-0.0` make different values, unlike with `==` of a `double`. Two with the same bits are one key of an `Expando`, which keeps what it has for one as it does for a constant. A `WeakReference` to one is never cleared, and a `Finalizer` for one is never called.

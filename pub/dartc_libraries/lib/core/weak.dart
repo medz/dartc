@@ -6,9 +6,6 @@ Object _requireIdentity(Object object, String name) => switch (object) {
   String() ||
   bool() ||
   Record() ||
-  Float32x4() ||
-  Int32x4() ||
-  Float64x2() ||
   ForeignObject() => throw ArgumentError.value(
     object,
     name,
@@ -16,6 +13,12 @@ Object _requireIdentity(Object object, String name) => switch (object) {
   ),
   _ => object,
 };
+
+/// Whether [object] is who it is by its bits. A field holds only those, so any
+/// object with them is the same one, and none is ever the last. As with a
+/// constant, what is kept for it stays.
+bool _isLanes(Object object) =>
+    object is Float32x4 || object is Int32x4 || object is Float64x2;
 
 final class Expando<T extends Object> {
   final String? name;
@@ -32,6 +35,9 @@ final class Expando<T extends Object> {
       _properties[_requireIdentity(object, 'object')] = value;
 }
 
+/// Lanes that are keys, and those before them.
+final class _KeptLanes(final Object lanes, final _KeptLanes? previous);
+
 /// A hash table with the identity of the objects. An entry whose object is
 /// dead or whose value was removed goes when the table is rebuilt.
 final class _Properties<T extends Object>() implements Rehashed {
@@ -39,17 +45,23 @@ final class _Properties<T extends Object>() implements Rehashed {
   Storage<Ephemeron<Object, T>?> _entries = Storage(8);
   int _taken = 0;
 
+  /// The keys that nothing else has to keep.
+  _KeptLanes? _kept;
+
   /// The slot that has [object] or, if none has, the one where it belongs.
   static int _slotOf<T extends Object>(
     Storage<Ephemeron<Object, T>?> entries,
     Object object,
   ) {
-    // No number and no record is a key, so one object is one word.
+    // No number and no record is a key, so an object is one word but for lanes.
     final last = entries.length - 1, word = wordOf(object);
-    var at = identityHash(object) * 0x9e3779b97f4a7c15 >>> 32 & last;
+    final isLanes = _isLanes(object);
+    final hash = isLanes ? identityHashCode(object) : identityHash(object);
+    var at = hash * 0x9e3779b97f4a7c15 >>> 32 & last;
     while (true) {
       final entry = entries[at];
       if (entry == null || wordOf(entry.key) == word) return at;
+      if (isLanes && identical(entry.key, object)) return at;
       at = at + 1 & last;
     }
   }
@@ -63,6 +75,7 @@ final class _Properties<T extends Object>() implements Rehashed {
       entry.value = value;
     } else if (value != null) {
       _entries[at] = Ephemeron(object, value);
+      if (_isLanes(object)) _kept = _KeptLanes(object, _kept);
       if (2 * ++_taken > _entries.length) _rebuild();
     }
   }
@@ -80,18 +93,23 @@ final class _Properties<T extends Object>() implements Rehashed {
     }
     final entries = Storage<Ephemeron<Object, T>?>(length);
     _taken = 0;
+    // Those of before keep the keys until all of these are made.
+    _KeptLanes? kept;
     for (var i = 0; i < _entries.length; i++) {
       final entry = _entries[i], object = entry?.key;
       if (object == null || entry!.value == null) continue;
       entries[_slotOf(entries, object)] = entry;
       _taken++;
+      if (_isLanes(object)) kept = _KeptLanes(object, kept);
     }
+    _kept = kept;
     _entries = entries;
   }
 }
 
 abstract final class WeakReference<T extends Object> {
-  factory WeakReference(T target) = _WeakReference<T>;
+  factory WeakReference(T target) =>
+      _isLanes(target) ? _LanesReference(target) : _WeakReference(target);
 
   T? get target;
 }
@@ -104,6 +122,10 @@ final class _WeakReference<T extends Object> implements WeakReference<T> {
 
   T? get target => _slot.target;
 }
+
+/// A reference to lanes, which never die.
+final class _LanesReference<T extends Object>(final T target)
+    implements WeakReference<T>;
 
 @pragma('vm:isolate-unsendable')
 abstract final class Finalizer<T> {
@@ -131,6 +153,11 @@ final class _Finalizer<T> implements Finalizer<T> {
   }
 
   void attach(Object value, T finalizationToken, {Object? detach}) {
+    // Lanes never die, but the key has to be one nevertheless.
+    if (_isLanes(value)) {
+      if (detach != null) _requireIdentity(detach, 'detach');
+      return;
+    }
     _requireIdentity(value, 'value');
     final attachment = _Attachment<T>(
       WeakSlot(value),
