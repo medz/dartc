@@ -51,6 +51,7 @@ final class PackageServer._(final HttpServer _server) {
         archive ??
         archiveOf({
           'pubspec.yaml': jsonEncode(pubspec),
+          'bin/$name.sh': '#!/bin/sh\n',
           'lib/$name.dart': 'const version = "$version";\n',
         });
     final path = '/files/$name-$version.tar.gz';
@@ -85,14 +86,14 @@ final class PackageServer._(final HttpServer _server) {
 }
 
 /// An archive with [files], as `tar` and `gzip` make it. With [type], the last
-/// one is of another kind.
+/// one is of another kind. Those below `bin/` can be run.
 Uint8List archiveOf(Map<String, String> files, {String type = '0'}) {
   final tar = BytesBuilder();
   for (final (i, MapEntry(key: name, value: text)) in files.entries.indexed) {
     final content = utf8.encode(text), header = Uint8List(512);
     void put(int at, String text) => header.setAll(at, ascii.encode(text));
     put(0, name);
-    put(100, '0000644');
+    put(100, name.startsWith('bin/') ? '0000755' : '0000644');
     put(124, content.length.toRadixString(8).padLeft(11, '0'));
     put(148, '        ');
     put(156, i == files.length - 1 ? type : '0');

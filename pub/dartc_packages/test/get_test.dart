@@ -105,6 +105,11 @@ void _versions() {
       read('cache/hosted/$host/one-1.1.0/lib/one.dart'),
       contains('1.1.0'),
     );
+    if (!Platform.isWindows) {
+      final one = path('cache/hosted/$host/one-1.1.0');
+      expect(File('$one/bin/one.sh').statSync().modeString(), 'rwxr-xr-x');
+      expect(File('$one/lib/one.dart').statSync().modeString(), 'rw-r--r--');
+    }
     final roots = configured();
     expect(roots['app'], ('../', '3.14'));
     expect(roots['two']!.$2, '2.12');

@@ -8,7 +8,7 @@ import 'dart:typed_data';
 /// that lead out of [directory].
 /// [Format](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html#tag_20_94_13_06)
 void unpackTar(Uint8List archive, String directory) {
-  final made = <String>{directory};
+  final made = <String>{directory}, programs = <String>[];
   String? longName;
   var at = 0;
   while (true) {
@@ -16,7 +16,7 @@ void unpackTar(Uint8List archive, String directory) {
       throw const FormatException('The archive ends too early');
     }
     final header = Uint8List.sublistView(archive, at, at + 512);
-    if (header[0] == 0 && header[124] == 0) return;
+    if (header[0] == 0 && header[124] == 0) break;
     _check(header);
     final size = _octal(header, 124, 12), start = at + 512;
     if (start + size > archive.length) {
@@ -52,12 +52,19 @@ void unpackTar(Uint8List archive, String directory) {
         final around = path.substring(0, path.lastIndexOf('/'));
         if (made.add(around)) Directory(around).createSync(recursive: true);
         File(path).writeAsBytesSync(content);
+        // Whoever owns it can run it.
+        if (_octal(header, 100, 8) & 0x40 != 0) programs.add(path);
       default:
         throw FormatException(
           'The archive has a link or a device: "${longName ?? _nameOf(header)}"',
         );
     }
     longName = null;
+  }
+  if (programs.isEmpty || Platform.isWindows) return;
+  final result = Process.runSync('chmod', ['+x', ...programs]);
+  if (result.exitCode != 0) {
+    throw FileSystemException('${result.stderr}'.trim(), directory);
   }
 }
 
