@@ -68,6 +68,8 @@ final class Packages(final List<Package> _all) {
 
   Package? operator [](String name) => _byName[name];
 
+  Iterable<String> get names => _byName.keys;
+
   /// The package that the file at [uri] is in.
   Package? of(Uri uri) {
     final text = '$uri';

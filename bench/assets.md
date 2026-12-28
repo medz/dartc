@@ -101,7 +101,7 @@ in place of `-dead_strip`:
 cc -O2 -g0 -shared -install_name @rpath/libadd.dylib add.c -o lib/libadd.dylib
 cc -O2 -g0 -Wl,-dead_strip control.c -o c
 cc -Wl,-dead_strip arm64.S -o assembly
-dartc --no-hooks --asset package:example/add=lib/libadd.dylib \
+dartc build --no-hooks --asset package:example/add=lib/libadd.dylib \
   program.dart -o dart/program
 dart/program 1 && ./c 1 && ./assembly 1
 cc -O2 -g0 -Wl,-dead_strip hook.c -o hook

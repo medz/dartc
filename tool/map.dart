@@ -39,7 +39,7 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final code = await runCommand(
-    arguments,
+    ['build', ...arguments],
     StandardLibraries.read(Directory.current.uri),
     output: stdout,
     errors: stderr,

@@ -45,7 +45,11 @@ final class Program._(
     if (!file.existsSync()) {
       throw CompileFailure([SourceProblem(path, 1, 1, 'no such file')]);
     }
-    final entry = file.resolveSymbolicLinksSync();
+    // What a link leads to has its packages around it. A given configuration
+    // tells where they are, by links or not.
+    final entry = packages == null
+        ? file.resolveSymbolicLinksSync()
+        : file.absolute.path;
     final disk = Disk(
       standard,
       packages == null ? Packages.around(entry) : Packages.read(packages),

@@ -103,7 +103,7 @@ void _fromNotes(String base, String notes) {
     final answer = ExpectedOutput(File(expected).readAsStringSync());
     final name = File(notes).uri.pathSegments.last.split('.').first;
     final program = path('dartc-$name');
-    final build = ['${_repository()}/build/dartc', source];
+    final build = ['${_repository()}/build/dartc', 'build', source];
     print('\n### $name\n');
     final refusal = _probe(build, program, arguments, answer);
     print(refusal ?? 'target=$target');

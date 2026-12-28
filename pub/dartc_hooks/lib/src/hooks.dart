@@ -32,7 +32,7 @@ final class HookAssets(
 );
 
 /// Runs the build hooks of the packages that the program at [program]
-/// reaches, with the dev dependencies if it [isTest], for programs for [target], named as `Target.label` names it.
+/// reaches by the [configuration] file or else the nearest around it, with the dev dependencies if it [isTest], for programs for [target], named as `Target.label` names it.
 ///
 /// [compile] builds one program of all the hooks, since most of each is the
 /// packages that they share. The workspace's `.dart_tool/dartc/` keeps it while
@@ -48,10 +48,11 @@ Future<HookAssets> runBuildHooks(
   String target,
   Map<String, CodeSupply> given,
   HookCompiler compile, {
+  String? configuration,
   int? threads,
   bool isTest = false,
 }) async {
-  final packages = packagesOf(program, isTest: isTest);
+  final packages = packagesOf(program, configuration, isTest: isTest);
   if (packages == null) return HookAssets(given, []);
   final order = [
     for (final package in packages.reachedFrom(packages.app))

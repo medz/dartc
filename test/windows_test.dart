@@ -18,13 +18,14 @@ void main() {
     addTearDown(() => _delete(work));
     final compiler = '${work.path}\\bin\\dartc.exe';
     await _dartc(libraries, [
-      ...['pub/dartc_command/bin/dartc.dart', '--no-hooks', '-o', compiler],
+      ...['build', 'pub/dartc_command/bin/dartc.dart', '--no-hooks'],
+      ...['-o', compiler],
     ]);
     for (final (source, kind, files) in [
       ('assets/bindings', 'exe', ['made.exe']),
       ('library/steps', 'shared', ['made.dll', 'made.lib']),
     ]) {
-      final arguments = ['test/$source.dart', '--emit', kind, '-o'];
+      final arguments = ['build', 'test/$source.dart', '--emit', kind, '-o'];
       final path = '${work.path}\\$kind';
       await _dartc(libraries, [...arguments, '$path\\here\\${files.first}']);
       expect(

@@ -7,7 +7,7 @@ dartc: the compiler library is not loaded. `dart pub global activate` does not
 run the build hook that bundles it. Install dartc in one of these ways instead:
 
   dart pub global deactivate dartc && dart install dartc
-  dart run dartc@ hello.dart -o hello''';
+  dart run dartc@ build hello.dart -o hello''';
 
 void main(List<String> arguments) {
   try {

@@ -21,8 +21,9 @@ const _imports = <String, Set<String>>{
     'dartc/compiler_api.dart',
     'dartc_driver/dartc_driver.dart',
     'dartc_packages/dartc_packages.dart',
+    'dartc_packages/yaml.dart',
     'dartc_sources/dartc_sources.dart',
-    // What a test file says at its top of how its tests run.
+    // What a file says at its top: how its tests run, or that it is a part.
     'dartc_syntax/dartc_syntax.dart',
   },
   'dartc_digest': {},
@@ -203,7 +204,7 @@ const _exports = <String, Map<String, Set<String>>>{
       'CodeSupply',
       'parseAssets',
     },
-    'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
+    'dartc_hooks/dartc_hooks.dart': {'HookAssets', 'runBuildHooks'},
     'dartc_ir/program.dart': {'Refusal'},
   },
 };

@@ -60,7 +60,7 @@ The native compiler is self-contained. Neither it nor the executables it produce
 Run the latest release once, without installing it:
 
 ```sh
-dart run dartc@ hello.dart -o hello
+dart run dartc@ build hello.dart -o hello
 ```
 
 Or install it as a command:
@@ -73,7 +73,7 @@ Or add it to a project and use the version that the project resolves:
 
 ```sh
 dart pub add dartc
-dart run dartc hello.dart -o hello
+dart run dartc build hello.dart -o hello
 ```
 
 The package includes a compiler library built by dartc for each supported host. The Dart SDK prepares the launcher and loads the host library. The compiler includes its standard libraries and can produce output for any supported target.
@@ -115,7 +115,7 @@ void main(List<String> names) {
 Compile and run it:
 
 ```sh
-dartc hello.dart -o hello
+dartc build hello.dart -o hello
 ./hello Ada Grace
 ```
 
@@ -123,16 +123,30 @@ dartc hello.dart -o hello
 Hello Ada, Grace!
 ```
 
-While you work on a program, `dartc run` compiles and runs it in one step and
+While you work on a program, dartc compiles and runs it in one step, and
 `dartc check` only reports its errors:
 
 ```sh
-dartc run hello.dart Ada Grace
+dartc hello.dart Ada Grace
 dartc check hello.dart
 ```
 
-Ctrl-C reaches the program that runs. dartc waits until it has ended, and deletes
-what it built.
+In a project, `dartc run`, `dartc build` and `dartc check` need no file. They run
+the program in `bin/`, write it to `build/` and check everything in the project.
+A package that has a program needs only its name:
+
+```sh
+dartc build_runner build
+dartc coverage:format_coverage --help
+```
+
+`coverage` has several programs, so the name of one follows. A package that the
+project does not have runs too, in its latest version or in that of
+`dartc sass@1.97.0`, and the project stays as it is. dartc keeps what it compiled
+in `.dart_tool`, so the next run starts at once until something changes.
+
+Ctrl-C reaches the program that runs. dartc waits until it has ended. What it built
+outside a project is deleted then.
 
 An error that nothing catches ends the program with its text and, with `dartc run`
 and `dartc test`, its stack trace. A program from `dartc build` prints the trace too
@@ -144,7 +158,6 @@ program prints only the text, which keeps it small.
 each file in a process of its own:
 
 ```sh
-dartc pub get
 dartc test
 dartc test test/parser_test.dart
 ```
@@ -187,7 +200,7 @@ Entry points can be synchronous or async, with optional command-line arguments. 
 Pass compilation declarations for `String.fromEnvironment`, `int.fromEnvironment`, `bool.fromEnvironment` and `bool.hasEnvironment`:
 
 ```sh
-dartc bin/main.dart -o app -DAPP_NAME=demo --define DEBUG=false
+dartc build bin/main.dart -o app -DAPP_NAME=demo --define DEBUG=false
 ```
 
 Declarations also select conditional imports and exports. They are separate from the program's OS environment. The compiler itself supplies `dart.library.*` and `dart.vm.product`; callers cannot override them.
@@ -222,14 +235,14 @@ Build a shared library and its C/C++ header.
 On macOS:
 
 ```sh
-dartc math.dart --emit shared \
+dartc build math.dart --emit shared \
   -o build/libmath.dylib --header build/math.h
 ```
 
 On Linux:
 
 ```sh
-dartc math.dart --emit shared \
+dartc build math.dart --emit shared \
   -o build/libmath.so --header build/math.h
 ```
 
@@ -278,9 +291,9 @@ An executable is ready to run. Libraries let you bring compiled Dart functions i
 
 | Output | Use it when… | Command |
 | --- | --- | --- |
-| Object file | Another build system will link the code. | `dartc math.dart --emit object -o math.o` |
-| Static library | You want an archive for native linking. | `dartc math.dart --emit static -o libmath.a` |
-| Shared library | Another program will load the code at runtime. | `dartc math.dart --emit shared -o libmath.dylib` |
+| Object file | Another build system will link the code. | `dartc build math.dart --emit object -o math.o` |
+| Static library | You want an archive for native linking. | `dartc build math.dart --emit static -o libmath.a` |
+| Shared library | Another program will load the code at runtime. | `dartc build math.dart --emit shared -o libmath.dylib` |
 
 Use `.so` for shared-library filenames on Linux. Add `--header math.h` to generate C/C++ declarations for the exported functions.
 
@@ -318,7 +331,7 @@ The CLI targets the host unless you pass `--target`. For example, to
 compile a shared library for Linux ARM64, run
 
 ```sh
-dartc math.dart --emit shared \
+dartc build math.dart --emit shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
@@ -348,9 +361,9 @@ The usual build of an app takes the library and signs it. For Xcode, put one
 static library for devices and one for the simulator in a framework:
 
 ```sh
-dartc math.dart --emit static --target ios-arm64 \
+dartc build math.dart --emit static --target ios-arm64 \
   --header build/include/math_dart.h -o build/device/libmath.a
-dartc math.dart --emit static --target ios-simulator-arm64 \
+dartc build math.dart --emit static --target ios-simulator-arm64 \
   -o build/simulator/libmath.a
 xcodebuild -create-xcframework \
   -library build/device/libmath.a -headers build/include \
@@ -365,10 +378,10 @@ For Android, put a shared library for each processor where Gradle looks for
 them, and let CMake link the C that Java calls:
 
 ```sh
-dartc math.dart --emit shared --target android-arm64 \
+dartc build math.dart --emit shared --target android-arm64 \
   --header app/src/main/cpp/math_dart.h \
   -o app/src/main/jniLibs/arm64-v8a/libmath.so
-dartc math.dart --emit shared --target android-x64 \
+dartc build math.dart --emit shared --target android-x64 \
   -o app/src/main/jniLibs/x86_64/libmath.so
 ```
 
@@ -399,23 +412,27 @@ A program reserves 13 GB of addresses for its heap when it first allocates, and 
 <summary><strong>Command reference</strong></summary>
 
 ```sh
-dartc build <source.dart> -o <output> [options]
-dartc run [options] <source.dart> [arguments]
+dartc [options] <source.dart or package> [arguments]
+dartc build [source.dart] [-o <output>] [options]
+dartc run [options] [source.dart or package] [arguments]
 dartc test [options] [files or directories]
-dartc check <source.dart> [options]
+dartc check [source.dart] [options]
 dartc install [--locked]
 dartc add [-d] <package> ...
 dartc remove <package> ...
 dartc update [--latest] [packages]
 ```
 
-`build` compiles a program or a library, and is what dartc does without a
-command: `dartc app.dart -o app`. `run` compiles a program to a temporary
-directory, runs it with the arguments behind the source file and ends with its
-exit code. It takes the options for programs. `test` compiles the tests below
+`build` compiles a program or a library: `dartc build app.dart -o app`. Without
+`-o`, a program goes to `build/` in its project. `run` compiles a program, runs it
+with the arguments behind its name and ends with its exit code. It takes the
+options for programs, and is what dartc does without a command. A name that is
+also a command needs it: `dartc run test` runs the package `test`. Where no source
+file is named, `build` and `run` take `bin/<project>.dart`, or the only program
+in `bin/`. `test` compiles the tests below
 `test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
 for each file and checks assertions. `check` reports the errors of a program or
-a library and its packages, and takes `--define` and `--diagnostics`. `install`
+a library and its packages, or of all files of a project, and takes `--define` and `--diagnostics`. `install`
 gets the packages that a project depends on, `add` and `remove` change which,
 and `update` goes to newer versions of all or of those that are named. A package
 to add is a name, with versions behind an `@` or without, a directory, or the
@@ -428,7 +445,7 @@ command line has one.
 
 | Option | Purpose |
 | --- | --- |
-| `-o <path>` | Set the required output path. Also `--output`. |
+| `-o <path>` | Set the output path, which a library needs. Also `--output`. |
 | `--emit <kind>` | Select `exe`, `object`, `static` or `shared`. Defaults to `exe`. |
 | `--header <path>` | Write C/C++ declarations for native exports. |
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
@@ -460,14 +477,14 @@ directory. The roots of the packages in the file start at the file. Without the
 variable both give `null` for all packages.
 
 A test file of `package:test` runs its tests when it is compiled as a program,
-as in `dartc test/my_test.dart -o my_test`. The command of that package compiles
+as in `dartc build test/my_test.dart -o my_test`. The command of that package compiles
 too, but it cannot run test files: it needs the compiler of the Dart SDK, which
 it looks for beside its own executable.
 
 ### Code assets
 
 ```sh
-dartc bin/server.dart -o out/server --no-hooks --report-assets \
+dartc build bin/server.dart -o out/server --no-hooks --report-assets \
   --asset package:dox_http_native/src/bindings.dart=build/dox_http_native-macos-arm64.dylib
 ```
 

@@ -348,8 +348,8 @@ repository with `work` set to that directory and `compiler` to the dartc
 executable built from the revision under test.
 
 ```sh
-"$compiler" "$work/program.dart" -o "$work/program"
-"$compiler" "$work/classes.dart" -o "$work/classes"
+"$compiler" build "$work/program.dart" -o "$work/program"
+"$compiler" build "$work/classes.dart" -o "$work/classes"
 case "$(uname -m)" in
   arm64|aarch64) asm=arm64.S ;;
   x86_64) asm=x64.S ;;

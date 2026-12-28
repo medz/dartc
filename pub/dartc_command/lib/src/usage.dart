@@ -10,16 +10,19 @@ enum Command(
   final String description,
 ) {
   build(
-    '<source.dart> -o <output> [options]',
+    '[source.dart] [-o <output>] [options]',
     'Compile a program or a library to machine code.',
-    'A program needs no Dart SDK to run. Libraries that its packages bring go\n'
-        'to lib/ beside it.',
+    'Without a source file, it is the program of the project. Without -o, it\n'
+        'goes to build/. It needs no Dart SDK to run. Libraries that its\n'
+        'packages bring go to lib/ beside it.',
   ),
   run(
-    '[options] <source.dart> [arguments]',
+    '[options] [program] [arguments]',
     'Compile a program and run it.',
-    'Everything after the source file is passed to the program. dartc ends with\n'
-        'the exit code of the program, which it does not keep.',
+    'The program is a source file, a package of the project or of pub.dev, as\n'
+        'sass, sass@1.97.0 or coverage:format_coverage, or by default that of the\n'
+        'project. Everything after it is passed to it, and dartc ends with its\n'
+        'exit code. A project keeps the compiled program for the next time.',
   ),
   test(
     '[options] [files or directories]',
@@ -28,9 +31,10 @@ enum Command(
         'in _test.dart run, each in a process of its own. Assertions are checked.',
   ),
   check(
-    '<source.dart> [options]',
-    'Report the errors of a program or a library.',
-    'Nothing is compiled. The packages that it uses are checked too.',
+    '[source.dart] [options]',
+    'Report the errors of a project, a program or a library.',
+    'Without a source file, it is the whole project. Nothing is compiled. The\n'
+        'packages that it uses are checked too.',
   ),
   install(
     '[options]',
@@ -196,7 +200,9 @@ enum Option(
 String get usage {
   final text = StringBuffer(
     'Compile Dart to machine code.\n\n'
-    'Usage: dartc <command> [arguments]\n\n'
+    'Usage: dartc <command> [arguments]\n'
+    '       dartc <source.dart> [arguments]\n'
+    '       dartc <package> [arguments]\n\n'
     'Commands:\n',
   );
   for (final command in Command.values) {
@@ -206,7 +212,7 @@ String get usage {
   _describe(text, _help, 'Show this help, or that of a command.');
   _describe(text, '--version', 'Show the version of dartc.');
   text.write(
-    '\nWithout a command, dartc builds: dartc app.dart -o app\n'
+    '\nWithout a command, dartc runs a file or a package: dartc app.dart\n'
     'Run "dartc <command> --help" for the options of a command.',
   );
   return '$text';

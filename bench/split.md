@@ -62,7 +62,7 @@ memory come from 300 launches in turn by a C program, and the others from
 [the runner](split.dart). `--split` builds the program with
 
 ```sh
-dart run pub/dartc_command/bin/dartc.dart bench/split/app.dart -o out/split --split
+dart run pub/dartc_command/bin/dartc.dart build bench/split/app.dart -o out/split --split
 ```
 
 The runner takes a directory with `split`, `whole`, `source.dart` to parse, and

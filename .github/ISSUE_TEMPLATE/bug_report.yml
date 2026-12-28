@@ -14,7 +14,7 @@ body:
     id: command
     attributes:
       label: Command
-      placeholder: dartc main.dart -o main
+      placeholder: dartc build main.dart -o main
     validations:
       required: true
   - type: textarea

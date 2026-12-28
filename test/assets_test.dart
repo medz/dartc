@@ -26,6 +26,7 @@ void main() {
     Future<String> buildAsset() async {
       final library = '${work.path}/$original';
       final compiled = await command([
+        'build',
         File('test/assets/add.dart').absolute.path,
         '--emit',
         'shared',
@@ -42,6 +43,7 @@ void main() {
       List<String> supplies,
     ) async {
       final built = await command([
+        'build',
         File('test/assets/$fixture.dart').absolute.path,
         '--no-hooks',
         for (final supply in supplies) ...['--asset', supply],
@@ -62,6 +64,7 @@ external int value(int x);
 void main() { print(value(-1)); }
 """);
       final built = await command([
+        'build',
         main,
         '--asset',
         'image=process',
@@ -263,6 +266,7 @@ void main() { print(value(-1)); }
         };
         final program = '${work.path}/moved/program';
         final built = await command([
+          'build',
           source('''
 import 'dart:ffi';
 @Native<Int64 Function(Int64, Int64)>(assetId: 'add')
@@ -322,6 +326,7 @@ void main() { print(add(2, 3)); }
     test('a missing library file is refused, and nothing written', () async {
       final program = '${work.path}/program';
       final built = await command([
+        'build',
         File('test/assets/program.dart').absolute.path,
         '--asset',
         'package:example/add=${work.path}/none.so',

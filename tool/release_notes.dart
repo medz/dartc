@@ -153,7 +153,7 @@ String releaseNotes({
       'Install the command:\n\n'
           '```sh\ndart install dartc\n```\n\n'
           'Or run this version once, without installing it:\n\n'
-          '```sh\ndart run dartc@$version hello.dart -o hello\n```',
+          '```sh\ndart run dartc@$version build hello.dart -o hello\n```',
     ),
     _downloads('v$version', archives),
     changes,

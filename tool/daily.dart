@@ -166,6 +166,7 @@ final class _Daily(
     final took = _timed([
       if (ours) ...[
         File(_dartc).absolute.path,
+        'build',
       ] else ...[
         Platform.resolvedExecutable,
         'compile',

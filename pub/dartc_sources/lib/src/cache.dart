@@ -12,23 +12,28 @@ String cacheName(Uint8List bytes) => '${hexOf(sha256(bytes))}-${bytes.length}';
 ///
 /// It only saves time, so what the system refuses is left undone.
 final class Cache(final String _directory) {
-  /// The cache that [environment] tells: `DARTC_CACHE` names its directory, or
-  /// none if it is empty. Else it is where this system keeps such files of a
-  /// user, if there is one.
-  static Cache? of(Map<String, String> environment) {
+  /// The cache in the [place] that [environment] tells, if there is one.
+  static Cache? of(Map<String, String> environment) =>
+      switch (place(environment)) {
+        final directory? => Cache(directory),
+        null => null,
+      };
+
+  /// The directory for a cache: `DARTC_CACHE` names it, or none if it is empty.
+  /// Else it is where this system keeps such files of a user, if there is one.
+  static String? place(Map<String, String> environment) {
     String? below(String variable, String path) =>
         switch (environment[variable]) {
           null || '' => null,
           final directory => '$directory$path',
         };
-    final directory = environment.containsKey('DARTC_CACHE')
+    return environment.containsKey('DARTC_CACHE')
         ? below('DARTC_CACHE', '')
         : Platform.isWindows
         ? below('LOCALAPPDATA', r'\dartc')
         : Platform.isMacOS
         ? below('HOME', '/Library/Caches/dartc')
         : below('XDG_CACHE_HOME', '/dartc') ?? below('HOME', '/.cache/dartc');
-    return directory == null ? null : Cache(directory);
   }
 
   /// How long a file is kept that no compilation reads.

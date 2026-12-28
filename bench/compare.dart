@@ -22,6 +22,8 @@ import 'answers.dart';
 import 'format.dart';
 import 'programs.dart';
 
+import '../tool/seed.dart';
+
 part 'references.dart';
 part 'measurements.dart';
 
@@ -219,7 +221,10 @@ final class _Bootstrap(
 
   String _build() {
     final output = '${scratch.path}/dartc-build';
-    _run(seed, ['tool/build.dart', '-o', output], repository);
+    _run(seed, [
+      ...buildCommandOf(seed),
+      ...['tool/build.dart', '-o', output],
+    ], repository);
     return output;
   }
 }
@@ -278,6 +283,7 @@ void _programs(
     for (final side in [before, after]) {
       final out = '${scratch.path}/${program.name}-${side.name}';
       final result = Process.runSync(side.dartc, [
+        ...buildCommandOf(side.dartc),
         ...options,
         source,
         '-o',

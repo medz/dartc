@@ -50,6 +50,7 @@ void main() => print($body);
     List<String> flags = const [],
   ]) async {
     final built = await command([
+      'build',
       main,
       ...['--target', target.label],
       ...flags,
@@ -93,6 +94,7 @@ void main() => print($body);
       final library = File('${package.path}/native/${target.label}/add.bin')
         ..createSync(recursive: true);
       final built = await command([
+        'build',
         'test/assets/add.dart',
         ...['--emit', 'shared', '--target', target.label, '-o', library.path],
       ]);

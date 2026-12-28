@@ -52,21 +52,29 @@ final class Packages(
   }
 }
 
-/// The packages of the program at [program], or null if it is in none. Tests
+/// The packages of the program at [program] by the [configuration] file or else
+/// the nearest around it, or null if it is in none. Tests
 /// also have the dev dependencies.
 ///
 /// Throws [AssetFailure] if a `pubspec.yaml` above it is not resolved.
-Packages? packagesOf(String program, {bool isTest = false}) {
+Packages? packagesOf(
+  String program,
+  String? configuration, {
+  bool isTest = false,
+}) {
   final ofProgram = File(program).absolute.uri;
+  var config = File(configuration ?? '');
   var hasPubspec = false;
   for (var at = ofProgram.resolve('.'); ; at = at.resolve('..')) {
-    final config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
+    if (configuration == null) {
+      config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
+    }
     if (config.existsSync()) return _read(config, ofProgram, isTest);
     hasPubspec |= File.fromUri(at.resolve('pubspec.yaml')).existsSync();
     if (at.path == '/') break;
   }
   if (hasPubspec) {
-    throw AssetFailure('No .dart_tool/package_config.json; run dartc pub get.');
+    throw AssetFailure('No .dart_tool/package_config.json; run dartc install.');
   }
   return null;
 }

@@ -252,8 +252,10 @@ final class _Measurement(final Directory checkout, final Counter counter) {
       if (_mapped) ...[
         '--enable-asserts',
         'tool/map.dart',
-      ] else
+      ] else ...[
         'pub/dartc_command/bin/dartc.dart',
+        'build',
+      ],
       ...arguments,
     ], directory: checkout.path);
     if (_mapped) _keepSize('dartc', File(_dartc), totals, _unnamed);
@@ -303,6 +305,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
   Future<void> _buildLarge() async {
     await _timed('dart_style', [
       File(_dartc).absolute.path,
+      'build',
       _source,
       '-o',
       _formatter,
@@ -317,7 +320,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
     const alone = '$_formatter-alone';
     await output([
       ...['taskset', '--cpu-list', '${permittedProcessors().first}'],
-      ...[File(_dartc).absolute.path, _source, '-o', alone],
+      ...[File(_dartc).absolute.path, 'build', _source, '-o', alone],
     ]);
     await output(['cmp', _formatter, alone]);
   }
@@ -377,9 +380,9 @@ final class _Measurement(final Directory checkout, final Counter counter) {
     final (:name, :uri, :arguments) = program;
     final built = '$_directory/$name', symbols = '$built-symbols';
     final dartc = File(_dartc).absolute.path, source = uri.toFilePath();
-    await output([dartc, source, '-o', built]);
+    await output([dartc, 'build', source, '-o', built]);
     bytes[name] = File(built).lengthSync();
-    await output([dartc, source, '--symbols', '-o', symbols]);
+    await output([dartc, 'build', source, '--symbols', '-o', symbols]);
     final (:own, :apart) = await _count(name, [
       symbols,
       ...arguments,
@@ -392,6 +395,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
   Future<void> _measureBuild(String name, List<(int, int)> heap) async {
     final command = [
       _dartc,
+      'build',
       'bench/gate/$name.dart',
       '-o',
       '$_directory/$name-built',
@@ -427,6 +431,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
   Future<void> _measureLarge(String name, String input) async {
     final (:own, :apart) = await _count('large-$name', [
       File(_dartc).absolute.path,
+      'build',
       File(input).absolute.path,
       '-o',
       File('$_directory/large-$name').absolute.path,
