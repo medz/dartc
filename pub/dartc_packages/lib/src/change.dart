@@ -107,17 +107,19 @@ final class const Change({
         throw PackageFailure('Nothing here needs $name.');
       }
     }
+    // All are made before one is written, since one can fail.
+    final files = <String, String>{}, told = StringBuffer();
     for (final Member(:path, :pubspec) in workspace.members) {
-      final file = File('${joined(workspace.root, path)}/pubspec.yaml');
-      final isOwn = joined(workspace.root, path) == own;
-      var made = PubspecText(isOwn ? asked : file.readAsStringSync());
+      final directory = joined(workspace.root, path), isOwn = directory == own;
+      final file = '$directory/pubspec.yaml';
+      var made = PubspecText(isOwn ? asked : File(file).readAsStringSync());
       void need(String section, String name) {
         // One of the user has none in the lock file.
         final version = versions[name];
         if (version == null) return;
         made = made.needing(section, name, '^$version');
         final from = path == '.' ? '' : '$path/';
-        output.writeln('$name: ^$version in ${from}pubspec.yaml');
+        told.writeln('$name: ^$version in ${from}pubspec.yaml');
       }
 
       if (isOwn) {
@@ -142,7 +144,11 @@ final class const Change({
           }
         }
       }
-      replace(file, made.text);
+      files[file] = made.text;
     }
+    for (final MapEntry(:key, :value) in files.entries) {
+      replace(File(key), value);
+    }
+    output.write(told);
   }
 }

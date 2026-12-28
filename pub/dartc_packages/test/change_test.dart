@@ -179,4 +179,38 @@ dependencies:
     expect(_packages, contains('version: ^1.0.0\n'));
     expect(await get(change: beyond), ['2 packages are ready.']);
   });
+
+  _upgradesOnly();
+}
+
+void _upgradesOnly() {
+  test('leaves the versions of a package in a directory', () async {
+    write(
+      'near/pubspec.yaml',
+      'name: near\nversion: 2.0.0\nenvironment:\n  sdk: ^3.14.0\n',
+    );
+    write(
+      'app/pubspec.yaml',
+      _pubspec('dependencies:\n  near: {path: ../near, version: ^1.0.0}\n'),
+    );
+    await expectLater(
+      get(change: const Change(upgraded: [], goesBeyond: true)),
+      fails(contains('near ^1.0.0')),
+    );
+  });
+
+  test('changes no member if one of them cannot be changed', () async {
+    final root = '${_pubspec()}workspace: [a]\n$_packages';
+    write('app/pubspec.yaml', root);
+    write(
+      'app/a/pubspec.yaml',
+      '${_pubspec().replaceFirst('app', 'a')}resolution: workspace\n'
+          'dependencies: {one: ${_from('^1.0.0')}}\n',
+    );
+    await expectLater(
+      get(change: const Change(upgraded: [], goesBeyond: true)),
+      fails(contains('cannot change')),
+    );
+    expect(read('app/pubspec.yaml'), root);
+  });
 }

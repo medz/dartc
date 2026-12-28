@@ -228,6 +228,7 @@ final class _Catalog(
       } else {
         target = _oneOf(need.package);
         if (package.source is Own &&
+            need.package.source is Hosted &&
             _change.goesBeyond &&
             _change.upgrades(name)) {
           wanted = .between(versions.lowest, null);

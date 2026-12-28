@@ -101,6 +101,30 @@ environment:
     );
   });
 
+  test('a version is not one in a comment', () {
+    expect(
+      PubspecText('''
+dependencies:
+  a: # version: 1.0.0
+    # version: 1.0.0
+    version: ^1.0.0 # Not 2.
+    hosted: https://a.example
+  b: {hosted: "https://a.example", version: ^1.0.0}
+''')
+          .needing('dependencies', 'a', '^2.0.0')
+          .needing('dependencies', 'b', '^3.0.0')
+          .text,
+      '''
+dependencies:
+  a: # version: 1.0.0
+    # version: 1.0.0
+    version: ^2.0.0 # Not 2.
+    hosted: https://a.example
+  b: {hosted: "https://a.example", version: ^3.0.0}
+''',
+    );
+  });
+
   test('what it cannot change stays', () {
     for (final text in [
       'dependencies: {a: any}\n',

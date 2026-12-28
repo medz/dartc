@@ -51,7 +51,7 @@ extension type PubspecText(String text) {
         .firstOrNull;
     if (old == null) _refuse(section);
     final start = old.start + old[1]!.length;
-    return _replaced(
+    final made = _replaced(
       (
         head: place.head,
         start: start,
@@ -65,6 +65,10 @@ extension type PubspecText(String text) {
       name,
       null,
     );
+    return switch (made.packagesIn(section)[name]) {
+      {'version': final now} when now == version => made,
+      _ => _refuse(section),
+    };
   }
 
   /// This without the package [name] in [section], and without that if it has
@@ -75,7 +79,8 @@ extension type PubspecText(String text) {
   /// A comment at the end of the first line.
   static final _comment = RegExp(r'^[^\n]*?([ \t]+#[^\r\n]*)');
   static final _version = RegExp(
-    r'''(\sversion[ \t]*:[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s#,}][^\r\n#,}]*)''',
+    r'''(^[^#\n]*?[\s{,]version[ \t]*:[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s#,}]+(?:[ \t]+[^\s#,}]+)*)''',
+    multiLine: true,
   );
   static final _line = RegExp(r'^( *)([^\s#][^\n]*)(?:\n|$)', multiLine: true);
 
