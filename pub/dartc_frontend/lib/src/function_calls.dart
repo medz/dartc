@@ -423,7 +423,9 @@ extension on _Builder {
         ).typed(given.single),
         'own' => _ownAs(given.single, args.single),
         'isOwn' => _isOwn(given.single, args.single),
-        'holdsObjects' => _flag(_declared(given.single) == _Value.managed),
+        // Code that serves only one type yet knows it. The answer is the same as
+        // in the code for all, for both may handle the same object.
+        'holdsObjects' => _flag(!isExact(given.single)),
         final name &&
             ('entryOf' || 'startWalk' || 'nextIn' || 'priorIn' || 'restOf') =>
           _callOwn('_$name', given, args),
