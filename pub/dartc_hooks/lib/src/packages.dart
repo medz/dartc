@@ -63,12 +63,12 @@ Packages? packagesOf(
   bool isTest = false,
 }) {
   final ofProgram = File(program).absolute.uri;
-  if (configuration != null) {
-    return _read(File(configuration), ofProgram, isTest);
-  }
+  var config = File(configuration ?? '');
   var hasPubspec = false;
   for (var at = ofProgram.resolve('.'); ; at = at.resolve('..')) {
-    final config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
+    if (configuration == null) {
+      config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
+    }
     if (config.existsSync()) return _read(config, ofProgram, isTest);
     hasPubspec |= File.fromUri(at.resolve('pubspec.yaml')).existsSync();
     if (at.path == '/') break;

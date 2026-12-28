@@ -60,7 +60,7 @@ The native compiler is self-contained. Neither it nor the executables it produce
 Run the latest release once, without installing it:
 
 ```sh
-dart run dartc@ hello.dart -o hello
+dart run dartc@ build hello.dart -o hello
 ```
 
 Or install it as a command:

@@ -7,34 +7,31 @@ import 'usage.dart';
 /// Thrown where the name of a package was meant to be that of a [command].
 final class const Mistaken(final Command command) implements Exception;
 
-/// Names that people know from other tools, or that dartc will need, and what
-/// to run for them. The package of such a name is not what they mean.
-const _elsewhere = {
-  'analyze': 'To find errors, run "dartc check".',
-  'compile': 'To compile a program, run "dartc build".',
-  'get': _install,
-  'help': 'For the commands, run "dartc --help".',
-  'pub': _install,
-  'upgrade': 'To update packages, run "dartc update".',
-  'version': 'For the version, run "dartc --version".',
-  'create': null,
-  'fix': null,
-  'format': null,
-  'publish': null,
-  'self': null,
+/// What to do in place of the command [name], which people know from other
+/// tools or dartc will need, so that it is not the package of that name. Null
+/// for all others.
+String? _insteadOf(String name) => switch (name) {
+  'analyze' => 'To find errors, run "dartc check".',
+  'compile' => 'To compile a program, run "dartc build".',
+  'get' || 'pub' => 'To install packages, run "dartc install".',
+  'help' => 'For the commands, run "dartc --help".',
+  'upgrade' => 'To update packages, run "dartc update".',
+  'version' => 'For the version, run "dartc --version".',
+  'create' ||
+  'fix' ||
+  'format' ||
+  'publish' ||
+  'self' => 'dartc does not do this yet.',
+  _ => null,
 };
-const _install = 'To install packages, run "dartc install".';
 
 /// Throws if [name], which stands where a command can and is no package of the
 /// project, is likely to be meant as one: a [Mistaken] if the user says so,
 /// and a [UsageError] if nobody can be asked.
 void heedMistake(String name) {
   final asPackage = 'To run the package $name, run "dartc run $name".';
-  if (_elsewhere.containsKey(name)) {
-    throw UsageError(
-      'There is no command "$name".\n'
-      '${_elsewhere[name] ?? 'dartc does not do this yet.'}\n$asPackage',
-    );
+  if (_insteadOf(name) case final advice?) {
+    throw UsageError('There is no command "$name".\n$advice\n$asPackage');
   }
   for (final command in Command.values) {
     if (!isNear(name, command.name)) continue;
