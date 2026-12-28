@@ -1,3 +1,38 @@
+## [0.9.3](https://github.com/medz/dartc/compare/v0.9.2...v0.9.3) — 2026-12-28
+
+Fixes calls of C with a `String` or another specific type as a `Handle` and `for` loops with a comma after the last update, neither of which compiled, gives functions their names in text again and prints the stack traces of uncaught errors.
+
+### ✨ New
+
+- **A program from `dartc build` with `async` functions or `catch (error, trace)` prints the stack trace of an error that nothing catches.** It grows by some 100 to 250 bytes, and a failed cast or null check may still print only its text. Other programs stay the same to the byte ([#964](https://github.com/medz/dartc/pull/964)).
+
+### ⚡ Speed
+
+- **Reactive updates run faster.** In `alien_signals` on Apple silicon, this includes switching dependencies, batching writes and updating the visible rows of a scrolling list ([#922](https://github.com/medz/dartc/issues/922)).
+- **The single comparison of a type test for a generic class now also covers subclasses** that inherit the same type arguments from a common base ([#922](https://github.com/medz/dartc/issues/922)).
+- **Lists of objects are faster in programs that use HTTPS.** Sorting one by insertion takes a third less time, and a binary heap in one up to 45%. The programs are up to 1.9% smaller ([#955](https://github.com/medz/dartc/pull/955)).
+- **Large downloads over HTTPS are faster.** `HttpClient` and `SecureSocket` copy most of what arrives once less, and 400 MB from the same machine arrive about 17% faster on Linux x64 ([#953](https://github.com/medz/dartc/pull/953)).
+- **`Float32x4`, `Int32x4` and `Float64x2` in fields and variables take no memory of their own.** Writing one no longer allocates, and updating such a field takes 36% of the time it did ([#956](https://github.com/medz/dartc/pull/956)).
+- **Small loops that make objects take less than half the time where the class of their list is not known.** That is measured with `list[i] = list[i] + other[i]` on a `List<Float32x4>` ([#958](https://github.com/medz/dartc/pull/958)).
+- **Loops read a `Float32List` without calls and keep its numbers in single precision** on their way to another list or into a `Float32x4`. Making a `Float32x4` of four elements takes a third of the time it did, and `Float32x4.splat` of one a little over half ([#959](https://github.com/medz/dartc/pull/959)).
+- **`signMask` of `Float32x4`, `Int32x4` and `Float64x2` takes one instruction on x64 and four or five on ARM64.** A comparison with its mask takes a third of the time it did on x64 ([#957](https://github.com/medz/dartc/pull/957)).
+- **Maps and sets skip a second scan when `removeWhere` or `retainWhere` keeps every entry.** Filtering a map with shared keys rebuilds it at most once ([#926](https://github.com/medz/dartc/pull/926)).
+
+### 🧠 Memory
+
+- **Maps and sets take less memory, small ones most of all.** Each is 32 bytes smaller, and one with room for at most four keys that are objects, such as strings, needs no table beside them. The peak of `protoc_plugin` falls by 6% ([#962](https://github.com/medz/dartc/pull/962)).
+- **Programs that end soon take less memory.** A heap gets its larger room only once the program has allocated 256 MB, so reading a CSV file takes 12 MB instead of 19 ([#954](https://github.com/medz/dartc/pull/954)).
+- **Programs with a large heap ask Windows for about half as much memory.** They no longer reserve room for every object to wait for the garbage collector at once. The memory in use stays the same ([#961](https://github.com/medz/dartc/pull/961)).
+
+### 🐛 Fixes
+
+- **A value of any type can be passed to C as a `Handle` and come back as one.** Since 0.8.0 a native function whose Dart signature said `String` or another type in place of `Object` did not compile, and a callback with such a parameter gave C `null` or crashed. A value of another type than the signature says throws a `TypeError` ([#963](https://github.com/medz/dartc/issues/963)).
+- **A `for` loop can have a comma after its last update.** Version 0.8.6 took it, too, and `package:pdf` compiles again ([#930](https://github.com/medz/dartc/issues/930)).
+- **The text of a function is its declaration**, such as `void top()`, `static void Pages.home()` or `int <closure>(String)`. Since 0.8.0 it was only `Closure`. A function that a program shows only inside an object whose type does not tell of it is `Function` alone ([#933](https://github.com/medz/dartc/issues/933), [#943](https://github.com/medz/dartc/issues/943)).
+- **The text of a function type is written as in Dart.** `runtimeType`, errors of types and the text of a type say `int Function(String)` where they said `(String) => int` ([#943](https://github.com/medz/dartc/issues/943)).
+- **`dartc run` and `dartc test` print the stack trace of an error that nothing catches**, also for an error of a future or a timer. The main isolate printed only the text of the error ([#960](https://github.com/medz/dartc/pull/960)).
+- **Two reads of one element of a `Float32x4List` are equal and `identical`**, as with the lists of `Int32x4` and `Float64x2`. Values of these types compare by their bits, also in maps, sets and an `Expando`: one with a NaN equals itself, while `0.0` and `-0.0` differ. A `WeakReference` to one is never cleared, and a `Finalizer` for one is never called ([#956](https://github.com/medz/dartc/pull/956), [#967](https://github.com/medz/dartc/pull/967)).
+
 ## [0.9.2](https://github.com/medz/dartc/compare/v0.9.1...v0.9.2) — 2026-12-27
 
 Fixes a `switch` on a `dynamic` value that did not compile and a null check in a pattern that gave a wrong result, both new since 0.8.6, and makes programs smaller and faster.
