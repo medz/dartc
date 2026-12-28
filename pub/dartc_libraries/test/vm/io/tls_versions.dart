@@ -86,6 +86,13 @@ void digests() {
   );
 }
 
+/// The port that `openssl` chose, once it [told] that. One that was free before
+/// it started could be that of another program by now.
+int? portIn(String told) {
+  final line = RegExp(r'ACCEPT .*:(\d+)\s').firstMatch(told);
+  return line == null ? null : int.parse(line[1]!);
+}
+
 /// `openssl` as a server that answers each request with what it knows about the
 /// connection and all before.
 final class Peer(
@@ -94,9 +101,6 @@ final class Peer(
   final int port,
 ) {
   static Future<Peer> start(String home, List<String> flags) async {
-    final free = await ServerSocket.bind('127.0.0.1', 0);
-    final port = free.port;
-    await free.close();
     // The input ends with this program, however that ends.
     final process = await Process.start(Platform.isWindows ? 'openssl' : 'sh', [
       if (Platform.isWindows)
@@ -106,14 +110,16 @@ final class Peer(
         r'openssl s_server "$@" & cat; kill $!',
         'sh',
       ],
-      ...['-accept', '$port', '-www', '-alpn', 'http/1.1'],
+      ...['-accept', '127.0.0.1:0', '-www', '-alpn', 'http/1.1'],
       ...['-cert', 'cert.pem', '-key', 'cert.key', ...flags],
     ], workingDirectory: home);
-    final started = Completer<void>();
+    final started = Completer<int>(), told = StringBuffer();
     final ended = process.stdout.transform(utf8.decoder).listen((text) {
-      if (text.contains('ACCEPT') && !started.isCompleted) started.complete();
+      if (started.isCompleted) return;
+      told.write(text);
+      if (portIn('$told') case final port?) started.complete(port);
     }).asFuture<void>();
-    await started.future;
+    final port = await started.future;
     stderr.writeln('$port listens');
     return Peer(process, ended, port);
   }
@@ -319,25 +325,21 @@ Future<void> distrust(String home) async {
     ..usePrivateKey('$home/client.key');
   for (final version in ['-tls1_2', '-tls1_3']) {
     for (final accepts in [false, true]) {
-      final free = await ServerSocket.bind('127.0.0.1', 0);
-      final port = free.port;
-      await free.close();
       // It asks for a certificate and tells which one it got.
       final server = await Process.start('openssl', [
         's_server',
-        ...['-accept', '$port', '-cert', 'cert.pem', '-key', 'cert.key'],
+        ...['-accept', '127.0.0.1:0', '-cert', 'cert.pem', '-key', 'cert.key'],
         // It serves pages, so it reads nothing here.
         ...[version, '-verify', '1', '-naccept', '1', '-www'],
       ], workingDirectory: home);
-      final listens = Completer<void>();
+      final listens = Completer<int>();
       final told = StringBuffer();
       final ended = Future.wait([
         for (final output in [server.stdout, server.stderr])
           output.transform(utf8.decoder).forEach((text) {
             told.write(text);
-            if (!listens.isCompleted && '$told'.contains('ACCEPT')) {
-              listens.complete();
-            }
+            if (listens.isCompleted) return;
+            if (portIn('$told') case final port?) listens.complete(port);
           }),
       ]);
 
@@ -349,7 +351,7 @@ Future<void> distrust(String home) async {
           throw StateError('$version $accepts, $place: $told');
         },
       );
-      await at('listening', listens.future);
+      final port = await at('listening', listens.future);
       try {
         (await at(
           'connecting',

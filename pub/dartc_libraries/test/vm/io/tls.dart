@@ -385,35 +385,40 @@ Future<void> clientCertificates(Files files) async {
 
 /// The program `openssl` as the other side.
 Future<void> otherSides(Files files) async {
-  final free = await ServerSocket.bind('127.0.0.1', 0);
-  final port = free.port;
-  await free.close();
   final server = await Process.start('openssl', [
     's_server',
-    ...['-accept', '$port', '-cert', 'rsa.pem', '-key', 'rsa.key'],
+    // It chooses the port. One that was free before could be that of another
+    // program by now, whose certificate is rightly not trusted.
+    ...['-accept', '127.0.0.1:0', '-cert', 'rsa.pem', '-key', 'rsa.key'],
     // It sends each line back with its characters turned around.
-    ...['-alpn', 'http/1.1,h3', '-quiet', '-naccept', '1', '-rev'],
+    ...['-alpn', 'http/1.1,h3', '-naccept', '1', '-rev'],
   ], workingDirectory: files.home);
-  SecureSocket? socket;
-  while (socket == null) {
-    try {
-      socket = await SecureSocket.connect(
-        'localhost',
-        port,
-        context: files.client,
-        supportedProtocols: ['h2', 'http/1.1'],
-      );
-    } on SocketException {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-  }
+  final errors = utf8.decodeStream(server.stderr);
+  final listens = Completer<int>();
+  final ended = server.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .forEach((line) {
+        if (!listens.isCompleted && line.startsWith('ACCEPT')) {
+          listens.complete(int.parse(line.split(':').last));
+        }
+      })
+      .whenComplete(() async {
+        if (!listens.isCompleted) listens.completeError(await errors);
+      });
+  final socket = await SecureSocket.connect(
+    'localhost',
+    await listens.future,
+    context: files.client,
+    supportedProtocols: ['h2', 'http/1.1'],
+  );
   assert(socket.selectedProtocol == 'http/1.1');
   socket.writeln('from us');
   await socket.flush();
   assert(utf8.decode(await socket.first).trimRight() == 'su morf');
   await socket.close();
   // The server ends with its only connection.
-  await server.exitCode;
+  await (server.exitCode, ended).wait;
 
   final listening = await SecureServerSocket.bind(
     '127.0.0.1',
