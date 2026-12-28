@@ -193,7 +193,7 @@ jobs:
           dart tool/build.dart --checkout=. --release=${{ matrix.target }} \
             --with="$RUNNER_TEMP/release/dartc$extension"
           rebuilt="build/standalone/${{ matrix.target }}/dartc$extension"
-          "$rebuilt" "$RUNNER_TEMP/release/hello.dart" -o hello.exe
+          "$rebuilt" build "$RUNNER_TEMP/release/hello.dart" -o hello.exe
           test "$(./hello.exe | tr -d '\r')" = hello
           test "$RUNNER_ARCH" = X64 || exit 0
           cmp "$rebuilt" \

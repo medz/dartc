@@ -1,6 +1,7 @@
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 
+import 'package:dartc/compiler_api.dart' show writeOutput;
 import 'package:dartc_packages/dartc_packages.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
@@ -45,10 +46,9 @@ Future<String> fetch(String name, String? versions, List<String> near) async {
     final age = DateTime.now().difference(asked.lastModifiedSync());
     if (age < const Duration(days: 1)) return place;
   }
+  // Another dartc can read it now.
   if (!isThere) {
-    pubspec
-      ..createSync(recursive: true)
-      ..writeAsStringSync(text);
+    writeOutput(utf8.encode(text), pubspec.path, isExecutable: false);
   }
   // Without a server, the next day is early enough to ask again.
   asked.writeAsStringSync('');

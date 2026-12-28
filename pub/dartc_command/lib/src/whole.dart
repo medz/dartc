@@ -1,6 +1,7 @@
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 
+import 'package:dartc/compiler_api.dart' show writeOutput;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:dartc_syntax/dartc_syntax.dart';
 
@@ -38,9 +39,8 @@ String wholeOf(String root) {
   }
 
   visit(Directory(root));
-  source
-    ..createSync(recursive: true)
-    ..writeAsStringSync('$text');
+  // Another dartc can read it now.
+  writeOutput(utf8.encode('$text'), source.path, isExecutable: false);
   return source.path;
 }
 
