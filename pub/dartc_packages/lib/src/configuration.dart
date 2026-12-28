@@ -25,28 +25,13 @@ void writeConfiguration(
   ];
   final all = [...own, ...others]
     ..sort((a, b) => a.pubspec.name.compareTo(b.pubspec.name));
-  _write(workspace.root, 'package_config.json', {
-    'configVersion': 2,
-    'packages': [
-      for (final Placed(:pubspec, :source, :directory) in all)
-        {
-          'name': pubspec.name,
-          'rootUri': switch (source) {
-            Own(:final path) || Local(:final path, isRelative: true) =>
-              '${Uri(path: joined('..', path))}',
-            _ => _uriOf(directory),
-          },
-          'packageUri': 'lib/',
-          'languageVersion': pubspec.language,
-        },
-    ],
-    'generator': 'dartc',
-    'pubCache': _uriOf(cache),
-  });
   List<String> names(List<Need> needs) =>
       {for (final need in needs) need.package.name}.toList()..sort();
   _write(workspace.root, 'package_graph.json', {
-    'roots': [for (final package in own) package.pubspec.name]..sort(),
+    'roots': [
+      for (final Placed(:pubspec, :source) in all)
+        if (source is Own) pubspec.name,
+    ],
     'packages': [
       for (final Placed(:pubspec, :source) in all)
         {
@@ -69,6 +54,25 @@ void writeConfiguration(
       if (old.existsSync()) old.deleteSync();
     }
   }
+  // Last, since it shows that the others are there.
+  _write(workspace.root, 'package_config.json', {
+    'configVersion': 2,
+    'packages': [
+      for (final Placed(:pubspec, :source, :directory) in all)
+        {
+          'name': pubspec.name,
+          'rootUri': switch (source) {
+            Own(:final path) || Local(:final path, isRelative: true) =>
+              '${Uri(path: joined('..', path))}',
+            _ => _uriOf(directory),
+          },
+          'packageUri': 'lib/',
+          'languageVersion': pubspec.language,
+        },
+    ],
+    'generator': 'dartc',
+    'pubCache': _uriOf(cache),
+  });
   _writeRecord(workspace, others);
 }
 
@@ -93,8 +97,9 @@ bool isConfigured(String directory) {
     final recorded = record.lastModifiedSync();
     if (!recorded.isBefore(written)) {
       final files = record.readAsStringSync().split('\n');
-      return files.contains('$own/pubspec.yaml') &&
-          files.every((file) => _isAsOf(recorded, file));
+      if (files.contains('$own/pubspec.yaml')) {
+        return files.every((file) => _isAsOf(recorded, file));
+      }
     }
   }
   // Another tool wrote it.
@@ -122,19 +127,21 @@ const _record = '.dart_tool/dartc/packages';
 /// Writes which files decided about [workspace] and [others].
 void _writeRecord(Workspace workspace, List<Placed> others) {
   final root = workspace.root, files = ['$root/pubspec.lock'];
-  for (final Member(:path) in workspace.members) {
+  for (final Member(:path, :pubspec) in workspace.members) {
     final place = joined(root, path);
     final overrides = '$place/pubspec_overrides.yaml';
     files
       ..add('$place/pubspec.yaml')
       ..add(File(overrides).existsSync() ? overrides : '!$overrides');
+    for (final pattern in pubspec.workspace) {
+      // A directory changes with what is in it.
+      if (pattern.endsWith('/*')) files.add(joined(place, '$pattern/..'));
+    }
   }
-  var hasCached = false;
-  for (final Placed(:source, :directory) in others) {
-    // The cache never changes, and is there or not as a whole.
-    if (source is! Local && hasCached) continue;
-    hasCached |= source is! Local;
-    files.add('$directory/pubspec.yaml');
+  // The cache never changes, and is there or not as a whole.
+  final cached = others.indexWhere((it) => it.source is! Local);
+  for (final (i, Placed(:source, :directory)) in others.indexed) {
+    if (source is Local || i == cached) files.add('$directory/pubspec.yaml');
   }
   File('$root/$_record')
     ..parent.createSync(recursive: true)

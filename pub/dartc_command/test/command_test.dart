@@ -217,6 +217,7 @@ dependencies:
   expect((refused.code, refused.output), (1, ''));
   expect(refused.errors, '''
 pubspec.lock does not fit pubspec.yaml:
+  There is no such file.
   + near 0.0.0
 Run "dartc install" and commit pubspec.lock.
 ''');
@@ -225,7 +226,12 @@ import 'package:near/near.dart';
 void main() => print(near);
 ''');
   // Other commands install what is not there, and say so once.
-  expect(await _command(['check', source]), (
+  // What a link leads to counts, not what is around the link.
+  File('${_work.path}/links/pubspec.yaml')
+    ..parent.createSync()
+    ..writeAsStringSync('damaged');
+  final link = Link('${_work.path}/links/app.dart')..createSync(source);
+  expect(await _command(['check', link.path]), (
     code: 0,
     output: '',
     errors: '1 package is installed.\n',

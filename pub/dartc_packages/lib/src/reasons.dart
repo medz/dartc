@@ -47,19 +47,19 @@ String _say(_Conflict<Object?> conflict, Object root) {
       ? '$package'
       : '$package ${versions.told}';
   final chosen = <String>[], needed = <String>[];
-  conflict.terms.forEach((package, term) {
+  for (final MapEntry(key: package, value: term) in conflict.terms.entries) {
     // What is not possible with the root is not possible.
     final goesWithout =
         package == root &&
         conflict.terms.length > 1 &&
         conflict.terms.values.every((term) => !term.orNone);
-    if (goesWithout) return;
+    if (goesWithout) continue;
     if (term.orNone) {
       needed.add(name(package, term.versions.others));
     } else {
       chosen.add(name(package, term.versions));
     }
-  });
+  }
   final all = chosen.join(' and ');
   return switch (conflict.reason) {
     _External() when chosen.isEmpty => '',

@@ -162,6 +162,8 @@ final class const Change({
         throw PackageFailure('Nothing here needs $name.');
       }
     }
+    // Then another program can write them meanwhile.
+    if (additions.isEmpty && removed.isEmpty && !goesBeyond) return;
     // All are made before one is written, since one can fail.
     final files = <String, String>{};
     for (final Member(:path, :pubspec) in workspace.members) {
@@ -181,19 +183,20 @@ final class const Change({
         }
       }
       if (goesBeyond) {
-        for (final (package: Package(:name, :source), versions: allowed) in [
-          ...pubspec.needs,
-          ...pubspec.devNeeds,
+        for (final (section, needs) in [
+          (_main, pubspec.needs),
+          (_dev, pubspec.devNeeds),
         ]) {
-          final version = versions[name];
-          final isPassed =
-              version != null &&
-              source is Hosted &&
-              updates(name) &&
-              !allowed.contains(version) &&
-              !workspace.overrides.containsKey(name);
-          if (isPassed) {
-            need(made.packagesIn(_main).containsKey(name) ? _main : _dev, name);
+          for (final (package: Package(:name, :source), versions: allowed)
+              in needs) {
+            final version = versions[name];
+            if (version != null &&
+                source is Hosted &&
+                updates(name) &&
+                !allowed.contains(version) &&
+                !workspace.overrides.containsKey(name)) {
+              need(section, name);
+            }
           }
         }
       }

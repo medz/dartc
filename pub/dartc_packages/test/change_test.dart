@@ -213,6 +213,17 @@ void _updatesOnly() {
     );
   });
 
+  test('goes beyond in both sections that name a package', () async {
+    final one = 'one: ${_from('^1.0.0')}';
+    write(
+      'app/pubspec.yaml',
+      _pubspec('dependencies:\n  $one\ndev_dependencies:\n  $one\n'),
+    );
+    await get(change: const Change(updated: [], goesBeyond: true));
+    expect('^2.0.0'.allMatches(read('app/pubspec.yaml')), hasLength(2));
+    expect(await get(), ['1']);
+  });
+
   test('changes no member if one of them cannot be changed', () async {
     final root = '${_pubspec()}workspace: [a]\n$_packages';
     write('app/pubspec.yaml', root);

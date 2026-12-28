@@ -221,9 +221,10 @@ Future<String> _fetch(Client client, _Question question, String version) async {
     )).where((release) => release.version == version).firstOrNull;
     from = release?.url;
     expected ??= release?.digest;
-    if (from == null) throw PackageFailure('$url has no $name $version.');
   }
-  final archive = await _get(client, Uri.parse('$url/').resolve(from));
+  final archive = from == null
+      ? null
+      : await _get(client, Uri.parse('$url/').resolve(from));
   if (archive == null) throw PackageFailure('$url has no $name $version.');
   final digest = hexOf(sha256(archive));
   if (expected != null && digest != expected) {

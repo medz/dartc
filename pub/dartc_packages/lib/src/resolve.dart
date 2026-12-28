@@ -12,7 +12,7 @@ import 'versions.dart';
 import 'workspace.dart';
 
 /// Finds versions of all packages that the package or workspace around
-/// [directory] needs, gets them, and tells in `.dart_tool` where they are, and
+/// the absolute path [directory] needs, gets them, and tells in `.dart_tool` where they are, and
 /// in `pubspec.lock` which they are. What that names stays as long as it fits,
 /// apart from what [change] tells.
 ///
@@ -49,7 +49,9 @@ Future<Outcome> getPackages(
     await catalog.fetch(found);
     final locked = catalog.lockOf(found)
       ..sort((a, b) => a.package.name.compareTo(b.package.name));
+    final file = File('$root/pubspec.lock'), isFirst = !file.existsSync();
     final named = <String>[], others = <String>[];
+    if (needsLock && isFirst) named.add('There is no such file.');
     _compare(
       lock,
       locked,
@@ -58,7 +60,6 @@ Future<Outcome> getPackages(
       named,
       others,
     );
-    final file = File('$root/pubspec.lock'), isFirst = !file.existsSync();
     final mustFit = needsLock || keepsLock && !isFirst;
     if (mustFit && named.length + others.length > 0) {
       throw PackageFailure(

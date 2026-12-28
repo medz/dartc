@@ -8,11 +8,6 @@ import 'support/project.dart';
 void main() {
   useProject();
 
-  /// Makes the file at [name] older or newer than what was written.
-  void age(String name, {required int hours}) =>
-      File(path(name))
-          .setLastModifiedSync(DateTime.now().add(Duration(hours: hours)));
-
   test('packages are there until something is newer', () async {
     final app = path('app');
     expect(isConfigured(app), isTrue, reason: 'There is no package.');
@@ -36,7 +31,14 @@ void main() {
       age(name, hours: -1);
       expect(isConfigured(app), isTrue, reason: name);
     }
-    // Another tool can write it too, and may write no lock file.
+    Directory(path('near')).deleteSync(recursive: true);
+    expect(isConfigured(app), isFalse);
+  });
+
+  test('another tool can write it, and may write no lock file', () async {
+    final app = path('app');
+    package('app', 'app', {});
+    await get();
     File(path('app/.dart_tool/dartc/packages')).deleteSync();
     expect(isConfigured(app), isTrue);
     age('app/pubspec.lock', hours: 1);
@@ -44,10 +46,6 @@ void main() {
     File(path('app/pubspec.lock')).deleteSync();
     expect(isConfigured(app), isTrue);
     age('app/pubspec.yaml', hours: 1);
-    expect(isConfigured(app), isFalse);
-    age('app/pubspec.yaml', hours: -1);
-    await get();
-    Directory(path('near')).deleteSync(recursive: true);
     expect(isConfigured(app), isFalse);
   });
 
@@ -77,6 +75,23 @@ dependency_overrides:
     expect(isConfigured(path('app')), isFalse);
   });
 
+  _sharedDirectories();
+}
+
+void _sharedDirectories() {
+  test('a new package counts where a workspace names a directory', () async {
+    package('app/pub/a', 'a', {}, {'resolution': 'workspace'});
+    package('app', 'app', {}, {
+      'workspace': ['pub/*'],
+    });
+    await get();
+    expect(isConfigured(path('app')), isTrue);
+    // Later than what was written, by more than file systems round.
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    package('app/pub/b', 'b', {}, {'resolution': 'workspace'});
+    expect(isConfigured(path('app')), isFalse);
+  });
+
   test('a package in another one is none of its packages', () async {
     package('app', 'app', {});
     await get();
@@ -86,3 +101,8 @@ dependency_overrides:
     expect(isConfigured(path('app/example')), isTrue);
   });
 }
+
+/// Makes the file at [name] older or newer than what was written.
+void age(String name, {required int hours}) =>
+    File(path(name))
+        .setLastModifiedSync(DateTime.now().add(Duration(hours: hours)));

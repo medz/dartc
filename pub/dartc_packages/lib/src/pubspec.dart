@@ -161,6 +161,7 @@ final class Pubspec._(
         values[key] = valueInYaml(replaced, key, own);
       }
       path = '$directory/pubspec.yaml';
+      if (replaced != '') path = directory;
       return Pubspec(values, source);
     } on FileSystemException {
       throw PackageFailure('There is no $path.');

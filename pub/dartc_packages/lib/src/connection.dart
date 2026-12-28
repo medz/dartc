@@ -45,12 +45,15 @@ final class Connection._(final RawSynchronousSocket _socket) {
   }
 
   void _receive(TlsClient side) {
+    final bytes = _received();
+    bytes == null ? side.finish() : side.add(bytes);
+  }
+
+  Uint8List? _received() {
     final count = _socket.readIntoSync(_buffer);
-    count == 0
-        ? side.finish()
-        : side.add(
-            Uint8List.fromList(Uint8List.sublistView(_buffer, 0, count)),
-          );
+    return count == 0
+        ? null
+        : Uint8List.fromList(Uint8List.sublistView(_buffer, 0, count));
   }
 
   void send(Uint8List bytes) {
@@ -65,12 +68,7 @@ final class Connection._(final RawSynchronousSocket _socket) {
   /// What came next, or null at the end.
   Future<Uint8List?> next() async {
     final side = _side;
-    if (side == null) {
-      final count = _socket.readIntoSync(_buffer);
-      return count == 0
-          ? null
-          : Uint8List.fromList(Uint8List.sublistView(_buffer, 0, count));
-    }
+    if (side == null) return _received();
     while (true) {
       if (side.read() case final text?) return text;
       if (side.hasEnded) return null;

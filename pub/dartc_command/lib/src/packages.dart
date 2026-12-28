@@ -42,7 +42,11 @@ Future<void> changePackages(Arguments given, StringSink output) async {
 /// there, and tells [output]. Machines that check a project do not change its
 /// lock file.
 Future<void> installFor(String source, StringSink output) async {
-  final directory = File(source).absolute.parent.path;
+  // It is compiled as what a link leads to. Tests have no program yet.
+  final file = File(source);
+  final directory = File(
+    file.existsSync() ? file.resolveSymbolicLinksSync() : file.absolute.path,
+  ).parent.path;
   if (isConfigured(directory)) return;
   final outcome = await getPackages(
     directory,

@@ -162,6 +162,7 @@ final class _Reader(final Connection _connection) {
     return true;
   }
 
+  static const _damaged = HttpException('The answer is no HTTP/1.1');
   static const _cut = HttpException('The connection ended too early');
 
   Future<String> _line() async {
@@ -173,7 +174,7 @@ final class _Reader(final Connection _connection) {
         return line.endsWith('\r') ? line.substring(0, line.length - 1) : line;
       }
       if (_bytes.length - _at > _longest) {
-        throw const HttpException('The answer has too long a line');
+        throw _damaged;
       }
       if (!await _more()) throw _cut;
     }
@@ -186,7 +187,7 @@ final class _Reader(final Connection _connection) {
       final status = first.startsWith('HTTP/1.') && first.length >= 12
           ? int.tryParse(first.substring(9, 12))
           : null;
-      if (status == null) throw const HttpException('That is no HTTP/1.1');
+      if (status == null) throw _damaged;
       final fields = <String, String>{};
       var length = 0;
       while (true) {
@@ -195,7 +196,7 @@ final class _Reader(final Connection _connection) {
         final colon = line.indexOf(':');
         length += line.length;
         if (colon < 1 || length > _longest) {
-          throw const HttpException('The answer has a damaged head');
+          throw _damaged;
         }
         fields[line.substring(0, colon).toLowerCase()] = line
             .substring(colon + 1)
@@ -216,7 +217,7 @@ final class _Reader(final Connection _connection) {
       while (true) {
         final size = int.tryParse((await _line()).split(';').first, radix: 16);
         if (size == null || size < 0) {
-          throw const HttpException('The answer has a damaged part');
+          throw _damaged;
         }
         if (size == 0) break;
         await _take(size, body);
@@ -226,7 +227,7 @@ final class _Reader(final Connection _connection) {
     } else if (fields['content-length'] case final text?) {
       final length = int.tryParse(text);
       if (length == null || length < 0) {
-        throw const HttpException('The answer has a damaged length');
+        throw _damaged;
       }
       await _take(length, body);
     } else if (status != 204 && status != 304) {

@@ -70,7 +70,10 @@ void _versions() {
     expect(await get(), ['- one', '- two', '1']);
     // A lock file without packages is one too.
     package('app', 'app', {});
+    File(path('app/pubspec.lock')).deleteSync();
+    await expectLater(get(needsLock: true), fails(contains('no such file')));
     await get();
+    expect(await get(needsLock: true), ['0']);
     package('app', 'app', {'three': hosted()});
     await expectLater(get(keepsLock: true), fails(contains('+ three 1.0.0')));
     File(path('app/pubspec.lock')).deleteSync();
