@@ -96,6 +96,42 @@ void main() { print(read('x')); }
     await expectRuns(program, output: '17\n');
   }, tags: 'native');
 
+  test('an uncaught error has its trace where a program records it', () async {
+    for (final (name, body, report) in [
+      ('unrecorded', 'dig(3 + arguments.length);', ''),
+      (
+        'recorded',
+        'try { dig(2 + arguments.length); } catch (_, trace) { print(trace); } '
+            'dig(3 + arguments.length);',
+        '#0 dig\n',
+      ),
+      ('async', 'await null; await wait(3 + arguments.length);', '#0 wait\n'),
+      ('timer', 'Timer(.zero, () => dig(3 + arguments.length));', '#0 dig\n'),
+    ]) {
+      final main = source('''
+import 'dart:async';
+void dig(int depth) { if (depth == 0) throw 'none'; dig(depth - 1); }
+Future<void> wait(int depth) async {
+  if (depth == 0) throw 'none';
+  await wait(depth - 1);
+}
+void main(List<String> arguments) ${name == 'async' ? 'async ' : ''}{ $body }
+''');
+      final program = '${work.path}/$name';
+      final built = await command([main, '-o', program]);
+      expect((built.code, built.errors), (0, ''));
+      final run = await runTestProgram(program);
+      if (run == null) return;
+      expect(run.exitCode, 1, reason: name);
+      const text = 'Unhandled exception:\nnone\n';
+      expect(
+        run.stderr,
+        report.isEmpty ? text : startsWith('$text$report'),
+        reason: name,
+      );
+    }
+  }, tags: 'native');
+
   /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12674-L12681).
   test('a stack exhausted at the process limit ends the program', () async {
     final main = source('''

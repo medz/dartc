@@ -102,7 +102,7 @@ final class ObjectPlan({
   final bool checksAssertions = false,
   final bool collectsAlways = false,
 
-  /// Whether the report of an error that ends the program has its trace.
+  /// Whether every program records traces, for the report of what ends it.
   final bool tracesErrors = false,
 
   /// Whether a command loads what it imports deferred from files.

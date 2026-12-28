@@ -150,29 +150,38 @@ extension on _Builder {
   }
 
   /// Nothing has caught the object, so the isolate ends with its text. If
-  /// that throws in turn, there is no text.
+  /// that throws in turn, there is no text. The trace of the throw follows in a
+  /// program that records them.
   void _uncaughtBody() {
     final object = _Typed.of(_Value.managed, _current.parameters.first);
     // What gives the text of the object can throw too, and leave its own trace.
-    final trace = sources.tracesErrors
+    final trace = sources._recordsThrows
         ? _coreCall('_reportedTrace', []).word
         : null;
+    final _Paths told = [];
     final (handler, _) = _guarded(const [], () {
       final text = _concatenate([
         _text('Unhandled exception:\n').word,
         _stringOf(object).word,
         _text('\n').word,
-        ?trace,
       ]);
-      _reported(_printable(text));
+      if (trace == null) {
+        _reported(_printable(text));
+      } else {
+        told.add((_current, [text.word]));
+      }
       return true;
     });
-    if (handler.throws.isEmpty) return;
-    _handle(handler);
-    final text = _text('Unhandled exception\n');
-    _reported(
-      trace == null ? text.word : _printable(_concatenate([text.word, trace])),
-    );
+    if (handler.throws.isNotEmpty) {
+      _handle(handler);
+      final text = _text('Unhandled exception\n').word;
+      if (trace == null) return _reported(text);
+      told.add((_current, [text]));
+    }
+    if (trace == null) return;
+    // Both ways share what writes the trace.
+    final [text] = _joinPaths(const [], told);
+    _reported(_printable(_concatenate([text, trace])));
   }
 
   void _reported(ValueId text) =>
