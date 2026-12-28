@@ -25,6 +25,24 @@ int64_t invoke(Local local, int64_t n) {
   return 100 * answer + local(-1);
 }
 
+/// Has something else in the registers that it preserves while it calls back.
+int64_t busy(Local local, int64_t n) {
+#if defined(__GNUC__) && defined(__x86_64__)
+  __asm__ volatile(
+      "xor %%ebx, %%ebx; xor %%r12d, %%r12d; xor %%r13d, %%r13d;"
+      "xor %%r14d, %%r14d; xor %%r15d, %%r15d"
+      ::: "rbx", "r12", "r13", "r14", "r15", "cc");
+#elif defined(__GNUC__) && defined(__aarch64__)
+  __asm__ volatile(
+      "mov x19, 0; mov x20, 0; mov x21, 0; mov x22, 0; mov x23, 0;"
+      "mov x24, 0; mov x25, 0; mov x26, 0; mov x27, 0; mov x28, 0"
+      ::: "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28");
+#endif
+  // The registers come back only after this.
+  volatile int64_t answer = invoke(local, n);
+  return answer;
+}
+
 static Listener notice;
 static pthread_t producer;
 
