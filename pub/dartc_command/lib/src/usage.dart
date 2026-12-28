@@ -35,15 +35,14 @@ enum Command(
   install(
     '[options]',
     'Install the packages that a project depends on.',
-    'Versions stay as pubspec.lock has them if they fit pubspec.yaml. The other\n'
-        'commands do this too when it is needed.',
+    'Versions stay as in pubspec.lock if they fit pubspec.yaml. Other commands\n'
+        'do this too when it is needed.',
   ),
   add(
     '[options] <package> ...',
     'Add packages to a project.',
-    'A package is a name, with versions or without, as http or http@^1.0.0, or\n'
-        'a directory, as ../near, or the address of a Git repository, which can\n'
-        'end with #<branch, tag or commit>.',
+    'A package is a name, as http or http@^1.0.0, a directory, as ../near, or\n'
+        'the address of a Git repository, with #<branch, tag or commit> or not.',
   ),
   remove(
     '<package> ...',

@@ -58,7 +58,7 @@ Future<Outcome> getPackages(
       named,
       others,
     );
-    final isFirst = lock.isEmpty;
+    final file = File('$root/pubspec.lock'), isFirst = !file.existsSync();
     final mustFit = needsLock || keepsLock && !isFirst;
     if (mustFit && named.length + others.length > 0) {
       throw PackageFailure(
@@ -75,7 +75,7 @@ Future<Outcome> getPackages(
     });
     if (!mustFit) {
       final text = textOfLock(locked, _sdkOf(found.values));
-      replace(File('$root/pubspec.lock'), text);
+      replace(file, text);
     }
     writeConfiguration(workspace, [
       for (final MapEntry(key: package, value: release) in found.entries)

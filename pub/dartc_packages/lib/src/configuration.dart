@@ -43,9 +43,6 @@ void writeConfiguration(
     'generator': 'dartc',
     'pubCache': _uriOf(cache),
   });
-  // Written or not, it is newer than all that it is made of.
-  File('${workspace.root}/.dart_tool/package_config.json')
-      .setLastModifiedSync(DateTime.now());
   List<String> names(List<Need> needs) =>
       {for (final need in needs) need.package.name}.toList()..sort();
   _write(workspace.root, 'package_graph.json', {
@@ -72,6 +69,7 @@ void writeConfiguration(
       if (old.existsSync()) old.deleteSync();
     }
   }
+  _writeRecord(workspace, others);
 }
 
 /// Whether `.dart_tool` tells where the packages are that a program in
@@ -90,38 +88,57 @@ bool isConfigured(String directory) {
     root = above;
   }
   final written = configuration.lastModifiedSync();
-  bool isNewer(String path) {
-    final FileStat(:type, :modified) = FileStat.statSync(path);
-    return type != .notFound && modified.isAfter(written);
-  }
-
-  final text = configuration.readAsStringSync();
-  if (text.contains('"flutterRoot"')) return true;
-  var isNamed = root == own, hasCached = false;
-  const key = '"rootUri"';
-  for (
-    var at = text.indexOf(key);
-    at >= 0;
-    at = text.indexOf(key, at + key.length)
-  ) {
-    final start = text.indexOf('"', at + key.length) + 1;
-    final isCached = text.startsWith('file:', start);
-    // The cache never changes, and is there or not as a whole.
-    if (isCached && hasCached) continue;
-    hasCached |= isCached;
-    final uri = text.substring(start, text.indexOf('"', start));
-    final place = joined(
-      '$root/.dart_tool',
-      isCached ? Uri.parse(uri).toFilePath() : Uri.decodeComponent(uri),
-    );
-    if (place == own) isNamed = true;
-    if (isNewer('$place/pubspec.yaml') || !Directory(place).existsSync()) {
-      return false;
+  final record = File('$root/$_record');
+  if (record.existsSync()) {
+    final recorded = record.lastModifiedSync();
+    if (!recorded.isBefore(written)) {
+      final files = record.readAsStringSync().split('\n');
+      return files.contains('$own/pubspec.yaml') &&
+          files.every((file) => _isAsOf(recorded, file));
     }
   }
-  return isNamed &&
-      !isNewer('$root/pubspec.lock') &&
-      !isNewer('$root/pubspec_overrides.yaml');
+  // Another tool wrote it.
+  final isFresh =
+      _isAsOf(written, '$own/pubspec.yaml') &&
+      (_isAsOf(written, '$root/pubspec.lock') ||
+          !File('$root/pubspec.lock').existsSync());
+  if (isFresh && root == own) return true;
+  final text = configuration.readAsStringSync();
+  return text.contains('"flutterRoot"') ||
+      isFresh && text.contains('"../${own.substring(root.length + 1)}');
+}
+
+/// Whether [file] is there and did not change after [time], or is not there if
+/// a `!` precedes it.
+bool _isAsOf(DateTime time, String file) {
+  if (file.startsWith('!')) return !File(file.substring(1)).existsSync();
+  final FileStat(:type, :modified) = FileStat.statSync(file);
+  return type != .notFound && !modified.isAfter(time);
+}
+
+/// The files that decide which packages there are, on a line each.
+const _record = '.dart_tool/dartc/packages';
+
+/// Writes which files decided about [workspace] and [others].
+void _writeRecord(Workspace workspace, List<Placed> others) {
+  final root = workspace.root, files = ['$root/pubspec.lock'];
+  for (final Member(:path) in workspace.members) {
+    final place = joined(root, path);
+    final overrides = '$place/pubspec_overrides.yaml';
+    files
+      ..add('$place/pubspec.yaml')
+      ..add(File(overrides).existsSync() ? overrides : '!$overrides');
+  }
+  var hasCached = false;
+  for (final Placed(:source, :directory) in others) {
+    // The cache never changes, and is there or not as a whole.
+    if (source is! Local && hasCached) continue;
+    hasCached |= source is! Local;
+    files.add('$directory/pubspec.yaml');
+  }
+  File('$root/$_record')
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(files.join('\n'));
 }
 
 /// The file URI of the directory [path], without a slash at its end.

@@ -68,6 +68,13 @@ void _versions() {
     expect(await get(), ['+ three 1.0.0', '3']);
     package('app', 'app', {'three': hosted()});
     expect(await get(), ['- one', '- two', '1']);
+    // A lock file without packages is one too.
+    package('app', 'app', {});
+    await get();
+    package('app', 'app', {'three': hosted()});
+    await expectLater(get(keepsLock: true), fails(contains('+ three 1.0.0')));
+    File(path('app/pubspec.lock')).deleteSync();
+    expect(await get(keepsLock: true), ['+ three 1.0.0', '1']);
   });
 }
 

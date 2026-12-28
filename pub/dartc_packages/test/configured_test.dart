@@ -36,13 +36,45 @@ void main() {
       age(name, hours: -1);
       expect(isConfigured(app), isTrue, reason: name);
     }
-    // What is written anew without a change counts.
-    age('app/.dart_tool/package_config.json', hours: -2);
-    expect(isConfigured(app), isFalse);
-    await get();
+    // Another tool can write it too, and may write no lock file.
+    File(path('app/.dart_tool/dartc/packages')).deleteSync();
     expect(isConfigured(app), isTrue);
+    age('app/pubspec.lock', hours: 1);
+    expect(isConfigured(app), isFalse);
+    File(path('app/pubspec.lock')).deleteSync();
+    expect(isConfigured(app), isTrue);
+    age('app/pubspec.yaml', hours: 1);
+    expect(isConfigured(app), isFalse);
+    age('app/pubspec.yaml', hours: -1);
+    await get();
     Directory(path('near')).deleteSync(recursive: true);
     expect(isConfigured(app), isFalse);
+  });
+
+  test('files with overrides count, of all members', () async {
+    package('near', 'near', {});
+    package('app', 'app', {}, {
+      'workspace': ['a'],
+    });
+    package('app/a', 'a', {}, {'resolution': 'workspace'});
+    await get();
+    final file = File(path('app/a/pubspec_overrides.yaml'));
+    write('app/a/pubspec_overrides.yaml', '''
+dependency_overrides:
+  near:
+    path: ${path('near')}
+''');
+    file.setLastModifiedSync(DateTime(2000));
+    expect(isConfigured(path('app')), isFalse);
+    expect(await get(), ['+ near 0.0.0', '1']);
+    file.setLastModifiedSync(DateTime(2000));
+    expect(isConfigured(path('app')), isTrue);
+    // A package at an absolute path can change, other than those in the cache.
+    age('near/pubspec.yaml', hours: 1);
+    expect(isConfigured(path('app')), isFalse);
+    age('near/pubspec.yaml', hours: -1);
+    file.deleteSync();
+    expect(isConfigured(path('app')), isFalse);
   });
 
   test('a package in another one is none of its packages', () async {

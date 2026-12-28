@@ -95,10 +95,7 @@ final class const Change({
       if (versions == '') throw FormatException('No version', text);
       Versions.parse(versions);
     } on FormatException {
-      throw PackageFailure(
-        '$text is no package. Name one as http, http@^1.0.0, ../directory or '
-        'https://example.com/repository.git.',
-      );
+      throw PackageFailure('$text is no package. See "dartc add --help".');
     }
     return (name: name, value: versions, isOpen: at < 0);
   }
