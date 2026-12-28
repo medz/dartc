@@ -92,15 +92,16 @@ ValueId _mapPages(
 
 /// The language leaves running out of memory to the implementation.
 void _abort(WordBlock block) {
-  block.end = Stop(block.call(_exhaustHeap, []));
+  block.end = Stop(block.call(exhaustHeap, []));
 }
 
-const _exhaustHeap = Declaration(library: 'dartc:runtime', name: 'exhaustHeap');
+/// Ends the process because there is no memory.
+const exhaustHeap = Declaration(library: 'dartc:runtime', name: 'exhaustHeap');
 
 /// Tells why the process ends. The heap has no memory for a message then, so
 /// the stack holds it, in words that the code writes.
 LirFunction _reportExhausted(PageServices pages) {
-  final f = WordBuilder(_exhaustHeap), b = f.block();
+  final f = WordBuilder(exhaustHeap), b = f.block();
   final text = b.add(StackSpace(_heapExhausted.length));
   for (var i = 0; i < _heapExhausted.length; i += 8) {
     var word = 0;

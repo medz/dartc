@@ -8,6 +8,7 @@ final _toWide = windowsFunction('MultiByteToWideChar');
 final _fromWide = windowsFunction('WideCharToMultiByte');
 final _virtualAllocate = windowsFunction('VirtualAlloc');
 final _virtualFree = windowsFunction('VirtualFree');
+final _virtualQuery = windowsFunction('VirtualQuery');
 final _virtualDiscard = windowsFunction('DiscardVirtualMemory');
 final _processHeap = windowsFunction('GetProcessHeap');
 final _heapAllocate = windowsFunction('HeapAlloc');
@@ -61,6 +62,8 @@ final _serviceCalls = {
   _fromWide: 8,
   _virtualAllocate: 4,
   _virtualFree: 3,
+  _virtualQuery: 3,
+  exhaustHeap: 0,
   _virtualDiscard: 2,
   _processHeap: 0,
   _heapAllocate: 3,

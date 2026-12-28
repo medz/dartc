@@ -16,6 +16,7 @@ final class _ManagedHeap(
     FrameUses? frames,
     Set<Declaration> calls, {
     required bool overcommits,
+    bool commitsOnUse = false,
     bool large = false,
   }) => HeapPlan(
     classes.values,
@@ -26,6 +27,7 @@ final class _ManagedHeap(
         calls.contains(countCollections) || calls.contains(accountExternal),
     handsOn: calls.contains(dropHeap),
     overcommits: overcommits,
+    commitsOnUse: commitsOnUse,
     large: large,
   );
 
@@ -54,6 +56,7 @@ final class _ManagedHeap(
     InitialGrant? grant,
     FeatureSpace? modules,
     MarkingThreads? tracers,
+    required bool commitsOnUse,
     required bool isLarge,
   }) {
     final calls = _entries(used);
@@ -62,6 +65,7 @@ final class _ManagedHeap(
       frames,
       calls,
       overcommits: pages.commit == null,
+      commitsOnUse: commitsOnUse,
       large: isLarge,
     );
     if (calls.isEmpty) return const [];
@@ -128,6 +132,16 @@ const _largeBytes = stressesCollector ? 0 : 1 << 17;
 bool _isLarge(Iterable<Fragment> fragments, MarkingThreads? tracers) =>
     tracers?.most != null ||
     fragments.fold(0, (n, f) => n + f.code.length) >= _largeBytes;
+
+/// Whether a handler of Windows commits the work stack of the heap in parts, as
+/// they come into use.
+bool _commitsOnUse(Target target, Iterable<Fragment> fragments) =>
+    target.kernel == .windows &&
+    fragments.any(
+      (f) =>
+          f.symbol == _serviceSymbol(stackExhausted) &&
+          f.relocations.any((r) => r.symbol == _serviceSymbol(exhaustHeap)),
+    );
 
 /// Threads share the work of a large move in a program that has them for it.
 String _mover(List<Fragment> fragments) {
@@ -216,6 +230,7 @@ _ProgramImage _assembleProgram(
         grant: grant,
         modules: split?.space,
         tracers: tracers,
+        commitsOnUse: _commitsOnUse(target, all),
         isLarge: _isLarge(all, tracers),
       ),
   ];

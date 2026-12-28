@@ -131,6 +131,10 @@ const _line = 64;
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk + _nookBytes;
 const _workEnd = _work + _reserve ~/ _minimum * 8;
 
+/// Where the objects wait in the memory of a heap that a collection has yet to
+/// visit. There is a word for each that could live, but few are ever in use.
+const workStack = (start: _work, end: _workEnd);
+
 /// The heap's first size.
 const _chunk = 1 << 16;
 const _minimumWindow = 8 * _chunk;
@@ -197,6 +201,10 @@ final class HeapPlan(
 
   /// Whether pages take memory from others only once they are used.
   final bool overcommits = true,
+
+  /// Whether the first use of a page of the [workStack] makes it usable, on a
+  /// system where the heap otherwise does so for all that it could need.
+  final bool commitsOnUse = false,
 }) {
   // No root can survive a call. A full trace would yield one free run.
   final bool _rootless =

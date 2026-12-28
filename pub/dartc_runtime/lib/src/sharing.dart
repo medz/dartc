@@ -74,7 +74,11 @@ List<LirFunction> _sharedTracing(
 ) {
   final places = _tracerPlaces(plan);
   return [
-    _Sharing(threads, (places * 8 + (3 << 12) - 1) & -(1 << 12)).build(),
+    _Sharing(
+      threads,
+      (places * 8 + (3 << 12) - 1) & -(1 << 12),
+      commitsOnUse: plan.commitsOnUse,
+    ).build(),
     if (threads.hasRivals) _claimStack(_traceClaim, places * 8 + (1 << 12)),
     _lockOfTrace(),
     _SharedTracer(features, places).build(),
@@ -84,7 +88,11 @@ List<LirFunction> _sharedTracing(
 /// Traces what is on the work stack up to the parameter, if threads can help.
 /// It gives zero, and changes nothing, if they cannot.
 /// Each of them needs [_stackBytes].
-final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
+final class _Sharing(
+  final MarkingThreads threads,
+  final int _stackBytes, {
+  required final bool commitsOnUse,
+}) {
   final f = WordBuilder(_shareTrace);
   late final bool _kernel = threads.host == .linux;
   late final bool _commits = threads.host == .windows;
@@ -127,7 +135,7 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
       claimed = next;
     }
     (ValueId, ValueId)? added;
-    if (_commits) {
+    if (_commits && !commitsOnUse) {
       // The stack has memory for each object, but not for each reference.
       final half = claimed.shiftedRight(size, 1);
       final more = claimed.offset(claimed.sum(base, half), _work);

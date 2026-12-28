@@ -20,6 +20,9 @@ List<LirFunction> _helpers(
         ? windowsStackServices(
             _serviceSymbol,
             isolates: isolates != null,
+            heap: heapServices.keys.any(
+              (id) => called.contains(_serviceSymbol(id)),
+            ),
             arm64: target.architecture == .arm64,
           )
         : stackServices(

@@ -70,6 +70,15 @@ void main() {
     ));
   });
 
+  test('a heap takes room for waiting objects only as they come', () async {
+    const chains = '499999500000\n499999500000\n499999500000\n';
+    await expectResult(await buildByCommand('test/isolates/waiting.dart'), (
+      exitCode: 0,
+      stdout: '999999\ntrue\n$chains$chains',
+      stderr: '',
+    ));
+  });
+
   test('packages are where the configuration says', () async {
     final program = await buildByCommand('test/isolates/packages.dart');
     final work = Directory(
