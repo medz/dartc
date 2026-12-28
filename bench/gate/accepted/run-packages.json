@@ -1,6 +1,6 @@
 {
   "why": "`dartc <package>` finds the program of a package of the project, or gets the package for itself, and asks about names that are close to a command. `run`, `build` and `check` find the program or all files of a project. `run` keeps what it compiled and tells if that is still what it would make. Each part takes between 3 and 9 KB, and 2 KB are the reading of an answer from a terminal.",
   "bytes": {
-    "dartc": 28748
+    "dartc": 28876
   }
 }

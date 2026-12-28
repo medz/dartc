@@ -22,6 +22,8 @@ import 'answers.dart';
 import 'format.dart';
 import 'programs.dart';
 
+import '../tool/seed.dart';
+
 part 'references.dart';
 part 'measurements.dart';
 
@@ -31,13 +33,6 @@ const _usage =
     '       dart run bench/compare.dart --references <before> <notes.md or directory>\n'
     '       dart run bench/compare.dart --references <before> <program> <c> '
     '<assembly> <expected-output> [arguments] [-- <dartc options>]';
-
-/// The command by which [dartc] builds. One from before there were commands
-/// takes none.
-List<String> _commandOf(String dartc) {
-  final help = Process.runSync(dartc, ['build', '--help']).stdout as String;
-  return [if (help.contains('Usage: dartc build ')) 'build'];
-}
 
 typedef _Side = ({String name, String commit, String root, String dartc});
 
@@ -227,7 +222,7 @@ final class _Bootstrap(
   String _build() {
     final output = '${scratch.path}/dartc-build';
     _run(seed, [
-      ..._commandOf(seed),
+      ...buildCommandOf(seed),
       ...['tool/build.dart', '-o', output],
     ], repository);
     return output;
@@ -288,7 +283,7 @@ void _programs(
     for (final side in [before, after]) {
       final out = '${scratch.path}/${program.name}-${side.name}';
       final result = Process.runSync(side.dartc, [
-        ..._commandOf(side.dartc),
+        ...buildCommandOf(side.dartc),
         ...options,
         source,
         '-o',

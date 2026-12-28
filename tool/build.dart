@@ -6,6 +6,7 @@ import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'release.dart' show writeRelease;
+import 'seed.dart';
 
 const _nativeAssets = 'pub/dartc/native';
 
@@ -95,6 +96,7 @@ Future<void> main(List<String> arguments) async {
   final command = _writeCommandEntry(libraries, forTests: forTests);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [
+    if (seeds.isEmpty) 'build' else ...buildCommandOf(seed.first),
     command.path,
     ..._definitions,
     if (forTests) '--enable-asserts',
@@ -147,6 +149,7 @@ Future<void> _writeReleases(
     await _compile(
       [compiler],
       [
+        'build',
         library.path,
         ...definitions,
         '-Ddartc.isolates=false',
@@ -161,6 +164,7 @@ Future<void> _writeReleases(
     await _compile(
       [compiler],
       [
+        'build',
         command.path,
         ...definitions,
         '--target=$label',
@@ -179,7 +183,7 @@ Future<void> _writeReleases(
 /// and how large the output is.
 Future<void> _compile(List<String> compiler, List<String> arguments) async {
   final watch = Stopwatch()..start();
-  await _run(compiler.first, [...compiler.skip(1), 'build', ...arguments]);
+  await _run(compiler.first, [...compiler.skip(1), ...arguments]);
   final output = File(arguments[arguments.indexOf('-o') + 1]);
   final seconds = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
   final mib = (output.lengthSync() / (1 << 20)).toStringAsFixed(1);

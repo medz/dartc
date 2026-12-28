@@ -2,6 +2,7 @@ import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 
 import 'package:dartc/compiler_api.dart' show writeOutput;
+import 'package:dartc_packages/yaml.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:dartc_syntax/dartc_syntax.dart';
 
@@ -29,8 +30,11 @@ String wholeOf(String root) {
             : '$uri';
         text.writeln('import ${jsonEncode(target).replaceAll(r'$', r'\$')};');
       } else if (entity is Directory) {
-        final isLeftOut = File('$path/pubspec.yaml').existsSync()
-            ? packages.of(uri)?.root != uri
+        final pubspec = File('$path/pubspec.yaml');
+        final isLeftOut = pubspec.existsSync()
+            ? packages.of(uri)?.root != uri ||
+                  valueInYaml(pubspec.readAsStringSync(), 'resolution') !=
+                      'workspace'
             : name == 'build' &&
                   File('${directory.path}/pubspec.yaml').existsSync();
         if (!isLeftOut) visit(entity);

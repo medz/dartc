@@ -75,10 +75,8 @@ void _offer(
   }),
 );
 
-const _app = '''
-name: app
-environment: {sdk: ^3.14.0}
-''';
+const _environment = 'environment: {sdk: ^3.14.0}\n';
+const _app = 'name: app\n$_environment';
 
 void main() {
   group('dartc', () {
@@ -238,7 +236,13 @@ Future<void> _project() async {
 }
 
 Future<void> _whole() async {
-  _write('app/pubspec.yaml', '$_app\nworkspace: [pub/member]\n');
+  _write('app/pubspec.yaml', '''
+$_app
+workspace: [pub/member]
+dependencies: {vendored: {path: vendored}}
+''');
+  _write('app/vendored/pubspec.yaml', 'name: vendored\n$_environment');
+  _write('app/vendored/tool/a.dart', 'int a = "of a dependency";');
   _write('app/pub/member/pubspec.yaml', '''
 name: member
 environment: {sdk: ^3.14.0}
@@ -253,7 +257,7 @@ resolution: workspace
   _write('app/pub/member/build/a.dart', 'int a = "built";');
   _write('app/example/pubspec.yaml', 'name: example');
   _write('app/example/a.dart', 'int a = "of another package";');
-  expect(await _dartc(['check']), (0, '', ''));
+  expect(await _dartc(['check']), (0, '', '1 package is installed.\n'));
   _write(r'app/tool/build/$a.dart', 'int a = "tool";');
   _write('app/pub/member/lib/member.dart', 'int a = "member";');
   final (code, _, errors) = await _dartc(['check']);
