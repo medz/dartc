@@ -38,6 +38,7 @@ void main() {
   });
   group('arguments', _arguments);
   group('commands', _commands);
+  test('the packages of a program are got', _packages);
   group('a process', _process);
   group('files', _files);
   group('requests', _requests);
@@ -75,6 +76,9 @@ void _arguments() {
     (['a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
     (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
     (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
+    (['pub'], 'Usage: dartc pub get '),
+    (['pub', 'add'], 'dartc pub does not know add.'),
+    (['pub', 'get', '--fast'], 'dartc pub does not know --fast.'),
     (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
     (['a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
@@ -187,6 +191,38 @@ void main(List<String> arguments) {
       matches(RegExp(r'ms  translate\n(.*\n)*.* ms  in all')),
     );
   });
+}
+
+Future<void> _packages() async {
+  final before = Directory.current;
+  addTearDown(() => Directory.current = before);
+  File('${_work.path}/near/pubspec.yaml')
+    ..createSync(recursive: true)
+    ..writeAsStringSync('name: near\nenvironment: {sdk: ^3.14.0}\n');
+  File('${_work.path}/near/lib/near.dart')
+    ..createSync(recursive: true)
+    ..writeAsStringSync('const near = 3;');
+  File('${_work.path}/pubspec.yaml').writeAsStringSync('''
+name: app
+environment:
+  sdk: ^3.14.0
+dependencies:
+  near:
+    path: near
+''');
+  Directory.current = _work;
+  final refused = await _command(['pub', 'get', '--enforce-lockfile']);
+  expect((refused.code, refused.output), (1, ''));
+  expect(refused.errors, contains('+ near 0.0.0'));
+  expect(await _command(['pub', 'get']), (
+    code: 0,
+    output: '+ near 0.0.0\n1 package is ready.\n',
+    errors: '',
+  ));
+  final source = _source(
+    "import 'package:near/near.dart';\nint value = near;\n",
+  );
+  expect(await _command(['check', source]), (code: 0, output: '', errors: ''));
 }
 
 void _files() {

@@ -169,6 +169,7 @@ String get usage {
   for (final command in Command.values) {
     _describe(text, command.name, command.summary);
   }
+  _describe(text, 'pub', 'Get the packages that a program depends on.');
   text.write('\nOptions:\n');
   _describe(text, _help, 'Show this help, or that of a command.');
   _describe(text, '--version', 'Show the version of dartc.');

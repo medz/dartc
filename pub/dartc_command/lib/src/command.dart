@@ -6,11 +6,11 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show AssetDemands, AssetFailure, ProgramModules, runBuildHooks;
-import 'package:dartc_packages/dartc_packages.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
 import 'options.dart';
+import 'pub.dart';
 import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
@@ -41,25 +41,8 @@ Future<int> runCommand(
     case '--version':
       output.writeln('dartc $_version');
       return 0;
-    case 'fetch' when arguments.length > 1:
-      final server = Hosted(
-        Uri.parse(Platform.environment['PUB_HOSTED_URL'] ?? 'https://pub.dev'),
-      );
-      try {
-        output.writeln(
-          await server.fetch(
-            arguments[1],
-            arguments.elementAtOrNull(2),
-            Hosted.cacheOf(Platform.environment),
-          ),
-        );
-        return 0;
-      } on Exception catch (failure) {
-        errors.writeln(failure);
-        return 1;
-      } finally {
-        server.close();
-      }
+    case 'pub':
+      return runPub(arguments.sublist(1), output, errors);
   }
   var writesJson = false;
   try {

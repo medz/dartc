@@ -7,7 +7,7 @@ import 'package:tls/tls.dart';
 /// A connection on which this waits, so that nothing else is needed. Those who
 /// want several at once open each in an isolate.
 final class Connection._(final RawSynchronousSocket _socket) {
-  Connection.to(String host, int port)
+  new to(String host, int port)
     : this._(RawSynchronousSocket.connectSync(host, port));
 
   TlsClient? _side;
@@ -48,7 +48,9 @@ final class Connection._(final RawSynchronousSocket _socket) {
     final count = _socket.readIntoSync(_buffer);
     count == 0
         ? side.finish()
-        : side.add(Uint8List.fromList(Uint8List.sublistView(_buffer, 0, count)));
+        : side.add(
+            Uint8List.fromList(Uint8List.sublistView(_buffer, 0, count)),
+          );
   }
 
   void send(Uint8List bytes) {

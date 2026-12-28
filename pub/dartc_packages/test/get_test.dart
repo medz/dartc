@@ -1,0 +1,266 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dartc_packages/dartc_packages.dart';
+import 'package:test/test.dart';
+
+import 'support/server.dart';
+
+late PackageServer server;
+late Directory work;
+
+String path(String name) => '${work.path}/$name';
+String read(String name) => File(path(name)).readAsStringSync();
+void write(String name, String text) => File(path(name))
+  ..createSync(recursive: true)
+  ..writeAsStringSync(text);
+
+/// Writes a package that depends on [needs].
+void package(
+  String at,
+  String name,
+  Map<String, Object?> needs, [
+  Map<String, Object?> more = const {},
+]) => write(
+  '$at/pubspec.yaml',
+  jsonEncode({
+    'name': name,
+    'environment': {'sdk': '^3.14.0'},
+    'dependencies': needs,
+    ...more,
+  }),
+);
+Object hosted([String version = 'any']) => {
+  'hosted': server.url,
+  'version': version,
+};
+
+Future<List<String>> get({String at = 'app', bool keepsLock = false}) async {
+  final output = StringBuffer();
+  await getPackages(
+    path(at),
+    language: '3.14',
+    keepsLock: keepsLock,
+    output: output,
+    cache: path('cache'),
+  );
+  return const LineSplitter().convert('$output');
+}
+
+Matcher fails(Object message) =>
+    throwsA(isA<Exception>().having((it) => '$it', 'text', message));
+
+/// The root of each package, and its version of the language.
+Map<String, (String, String)> configured([String at = 'app']) => {
+  for (final package
+      in (jsonDecode(read('$at/.dart_tool/package_config.json'))
+              as Map<String, Object?>)['packages']!
+          as List<Object?>)
+    if (package case {
+      'name': final String name,
+      'rootUri': final String root,
+      'languageVersion': final String language,
+    })
+      name: (root, language),
+};
+
+void main() {
+  setUp(() async {
+    server = await PackageServer.start();
+    // What a system calls its directory for this can be a link.
+    final made = Directory.systemTemp.createTempSync('dartc_packages_');
+    work = Directory(made.resolveSymbolicLinksSync());
+  });
+
+  tearDown(() async {
+    await server.close();
+    work.deleteSync(recursive: true);
+  });
+
+  group('versions', _versions);
+  group('servers', _servers);
+  group('workspaces', _workspaces);
+  test('packages at a path and in a repository', _sources, testOn: '!windows');
+}
+
+void _versions() {
+  test('gets packages, and later only those that are new', () async {
+    server
+      ..add('one', '1.0.0')
+      ..add('one', '1.1.0', dependencies: {'two': '^1.0.0'})
+      ..add('two', '1.0.0', sdk: '>=2.12.0 <3.0.0')
+      ..add('two', '1.1.0', sdk: '^3.15.0')
+      ..add('two', '1.2.0', isRetracted: true);
+    package('app', 'app', {'one': hosted('^1.0.0')});
+    expect(await get(), [
+      '+ one 1.1.0',
+      '+ two 1.0.0',
+      '2 packages are ready.',
+    ]);
+    final host = server.url
+        .replaceFirst('http://', '')
+        .replaceFirst(':', '%58');
+    expect(
+      read('cache/hosted/$host/one-1.1.0/lib/one.dart'),
+      contains('1.1.0'),
+    );
+    final roots = configured();
+    expect(roots['app'], ('../', '3.14'));
+    expect(roots['two']!.$2, '2.12');
+    expect(
+      Directory.fromUri(Uri.parse(roots['two']!.$1)).path,
+      endsWith('two-1.0.0'),
+    );
+    final lock = read('app/pubspec.lock');
+    expect(lock, contains('dependency: "direct main"'));
+    expect(lock, endsWith('sdks:\n  dart: ">=3.14.0 <4.0.0"\n'));
+
+    // What the lock file names is here, so nobody is asked.
+    server
+      ..asked.clear()
+      ..add('one', '1.2.0');
+    expect(await get(keepsLock: true), ['2 packages are ready.']);
+    expect(server.asked, isEmpty);
+    // On another machine only the archives are missing.
+    Directory(path('cache')).deleteSync(recursive: true);
+    expect(await get(), ['2 packages are ready.']);
+    expect(read('app/pubspec.lock'), lock);
+
+    server.add('three', '1.0.0');
+    package('app', 'app', {'one': hosted('^1.0.0'), 'three': hosted()});
+    await expectLater(get(keepsLock: true), fails(contains('+ three 1.0.0')));
+    expect(read('app/pubspec.lock'), lock);
+    expect(await get(), ['+ three 1.0.0', '3 packages are ready.']);
+    package('app', 'app', {'three': hosted()});
+    expect(await get(), ['- one', '- two', '1 package is ready.']);
+  });
+}
+
+void _servers() {
+  test('takes no archive that is not what it should be', () async {
+    server
+      ..add('changed', '1.0.0', digest: '0' * 64)
+      ..add('outside', '1.0.0', archive: archiveOf({'../evil': ''}))
+      ..add('linked', '1.0.0', archive: archiveOf({'link': ''}, type: '2'))
+      ..add('cut', '1.0.0', archive: archiveOf({'a': 'b'}).sublist(0, 40));
+    for (final (name, message) in [
+      ('changed', 'is not the expected one'),
+      ('outside', 'a file with the name "../evil"'),
+      ('linked', 'a link or a device'),
+      ('cut', 'cut 1.0.0'),
+    ]) {
+      package('app', 'app', {name: hosted()});
+      await expectLater(get(), fails(contains(message)), reason: name);
+    }
+    final left = Directory(path('cache')).listSync(recursive: true);
+    expect(left.whereType<File>(), isEmpty);
+    expect(File(path('app/pubspec.lock')).existsSync(), false);
+  });
+
+  test(
+    'asks again where a server is busy, and tells what is missing',
+    () async {
+      server
+        ..add('one', '1.0.0')
+        ..refusals = 2;
+      package('app', 'app', {'one': hosted()});
+      expect(await get(), ['+ one 1.0.0', '1 package is ready.']);
+      package('app', 'app', {'none': hosted()});
+      await expectLater(get(), fails('${server.url} has no package none.'));
+      package('app', 'app', {'one': hosted('^2.0.0')});
+      await expectLater(
+        get(),
+        fails(contains('there is no version of one from ${server.url} ^2.0.0')),
+      );
+      package('app', 'app', {
+        'flutter': {'sdk': 'flutter'},
+      });
+      await expectLater(get(), fails(contains('of the flutter SDK')));
+      package('app', 'app', {'../evil': 'any'});
+      await expectLater(get(), fails(contains('no name of a package')));
+    },
+  );
+}
+
+void _workspaces() {
+  test('a workspace shares versions, and an override wins', () async {
+    server
+      ..add('one', '1.0.0')
+      ..add('one', '2.0.0')
+      ..add('one', '3.0.0');
+    package('app', 'root', {}, {
+      'workspace': ['pub/*', 'tool'],
+      'dependency_overrides': {'one': hosted('2.0.0')},
+    });
+    const member = {'resolution': 'workspace'};
+    package('app/pub/a', 'a', {'one': hosted('^1.0.0'), 'b': 'any'}, member);
+    package('app/pub/b', 'b', {'one': hosted('^3.0.0')}, member);
+    package('app/tool', 'tools', {}, member);
+    expect(await get(at: 'app/pub/b'), ['+ one 2.0.0', '1 package is ready.']);
+    expect(read('app/pubspec.lock'), contains('"direct overridden"'));
+    expect(configured()['b'], ('../pub/b', '3.14'));
+    expect(configured().keys, ['a', 'b', 'one', 'root', 'tools']);
+    expect(jsonDecode(read('app/pub/a/.dart_tool/pub/workspace_ref.json')), {
+      'workspaceRoot': '../../../..',
+    });
+
+    // The file beside a pubspec.yaml is for what stays on one machine.
+    write(
+      'app/pubspec_overrides.yaml',
+      jsonEncode({
+        'dependency_overrides': {'one': hosted('3.0.0')},
+      }),
+    );
+    expect(await get(), ['> one 3.0.0 (was 2.0.0)', '1 package is ready.']);
+  });
+}
+
+Future<void> _sources() async {
+  server.add('one', '1.0.0');
+  package('near', 'near', {'one': hosted()});
+  package('repository/a', 'a', {
+    'b': {'path': '../b'},
+  });
+  package('repository/b', 'b', {});
+  String git(List<String> arguments) {
+    final result = Process.runSync('git', [
+      ...['-C', path('repository')],
+      ...['-c', 'user.name=test', '-c', 'user.email=test@example.com'],
+      ...arguments,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    return (result.stdout as String).trim();
+  }
+
+  String commit(String message) {
+    git(['add', '.']);
+    git(['commit', '--quiet', '-m', message]);
+    return git(['rev-parse', 'HEAD']);
+  }
+
+  git(['init', '--quiet', '--initial-branch=main']);
+  final first = commit('first');
+  final url = '${Uri.directory(path('repository'))}';
+  package('app', 'app', {
+    'near': {'path': '../near'},
+    'a': {
+      'git': {'url': url, 'ref': 'main', 'path': 'a'},
+    },
+  });
+  expect(await get(), [
+    for (final name in ['a 0.0.0', 'b 0.0.0', 'near 0.0.0', 'one 1.0.0'])
+      '+ $name',
+    '4 packages are ready.',
+  ]);
+  expect(configured()['near'], ('../../near', '3.14'));
+  expect(configured()['b']!.$1, endsWith('/git/repository-$first/b'));
+  expect('resolved-ref: '.allMatches(read('app/pubspec.lock')), hasLength(2));
+
+  // A branch that goes on changes nothing until somebody asks for that.
+  write('repository/b/lib/b.dart', '');
+  final second = commit('second');
+  expect(await get(), ['4 packages are ready.']);
+  File(path('app/pubspec.lock')).deleteSync();
+  await get();
+  expect(configured()['b']!.$1, endsWith('/git/repository-$second/b'));
+}

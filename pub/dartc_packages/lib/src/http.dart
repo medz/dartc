@@ -18,29 +18,26 @@ final class Client(final Map<String, String> _environment) {
     }
   }
 
-  /// What is at [uri], also where that sends to.
-  Future<Uint8List> get(Uri uri, {String accept = '*/*'}) async {
+  /// What a server answers about [uri], or about where that sends to.
+  Future<Answer> get(Uri uri, {required String accept}) async {
     var at = uri;
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 6; i++) {
       final answer = await _ask(at, accept);
-      switch (answer.status) {
-        case 200:
-          return answer.body;
-        case 301 || 302 || 303 || 307 || 308 when answer.location != null:
-          final next = at.resolve(answer.location!);
-          if (at.isScheme('https') && !next.isScheme('https')) {
-            throw HttpException('$at sends to $next, which is not secure');
-          }
-          at = next;
-        default:
-          throw HttpException('$at answers with ${answer.status}');
+      final location = answer.location;
+      final sendsOn = const {301, 302, 303, 307, 308}.contains(answer.status);
+      if (!sendsOn || location == null) return answer;
+      final next = at.resolve(location);
+      if (at.isScheme('https') && !next.isScheme('https')) {
+        throw HttpException('$at sends to $next, which is not secure');
       }
+      at = next;
     }
     throw HttpException('$uri sends to too many others');
   }
 
   Future<Answer> _ask(Uri uri, String accept) async {
-    final path = '${uri.path.isEmpty ? '/' : uri.path}'
+    final path =
+        '${uri.path.isEmpty ? '/' : uri.path}'
         '${uri.hasQuery ? '?${uri.query}' : ''}';
     final request = ascii.encode(
       'GET $path HTTP/1.1\r\nHost: ${_authority(uri)}\r\n'
@@ -105,11 +102,11 @@ final class Client(final Map<String, String> _environment) {
 
   /// The proxy that the environment names for [uri], as for curl.
   Uri? _proxyOf(Uri uri) {
-    String? named(String name) => switch (_environment[name] ??
-        _environment[name.toUpperCase()]) {
-      null || '' => null,
-      final value => value,
-    };
+    String? named(String name) =>
+        switch (_environment[name] ?? _environment[name.toUpperCase()]) {
+          null || '' => null,
+          final value => value,
+        };
     final proxy = named('${uri.scheme}_proxy') ?? named('all_proxy');
     if (proxy == null) return null;
     for (final part in (named('no_proxy') ?? '').split(',')) {

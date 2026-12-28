@@ -1,8 +1,11 @@
+/// Reads the YAML of packages.
+library;
+
 /// The value of the top-level [key] of the YAML mapping in [text], or null if
 /// it has none: a `Map<String, Object?>`, a `List<Object?>`, a [String], a
 /// [num], a [bool] or null, by YAML's core schema.
 ///
-/// This reads what a `pubspec.yaml` uses to configure hooks: mappings and
+/// This reads what a `pubspec.yaml` or a lock file uses: mappings and
 /// sequences, in lines or in brackets, and every style of scalar. It passes
 /// over the values of other keys unread. Throws a [FormatException] at anything
 /// else, such as an anchor or a tag, rather than give another value for it.

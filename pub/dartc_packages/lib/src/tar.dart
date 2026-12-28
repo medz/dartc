@@ -104,8 +104,12 @@ String? _pathOf(Uint8List records) {
   var at = 0;
   while (at < records.length) {
     final space = records.indexOf(0x20, at);
-    final length = space < 0 ? null : int.tryParse(_text(records, at, space - at));
-    if (length == null || length <= space - at || at + length > records.length) {
+    final length = space < 0
+        ? null
+        : int.tryParse(_text(records, at, space - at));
+    if (length == null ||
+        length <= space - at ||
+        at + length > records.length) {
       throw const FormatException('The archive has a damaged header');
     }
     final line = _text(records, space + 1, at + length - space - 2);

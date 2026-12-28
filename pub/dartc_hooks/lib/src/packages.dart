@@ -66,7 +66,7 @@ Packages? packagesOf(String program, {bool isTest = false}) {
     if (at.path == '/') break;
   }
   if (hasPubspec) {
-    throw AssetFailure('No .dart_tool/package_config.json; run dart pub get.');
+    throw AssetFailure('No .dart_tool/package_config.json; run dartc pub get.');
   }
   return null;
 }

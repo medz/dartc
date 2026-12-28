@@ -1,4 +1,4 @@
-import 'package:dartc_hooks/src/yaml.dart';
+import 'package:dartc_packages/yaml.dart';
 import 'package:test/test.dart';
 
 /// What [text] gives for `hooks`, which it has below another key.
