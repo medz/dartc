@@ -1,0 +1,7 @@
+{
+  "why": "A program that records stack traces prints the one of an error that nothing catches. Any other program does not change by a byte. The compiler holds what writes both reports.",
+  "bytes": {
+    "dartc": 728,
+    "medium": 112
+  }
+}

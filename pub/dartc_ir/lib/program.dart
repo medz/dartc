@@ -93,7 +93,8 @@ final class ProgramFacts({
   /// Whether some code can read the trace of a throw.
   required final bool readsTraces,
 
-  /// Whether the report of an error that ends the program has its trace.
+  /// Whether the program records traces even if none of its code reads one, for
+  /// the report of what ends it.
   required final bool tracesErrors,
 
   /// Whether each isolate has what others keep at one place for the process.

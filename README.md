@@ -134,9 +134,11 @@ dartc check hello.dart
 Ctrl-C reaches the program that runs. dartc waits until it has ended, and deletes
 what it built.
 
-An error that nothing catches ends the program with its text, and with `dartc run`
-and `dartc test` also with its stack trace. A program from `dartc build` prints only
-the text in its main isolate, which keeps it small.
+An error that nothing catches ends the program with its text and, with `dartc run`
+and `dartc test`, its stack trace. A program from `dartc build` prints the trace too
+if it records traces anyway, as one with `async` functions or `catch (error, trace)`
+does. A failed cast or null check may still print only its text there. Any other
+program prints only the text, which keeps it small.
 
 `dartc test` compiles the tests of a package, which use `package:test`, and runs
 each file in a process of its own:
