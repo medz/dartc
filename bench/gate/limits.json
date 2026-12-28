@@ -6,7 +6,7 @@
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 1784584
+      "lowest": 1783936
     },
     "dartc": {
       "start": 6049652,
@@ -34,11 +34,11 @@
     },
     "record_map": {
       "start": 10168,
-      "lowest": 9784
+      "lowest": 9528
     },
     "record_set": {
       "start": 22080,
-      "lowest": 20384
+      "lowest": 20016
     },
     "record_sum": {
       "start": 24400,
