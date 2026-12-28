@@ -33,6 +33,9 @@ int64_t busy(Local local, int64_t n) {
       "xor %%ebx, %%ebx\n xor %%r12d, %%r12d\n xor %%r13d, %%r13d\n"
       "xor %%r14d, %%r14d\n xor %%r15d, %%r15d"
       ::: "rbx", "r12", "r13", "r14", "r15", "cc");
+#ifdef _WIN32
+  __asm__ volatile("xor %%esi, %%esi\n xor %%edi, %%edi" ::: "rsi", "rdi", "cc");
+#endif
 #elif defined(__aarch64__)
   __asm__ volatile(
       "mov x19, #0\n mov x20, #0\n mov x21, #0\n mov x22, #0\n mov x23, #0\n"

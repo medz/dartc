@@ -31,7 +31,10 @@ int integerFrameBound(LirFunction body, RegisterFile registers) {
         pass(registers.arguments(arguments.length, signature));
         pass(registers.results(signature));
       }
-      if (op is CallDirect && (op.capture?.isNotEmpty ?? true)) captures = true;
+      if (op is CallDirect && (op.capture?.isNotEmpty ?? true) ||
+          RegisterAllocation._leadsBack(op)) {
+        captures = true;
+      }
     }
   }
   // Captured words can be live in the caller alone. The map has

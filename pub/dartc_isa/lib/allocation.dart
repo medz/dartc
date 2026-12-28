@@ -337,7 +337,7 @@ base class RegisterAllocation(
   }
 
   /// Whether [call] is one of C during which C can call the program.
-  static bool _leadsBack(CallOp call) =>
+  static bool _leadsBack(WordOp call) =>
       call is CallAddress && call.through != null && call.effects.collects;
 
   /// How often [value] is used.
