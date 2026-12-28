@@ -269,8 +269,10 @@ final class _Catalog(
         final place = joined(directory, path);
         final found = Directory(place);
         if (found.existsSync()) {
+          final end = Platform.pathSeparator;
           final whole = Directory(directory).resolveSymbolicLinksSync();
-          if (!found.resolveSymbolicLinksSync().startsWith(whole)) {
+          final real = found.resolveSymbolicLinksSync();
+          if (!'$real$end'.startsWith('$whole$end')) {
             throw PackageFailure('$package leads out of its repository.');
           }
         }

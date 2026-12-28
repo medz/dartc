@@ -413,9 +413,13 @@ Future<void> _sources() async {
   if (!Platform.isWindows) await _links(url, commit);
 }
 
-Future<void> _links(String url, void Function(String) commit) async {
-  Link(path('repository/c')).createSync(path('far'));
-  commit('fourth');
+Future<void> _links(String url, String Function(String) commit) async {
+  Link(path('repository/c')).createSync(path('alias'));
+  final fourth = commit('fourth');
+  // Not even to what has a longer name than the repository.
+  final beside = 'cache/git/repository-$fourth-beside';
+  package(beside, 'far', {});
+  Link(path('alias')).createSync(path(beside));
   package('app', 'app', {
     'far': {
       'git': {'url': url, 'path': 'c'},
