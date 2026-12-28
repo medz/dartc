@@ -213,4 +213,22 @@ void _upgradesOnly() {
     );
     expect(read('app/pubspec.yaml'), root);
   });
+
+  test('leaves the versions of a package in the workspace', () async {
+    write('app/pubspec.yaml', '${_pubspec()}workspace: [a, b]\n');
+    final a = _pubspec('dependencies:\n  b: ^1.0.0\n');
+    for (final (name, text) in [
+      ('a', a),
+      ('b', '${_pubspec()}version: 2.0.0\n'),
+    ]) {
+      write(
+        'app/$name/pubspec.yaml',
+        '${text.replaceFirst('app', name)}resolution: workspace\n',
+      );
+    }
+    await expectLater(
+      get(change: const Change(upgraded: [], goesBeyond: true)),
+      fails(contains('b ^1.0.0')),
+    );
+  });
 }
