@@ -238,6 +238,48 @@ void everywhere() {
   print(compared(wide, Float64x2(double.nan, -0.0)).toSet());
 }
 
+/// Where [list], which has [other] and [a] twice each, finds [b], and how many
+/// values are left in a set, first without [b] and then with it.
+String found<T extends Object>(List<T> list, T other, T a, T b) {
+  list.setAll(0, [other, a, other, a]);
+  final all = {
+    for (final List<T> l in [list, list.toList(), list.toList(growable: false)])
+      (
+        l.contains(b),
+        l.indexOf(b),
+        l.lastIndexOf(b),
+        l.indexOf(b, 2),
+        l.toSet().length,
+        {...l, b}.length,
+        l.toSet().contains(b) && isSame(l[1], b),
+      ),
+  };
+  return all.join(' and ');
+}
+
+/// Lists and sets go by the same equality as `==`, `identical` and `hashCode`.
+void searched() {
+  final one = Float32x4.splat(1), none = Float32x4.splat(double.nan);
+  final zero = Float32x4.zero(), singles = Float32x4List(4);
+  print(found(singles, zero, one, Float32x4(1, 1, 1, 1)));
+  print(found(singles, zero, one.withX(1), one));
+  print(found(singles, zero, none, Float32x4.splat(double.nan)));
+  print(found(singles, one, zero, -zero));
+  print(found(singles, one, zero, zero.withW(-0.0)));
+  final ints = Int32x4List(4), four = Int32x4(1, 2, 3, 4);
+  print(found(ints, Int32x4.zero(), four, four.withX(1)));
+  print(found(ints, Int32x4.zero(), four, four.withW(5)));
+  final set = Int32x4.bool(true, false, true, false);
+  print(found(ints, four, set, set.withFlagY(false)));
+  print(found(ints, four, set, set.withFlagY(true)));
+  final wide = Float64x2List(4), two = Float64x2(1, 2);
+  print(found(wide, Float64x2.zero(), two, two.withY(2)));
+  print(found(wide, two, Float64x2(double.nan, 0), Float64x2(double.nan, 0)));
+  print(
+    found(wide, two, Float64x2(double.nan, 0), Float64x2(double.nan, -0.0)),
+  );
+}
+
 Stream<Float32x4> placesOf(Body b) async* {
   for (var i = 0; i < 3; i++) {
     b.step();
@@ -292,6 +334,7 @@ void main() async {
   closures();
   identities();
   everywhere();
+  searched();
   await suspended();
   collected();
 }

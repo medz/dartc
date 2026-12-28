@@ -1,6 +1,10 @@
 ## [0.9.3](https://github.com/medz/dartc/compare/v0.9.2...v0.9.3) — 2026-12-28
 
-Fixes calls of C with a `String` or another specific type as a `Handle` and `for` loops with a comma after the last update, neither of which compiled, gives functions their names in text again and prints the stack traces of uncaught errors.
+Fixes calls of C with a `String` or another specific type as a `Handle` and `for` loops with a comma after the last update, neither of which compiled, gives functions their names in text again and prints the stack traces of uncaught errors. Vectors with the same bits are now equal, so a set merges them.
+
+### ⚠️ Breaking changes
+
+- **Two `Float32x4`, `Int32x4` or `Float64x2` values with the same bits are now equal and `identical`.** Each used to be an object of its own that only equaled itself. A set now keeps one of them, a map or an `Expando` takes them for one key, and `contains`, `indexOf` and `lastIndexOf` find one by its value. One with a NaN equals itself, while `0.0` and `-0.0` differ. A `WeakReference` to one is never cleared, and a `Finalizer` for one is never called. A program that has to tell equal ones apart can keep each in an object of its own class ([#956](https://github.com/medz/dartc/pull/956), [#967](https://github.com/medz/dartc/pull/967)).
 
 ### ✨ New
 
@@ -31,7 +35,6 @@ Fixes calls of C with a `String` or another specific type as a `Handle` and `for
 - **The text of a function is its declaration**, such as `void top()`, `static void Pages.home()` or `int <closure>(String)`. Since 0.8.0 it was only `Closure`. A function that a program shows only inside an object whose type does not tell of it is `Function` alone ([#933](https://github.com/medz/dartc/issues/933), [#943](https://github.com/medz/dartc/issues/943)).
 - **The text of a function type is written as in Dart.** `runtimeType`, errors of types and the text of a type say `int Function(String)` where they said `(String) => int` ([#943](https://github.com/medz/dartc/issues/943)).
 - **`dartc run` and `dartc test` print the stack trace of an error that nothing catches**, also for an error of a future or a timer. The main isolate printed only the text of the error ([#960](https://github.com/medz/dartc/pull/960)).
-- **Two reads of one element of a `Float32x4List` are equal and `identical`**, as with the lists of `Int32x4` and `Float64x2`. Values of these types compare by their bits, also in maps, sets and an `Expando`: one with a NaN equals itself, while `0.0` and `-0.0` differ. A `WeakReference` to one is never cleared, and a `Finalizer` for one is never called ([#956](https://github.com/medz/dartc/pull/956), [#967](https://github.com/medz/dartc/pull/967)).
 
 ## [0.9.2](https://github.com/medz/dartc/compare/v0.9.1...v0.9.2) — 2026-12-27
 

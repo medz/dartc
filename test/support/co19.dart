@@ -282,8 +282,8 @@ final _contrary = {
   'LanguageFeatures/Patterns/Exhaustiveness/exhaustiveness_sealed_A02_t05.dart':
       _secondSwitch,
   // Type.toString in dart:core's type.dart.
-  'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
-      'expects a format of Type.toString, which has no guaranteed one',
+  'LanguageFeatures/Constructor-tear-offs/summary_A03_t04.dart': _typeText,
+  'LanguageFeatures/Patterns/type_inference_A05_t01.dart': _typeText,
   // A dynamic value for a FutureOr<T>? makes T Object, which has no null.
   // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L896-L903
   'LibTest/async/Future/Future.value_A01_t01.dart': _dynamicFuture,
@@ -302,6 +302,24 @@ final _contrary = {
   // String.compareTo in dart:core's string.dart.
   'LibTest/core/String/compareTo_A01_t01.dart':
       'expects -1 and 1, where only the sign is guaranteed',
+  // All constructors of Float32x4, Int32x4 and Float64x2 are factories, and a
+  // factory gives what its body returns, which can be an object that was there
+  // before. So two with the same bits can be one object, which by Object.== in
+  // dart:core's object.dart equals itself. What withX and its like call new has
+  // the lanes asked for, and nothing says that it is no other one with them.
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12448-L12456
+  for (final lane in ['W', 'X', 'Y', 'Z']) ...{
+    '${_typedData}Float32x4/with${lane}_A01_t01.dart': _sameLanes,
+    '${_typedData}Int32x4/with${lane}_A01_t01.dart': _sameLanes,
+    '${_typedData}Int32x4/withFlag${lane}_A01_t01.dart': _sameLanes,
+  },
+  '${_typedData}Float32x4/operator_equality_A01_t01.dart': _sameLanes,
+  '${_typedData}Float64x2/operator_equality_A01_t01.dart': _sameLanes,
+  for (final list in ['Float32x4List', 'Float64x2List', 'Int32x4List'])
+    for (final member in ['contains', 'indexOf', 'lastIndexOf', 'toSet'])
+      '$_typedData$list/${member}_A01_t01.dart': _sameLanes,
+  '${_typedData}Float32x4List/indexOf_A02_t01.dart': _sameLanes,
+  '${_typedData}Float32x4List/lastIndexOf_A02_t01.dart': _sameLanes,
   // The others are declared in dart:io and dart:_http. Directory.delete:
   // a link that resolves to a directory counts as one, and goes.
   'LibTest/io/Directory/delete_A02_t05.dart': _linkedDirectory,
@@ -335,6 +353,10 @@ final _contrary = {
       'expects an error that one side adds to reach the other',
 };
 
+const _typedData = 'LibTest/typed_data/';
+const _sameLanes = 'expects two values with the same lanes to be two objects';
+const _typeText =
+    'expects a format of Type.toString, which has no guaranteed one';
 const _linkedDirectory =
     'expects a directory not to be found or deleted through a link to it';
 const _dynamicFuture =
