@@ -31,8 +31,9 @@ void unpackTar(Uint8List archive, String directory) {
       case 0x4c: // L: the same of GNU tar
         longName = _text(content, 0, size);
         continue;
-      case 0x67: // g: nothing about names
-        continue;
+      case 0x67: // g: the same for all that follow
+        if (_pathOf(content) == null) continue;
+        throw const FormatException('The archive has one name for all files');
       case 0x35: // 5: a directory, made for its files
         break;
       case 0 || 0x30:
@@ -114,6 +115,9 @@ String? _pathOf(Uint8List records) {
     }
     final line = _text(records, space + 1, at + length - space - 2);
     if (line.startsWith('path=')) path = line.substring(5);
+    if (line.startsWith('size=')) {
+      throw const FormatException('The archive has a file with two sizes');
+    }
     at += length;
   }
   return path;

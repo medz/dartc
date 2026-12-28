@@ -142,16 +142,39 @@ void _servers() {
       ..add('changed', '1.0.0', digest: '0' * 64)
       ..add('outside', '1.0.0', archive: archiveOf({'../evil': ''}))
       ..add('linked', '1.0.0', archive: archiveOf({'link': ''}, type: '2'))
+      ..add(
+        'sized',
+        '1.0.0',
+        archive: archiveOf({'more': '9 size=5\n'}, type: 'x'),
+      )
+      ..add(
+        'same',
+        '1.0.0',
+        archive: archiveOf({'more': '9 path=a\n'}, type: 'g'),
+      )
       ..add('cut', '1.0.0', archive: archiveOf({'a': 'b'}).sublist(0, 40));
     for (final (name, message) in [
       ('changed', 'is not the expected one'),
       ('outside', 'a file with the name "../evil"'),
       ('linked', 'a link or a device'),
+      ('sized', 'two sizes'),
+      ('same', 'one name for all'),
       ('cut', 'cut 1.0.0'),
     ]) {
       package('app', 'app', {name: hosted()});
       await expectLater(get(), fails(contains(message)), reason: name);
     }
+    // A lock file can be without a digest, and then the server tells it.
+    package('app', 'app', {'changed': hosted()});
+    write('app/pubspec.lock', '''
+packages:
+  changed:
+    description: {name: changed, url: "${server.url}"}
+    source: hosted
+    version: "1.0.0"
+''');
+    await expectLater(get(), fails(contains('is not the expected one')));
+    File(path('app/pubspec.lock')).deleteSync();
     final left = Directory(path('cache')).listSync(recursive: true);
     expect(left.whereType<File>(), isEmpty);
     expect(File(path('app/pubspec.lock')).existsSync(), false);
@@ -182,6 +205,40 @@ void _servers() {
         },
       });
       await expectLater(get(), fails(contains('of the flutter SDK')));
+      for (final (needs, more, message) in [
+        ({'app': 'any'}, <String, Object?>{}, 'cannot need itself'),
+        (
+          <String, Object?>{},
+          {'workspace': <String, Object?>{}},
+          'Expected a list',
+        ),
+        (
+          <String, Object?>{},
+          {
+            'workspace': ['.'],
+          },
+          'names . twice',
+        ),
+        (
+          {
+            'a': {
+              'git': {'url': 'a:b', 'path': 'c/../../d'},
+            },
+          },
+          <String, Object?>{},
+          'not in the repository',
+        ),
+        (
+          <String, Object?>{},
+          {
+            'environment': {'sdk': '>=3.14.0 <3.0.0'},
+          },
+          'a Dart SDK none',
+        ),
+      ]) {
+        package('app', 'app', needs, more);
+        await expectLater(get(), fails(contains(message)), reason: message);
+      }
       package('app', 'app', {'../evil': 'any'});
       await expectLater(get(), fails(contains('no name of a package')));
     },

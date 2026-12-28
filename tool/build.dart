@@ -231,7 +231,13 @@ $libraries
 
 Future<void> main(List<String> arguments) async {
 ${forTests ? _answering : ''}
-  exitCode = await runCommand(arguments, _libraries, output: stdout, errors: stderr);
+  final code = await runCommand(arguments, _libraries, output: stdout, errors: stderr);
+  exitCode = code;
+  if (code == 0) return;
+  // After a failure, isolates may still wait for servers.
+  await stdout.flush();
+  await stderr.flush();
+  exit(code);
 }
 ''');
 

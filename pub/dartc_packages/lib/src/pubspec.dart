@@ -106,14 +106,18 @@ final class Pubspec._(
     final sdk = environment is Map ? environment['sdk'] : null;
     List<Need> own(String key) =>
         source is Own ? reader.needs(valueOf(key)) : const [];
+    final name = switch (valueOf('name')) {
+      final String name => name,
+      _ => throw const FormatException('Expected the name of the package'),
+    };
     final needs = reader.needs(valueOf('dependencies'));
     final devNeeds = own('dev_dependencies');
     final overrides = own('dependency_overrides');
+    if ([...needs, ...devNeeds].any((need) => need.package.name == name)) {
+      throw FormatException('A package cannot need itself', name);
+    }
     return ._(
-      switch (valueOf('name')) {
-        final String name => name,
-        _ => throw const FormatException('Expected the name of the package'),
-      },
+      name,
       switch (valueOf('version')) {
         null => Version(0, 0, 0),
         final version => .parse('$version'),
@@ -126,7 +130,11 @@ final class Pubspec._(
       devNeeds,
       overrides,
       source is Own
-          ? [for (final path in valueOf('workspace') as List? ?? []) '$path']
+          ? switch (valueOf('workspace')) {
+              null => const [],
+              final List<Object?> paths => [for (final path in paths) '$path'],
+              _ => throw const FormatException('Expected a list in workspace'),
+            }
           : const [],
       isMember: valueOf('resolution') == 'workspace',
     );
@@ -247,7 +255,7 @@ final class _Reader(final Source _holder) {
       case Own(path: final around):
         return Local(joined(around, path), isRelative: true);
       case Git(:final url, :final ref, path: final around) when !isAbsolute:
-        return Git(url, ref: ref, path: joined(around, path));
+        return Git(url, ref: ref, path: _inside(joined(around, path)));
       case Git() || Hosted():
         throw FormatException('Only packages here have others at a path', path);
     }
@@ -270,19 +278,29 @@ final class _Reader(final Source _holder) {
         _ => throw FormatException('Only packages here have paths', url),
       },
       ref: ref,
-      path: joined('.', '${all['path'] ?? '.'}'),
+      path: _inside(joined('.', '${all['path'] ?? '.'}')),
     );
   }
+
+  /// The [path] in a repository, if it does not lead out of that.
+  static String _inside(String path) =>
+      path.startsWith('/') ||
+          '$path/'.startsWith('../') ||
+          Platform.isWindows && path.contains(':')
+      ? throw FormatException('That is not in the repository', path)
+      : path;
 }
 
 /// The [path] from the directory [around], without steps back where it can be.
 /// One that is not absolute starts at `.` or `..`.
 String joined(String around, String path) {
-  final all = Platform.isWindows ? path.replaceAll(r'\', '/') : path;
+  String withSlashes(String path) =>
+      Platform.isWindows ? path.replaceAll(r'\', '/') : path;
+  final all = withSlashes(path);
   final isAbsolute =
       all.startsWith('/') ||
       Platform.isWindows && all.length > 1 && all[1] == ':';
-  final whole = isAbsolute ? all : '${around.replaceAll(r'\', '/')}/$all';
+  final whole = isAbsolute ? all : '${withSlashes(around)}/$all';
   final parts = <String>[];
   for (final part in whole.split('/')) {
     if (part == '..' && parts.isNotEmpty && parts.last != '..') {
@@ -291,12 +309,19 @@ String joined(String around, String path) {
       parts.add(part);
     }
   }
-  if (whole.startsWith('/')) return '/${parts.join('/')}';
+  if (whole.startsWith('/')) {
+    // Two of them start the name of a server on Windows.
+    final isShared = Platform.isWindows && whole.startsWith('//');
+    return '${isShared ? '//' : '/'}${parts.join('/')}';
+  }
   return parts.isEmpty ? '.' : parts.join('/');
 }
 
-/// [text] as lock files write it.
+/// [text] as lock files write it: without quotes where YAML takes it for text.
 String quoted(String text) =>
-    RegExp(r'^[a-zA-Z_-][a-zA-Z_0-9-]*$').hasMatch(text)
+    RegExp(
+      r'^(?!(?:true|false|null|-+)$)[a-z_-][a-z_0-9-]*$',
+      caseSensitive: false,
+    ).hasMatch(text)
     ? text
     : jsonEncode(text);

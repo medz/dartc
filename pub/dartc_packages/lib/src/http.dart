@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'connection.dart';
+import 'pubspec.dart';
 
 /// What a server answered.
 typedef Answer = ({int status, String? location, Uint8List body});
@@ -50,7 +51,6 @@ final class Client(final Map<String, String> _environment) {
         return await _over(kept, request, key);
       } on SocketException {
         // The server may have ended it in the meantime.
-        kept.close();
       }
     }
     return _over(await _connect(uri), request, key);
@@ -61,10 +61,15 @@ final class Client(final Map<String, String> _environment) {
     Uint8List request,
     String key,
   ) async {
-    connection.send(request);
-    final (answer, stays) = await _Reader(connection).answer();
-    stays ? _open[key] = connection : connection.close();
-    return answer;
+    var stays = false;
+    try {
+      connection.send(request);
+      final Answer answer;
+      (answer, stays) = await _Reader(connection).answer();
+      return answer;
+    } finally {
+      stays ? _open[key] = connection : connection.close();
+    }
   }
 
   Future<Connection> _connect(Uri uri) async {
@@ -76,7 +81,7 @@ final class Client(final Map<String, String> _environment) {
     );
     try {
       if (proxy != null) {
-        final to = '${uri.host}:${uri.port}';
+        final to = '${_hostOf(uri)}:${uri.port}';
         final login = proxy.userInfo.isEmpty
             ? ''
             : 'Proxy-Authorization: Basic '
@@ -98,7 +103,10 @@ final class Client(final Map<String, String> _environment) {
   }
 
   static String _authority(Uri uri) =>
-      uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+      uri.hasPort ? '${_hostOf(uri)}:${uri.port}' : _hostOf(uri);
+
+  static String _hostOf(Uri uri) =>
+      uri.host.contains(':') ? '[${uri.host}]' : uri.host;
 
   /// The proxy that the environment names for [uri], as for curl.
   Uri? _proxyOf(Uri uri) {
@@ -118,7 +126,11 @@ final class Client(final Map<String, String> _environment) {
         return null;
       }
     }
-    return Uri.parse(proxy.contains('://') ? proxy : 'http://$proxy');
+    final to = Uri.parse(proxy.contains('://') ? proxy : 'http://$proxy');
+    if (!to.isScheme('http')) {
+      throw PackageFailure('Not supported yet: a proxy with ${to.scheme}.');
+    }
+    return to;
   }
 }
 

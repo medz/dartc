@@ -34,8 +34,11 @@ final class Workspace._(
         root = above;
       } while (!File('$root/pubspec.yaml').existsSync());
     }
-    final members = <Member>[];
+    final members = <Member>[], paths = <String>{};
     void add(String path) {
+      if (!paths.add(path)) {
+        throw PackageFailure('The workspace in $root names $path twice.');
+      }
       final pubspec = Pubspec.at(joined(root, path), Own(path));
       members.add((path: path, pubspec: pubspec));
       for (final pattern in pubspec.workspace) {

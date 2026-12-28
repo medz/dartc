@@ -42,10 +42,7 @@ Future<void> getPackages(
       );
     }
     final text = textOfLock(locked, _sdkOf(found.values));
-    final file = File('$root/pubspec.lock');
-    if (!keepsLock && (!file.existsSync() || file.readAsStringSync() != text)) {
-      file.writeAsStringSync(text);
-    }
+    if (!keepsLock) replace(File('$root/pubspec.lock'), text);
     writeConfiguration(workspace, [
       for (final MapEntry(key: package, value: release) in found.entries)
         if (package.source is! Own)
@@ -224,7 +221,8 @@ final class _Catalog(
         needs[_members[need.package.name] ?? need.package] = need.versions;
       }
     }
-    return needs;
+    // An override can name the package itself.
+    return needs..remove(package);
   }
 
   @override

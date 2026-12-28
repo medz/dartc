@@ -32,7 +32,8 @@ final class Version._(
     if (match == null) return null;
     List<Object> parts(String? all) => [
       for (final part in all?.split('.') ?? const <String>[])
-        int.tryParse(part, radix: 10) ?? part,
+        // A hyphen belongs to a text and is no sign.
+        part.startsWith('-') ? part : int.tryParse(part, radix: 10) ?? part,
     ];
     return ._(
       int.parse(match[1]!),
@@ -183,7 +184,7 @@ final class const Versions._(
   bool get isAny => _hasLowest && _cuts.isEmpty;
 
   /// The version from which on this has some, or null if it has the lowest.
-  Version? get lowest => _hasLowest ? null : _cuts.first.version;
+  Version? get lowest => _hasLowest ? null : _cuts.firstOrNull?.version;
 
   /// The version before which this ends, or null if it has no such end.
   Version? get end => _hasLowest == _cuts.length.isEven || _cuts.last.isBehind

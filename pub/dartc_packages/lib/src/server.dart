@@ -208,24 +208,27 @@ Future<List<Release>> _releases(Client client, _Question question) async {
 
 Future<String> _fetch(Client client, _Question question, String version) async {
   final _Question(:url, :name, :cache) = question;
-  var from = question.from;
+  var from = question.from, expected = question.digest;
+  // Only pub.dev is known to have the archives of all versions there.
+  if (from == null && expected != null && url == Hosted.usual) {
+    from = '$url/api/archives/$name-$version.tar.gz';
+  }
   if (from == null) {
-    // Only pub.dev is known to have the archives of all versions there.
-    from = url == Hosted.usual
-        ? '$url/api/archives/$name-$version.tar.gz'
-        : (await _releases(
-            client,
-            question,
-          )).where((release) => release.version == version).firstOrNull?.url;
+    final release = (await _releases(
+      client,
+      question,
+    )).where((release) => release.version == version).firstOrNull;
+    from = release?.url;
+    expected ??= release?.digest;
     if (from == null) throw PackageFailure('$url has no $name $version.');
   }
   final archive = await _get(client, Uri.parse('$url/').resolve(from));
   if (archive == null) throw PackageFailure('$url has no $name $version.');
   final digest = hexOf(sha256(archive));
-  if (question.digest != null && digest != question.digest) {
+  if (expected != null && digest != expected) {
     throw PackageFailure(
       'The archive of $name $version from $url is not the expected one:\n'
-      'its SHA-256 digest is $digest, not ${question.digest}.',
+      'its SHA-256 digest is $digest, not $expected.',
     );
   }
   final place = '$cache/hosted/${_directoryOf(url)}/$name-$version';
@@ -246,14 +249,20 @@ void put(String place, void Function(String directory) make) {
   final target = Directory(place);
   final parent = target.parent..createSync(recursive: true);
   final made = parent.createTempSync('dartc-');
+  final isOld = target.existsSync();
   try {
     make(made.path);
-    if (target.existsSync()) target.deleteSync(recursive: true);
-    made.renameSync(place);
-  } on Object catch (failure) {
-    made.deleteSync(recursive: true);
-    // Another process may have been faster.
-    if (failure is! FileSystemException || !target.existsSync()) rethrow;
+    if (isOld) target.deleteSync(recursive: true);
+    try {
+      made.renameSync(place);
+    } on FileSystemException {
+      // Another process was faster, and may read there what it put.
+      if (isOld || !target.existsSync()) rethrow;
+      made.deleteSync(recursive: true);
+    }
+  } on Object {
+    if (made.existsSync()) made.deleteSync(recursive: true);
+    rethrow;
   }
 }
 

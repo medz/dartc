@@ -77,14 +77,19 @@ String _uriOf(String path) {
   return uri.substring(0, uri.length - 1);
 }
 
-/// Writes [json] below `.dart_tool` of [directory], if that is news. A
-/// compilation that reads it meanwhile finds all of it or what was there.
+/// Writes [json] below `.dart_tool` of [directory].
 void _write(String directory, String name, Object json) {
   const encoder = JsonEncoder.withIndent('  ');
   final text = '${encoder.convert(json)}\n';
   final file = File('$directory/.dart_tool/$name');
-  if (file.existsSync() && file.readAsStringSync() == text) return;
   file.parent.createSync(recursive: true);
+  replace(file, text);
+}
+
+/// Writes [text] to [file], if that is news. Who reads it meanwhile finds all of
+/// it or what was there.
+void replace(File file, String text) {
+  if (file.existsSync() && file.readAsStringSync() == text) return;
   File('${file.path}.$pid')
     ..writeAsStringSync(text)
     ..renameSync(file.path);
