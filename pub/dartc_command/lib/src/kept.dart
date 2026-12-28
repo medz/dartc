@@ -2,6 +2,7 @@ import 'dart:convert' show jsonEncode;
 import 'dart:io';
 
 import 'package:dartc/compiler_api.dart' show hostTarget;
+import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
 import 'options.dart';
 
@@ -41,8 +42,22 @@ final class Kept._(
     }
     final directory = Directory('$root.dart_tool/dartc/run/$place');
     final compiler = Platform.resolvedExecutable;
+    final String real;
+    try {
+      real = File(source).resolveSymbolicLinksSync();
+      if (entry.configuration == null) {
+        // What a link leads to has its packages around it.
+        final own = Packages.fileAround(real)?.path;
+        if (own == null ||
+            !FileSystemEntity.identicalSync(own, configuration)) {
+          return null;
+        }
+      }
+    } on FileSystemException {
+      return null;
+    }
     final made = jsonEncode([
-      ...[version, _stateOf(compiler), compiler, source],
+      ...[version, _stateOf(compiler), compiler, source, real],
       ...[configuration, _stateOf(configuration)],
       ...[compile.define, compile.enableAsserts, compile.symbols],
       ...[compile.optimize, compile.threads],

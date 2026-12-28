@@ -46,9 +46,10 @@ Future<int> runCommand(
       output.writeln('dartc $_version');
       return 0;
   }
-  var writesJson = false;
+  var writesJson = false, forProgram = 0;
   try {
     final given = Arguments(arguments);
+    forProgram = given.sources.length;
     if (given.wantsHelp) {
       output.writeln(usageOf(given.command));
       return 0;
@@ -63,8 +64,10 @@ Future<int> runCommand(
     final options = CommandOptions(given, await Entry.of(given, tells));
     return await _do(options, libraries, output, errors);
   } on Mistaken catch (mistaken) {
+    // Options can stand in front of the name.
+    final at = arguments.length - forProgram;
     return await runCommand(
-      [mistaken.command.name, ...arguments.skip(1)],
+      [mistaken.command.name, ...arguments.take(at), ...arguments.skip(at + 1)],
       libraries,
       output: output,
       errors: errors,

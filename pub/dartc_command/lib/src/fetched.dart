@@ -30,7 +30,10 @@ bool wasFetched(String name) => Directory(_placeOf(name, null)).existsSync();
 Future<String> fetch(String name, String? versions, List<String> near) async {
   final place = _placeOf(name, versions);
   final pubspec = File('$place/pubspec.yaml'), asked = File('$place/asked');
+  // Each server has packages of its own.
+  final server = Platform.environment['PUB_HOSTED_URL'];
   final text =
+      '# From ${jsonEncode(server ?? 'pub.dev')}\n'
       'name: your_command\n'
       'environment: {sdk: ^${StandardLibraries.language}.0}\n'
       'dependencies: {$name: ${jsonEncode(versions ?? 'any')}}\n';

@@ -157,10 +157,19 @@ Future<void> _fetched() async {
   final before = DateTime.now().subtract(const Duration(hours: 25));
   last.setLastModifiedSync(before);
   expect(await _dartc(['tool'], directory: 'none'), (0, 'tool 2.0.0 []\n', ''));
+  // Another server has other packages.
+  final other = await PackageServer.start(), first = _server;
+  addTearDown(other.close);
+  _server = other;
+  _url = other.url;
+  _offer('tool', '7.0.0', ['tool']);
+  const latest = (0, 'tool 7.0.0 []\n', '');
+  expect(await _dartc(['tool'], directory: 'none'), latest);
   // Without a server, the last one is good enough.
-  await _server.close();
+  await first.close();
+  await other.close();
   last.setLastModifiedSync(before);
-  expect(await _dartc(['tool'], directory: 'none'), (0, 'tool 2.0.0 []\n', ''));
+  expect(await _dartc(['tool'], directory: 'none'), latest);
 }
 
 Future<void> _mistaken() async {
@@ -179,6 +188,12 @@ Future<void> _mistaken() async {
   // Who ran it once is not asked again.
   expect((await _dartc(['run', 'biuld'])).$2, 'biuld 1.0.0 []\n');
   expect((await _dartc(['biuld'])).$2, 'biuld 1.0.0 []\n');
+  // An answer is remembered, also if options stand in front.
+  _write('cache/commands/chek', '');
+  _write('app/a.dart', 'int a = "a";');
+  final corrected = await _dartc(['-Da=b', 'chek', 'a.dart']);
+  expect(corrected.$1, 1);
+  expect(corrected.$3, startsWith('"chek" is taken for "check".\na.dart:1:9'));
   final (code, _, errors) = await _dartc(['upgrade']);
   expect(code, 64);
   expect(errors, contains('To update packages, run "dartc update".'));
@@ -235,6 +250,7 @@ resolution: workspace
   // What others made is not checked.
   _write('app/.hidden/a.dart', 'int a = "hidden";');
   _write('app/build/a.dart', 'int a = "built";');
+  _write('app/pub/member/build/a.dart', 'int a = "built";');
   _write('app/example/pubspec.yaml', 'name: example');
   _write('app/example/a.dart', 'int a = "of another package";');
   expect(await _dartc(['check']), (0, '', ''));
@@ -280,6 +296,15 @@ void main() => print('\$a \${const String.fromEnvironment('b')}');
   File('${program.parent.path}/record').deleteSync();
   program.writeAsStringSync('damaged');
   await expectSaid('3 ');
+  // A link can lead to another file, which did not change.
+  _write('app/tool/one.dart', 'void main() => print("one");');
+  _write('app/tool/two.dart', 'void main() => print("two");');
+  final link = Link('${_work.path}/app/tool/it.dart')..createSync('one.dart');
+  await settle();
+  for (final target in ['one', 'two']) {
+    link.updateSync('$target.dart');
+    expect((await _dartc(['tool/it.dart'])).$2, '$target\n');
+  }
   // Two at once wait for each other.
   _write('app/lib/a.dart', 'const a = 4;');
   final all = await Future.wait([

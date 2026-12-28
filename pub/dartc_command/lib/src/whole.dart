@@ -6,7 +6,7 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 
 /// Writes a library that imports all of the package in [root], and of the
 /// packages below it that belong to the same workspace, and gives its path.
-/// Hidden directories, `build/` and other packages are left out.
+/// Hidden directories, their `build/` and other packages are left out.
 String wholeOf(String root) {
   final source = File('$root/.dart_tool/dartc/check.dart');
   final packages = Packages.around(source.path);
@@ -30,7 +30,8 @@ String wholeOf(String root) {
       } else if (entity is Directory) {
         final isLeftOut = File('$path/pubspec.yaml').existsSync()
             ? packages.of(uri)?.root != uri
-            : name == 'build' && directory.path == root;
+            : name == 'build' &&
+                  File('${directory.path}/pubspec.yaml').existsSync();
         if (!isLeftOut) visit(entity);
       }
     }
