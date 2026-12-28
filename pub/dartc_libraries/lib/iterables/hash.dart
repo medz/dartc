@@ -81,23 +81,22 @@ abstract interface class Rehashed() {
 abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   Bytes? _cells;
 
-  /// `2^b - 1`, the number of the last cell.
+  /// With cells, `2^b - 1`, the number of the last one.
   int _mask = 0;
 
-  /// `64 - b`. A shift by `_shift & 63` needs no test of its count.
-  int _shift = 0;
+  /// With cells, `64 - b`. A shift by `_code & 63` needs no test of its count.
+  /// Without them, a byte for each of up to [_most] keys: the high bits of its
+  /// hash, or zero where no key is. Beside either, the bit [_shared].
+  int _code = 0;
 
   Storage<K> _keys = Storage<K>.empty();
 
-  /// A bit for each index whose key was removed, or null if none was.
-  Bytes? _removed;
+  /// What tells the indices of removed keys, or null if none was.
+  _Removed? _removed;
   int _used = 0;
 
-  /// How many of the indices in use are of removed keys.
-  int _gone = 0;
-
   /// Shared [_keys] and [_cells] must not be changed in place.
-  bool _isShared = false;
+  static const _shared = 1 << 32;
 
   /// Tells an iterator that the keys changed.
   int _changes = 0;
@@ -105,7 +104,18 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// The least room for keys.
   static const _few = 4;
 
-  int get count => _used - _gone;
+  /// The most room for keys without cells.
+  static const _most = 4;
+
+  /// Whether a table with room for [capacity] keys has no cells. All such keys
+  /// are objects, so that no other kind has code for this of its own.
+  bool _isSmall(int capacity) => holdsObjects<K>() && capacity <= _most;
+
+  /// Whether the keys have cells, or bytes in [_code].
+  bool get _isEntered =>
+      _cells != null || holdsObjects<K>() && _code & _shared - 1 != 0;
+
+  int get count => _used - (_removed?.count ?? 0);
 
   /// The number of indices in use, some of which may be of removed keys.
   int get used => _used;
@@ -127,10 +137,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   void shareKeys(HashTable<K> other) {
     _keys = other._keys;
     _cells = other._cells;
+    _code = other._code |= _shared;
     _mask = other._mask;
-    _shift = other._shift;
     _used = other._used;
-    _isShared = other._isShared = true;
   }
 
   /// Gives this table the keys of [other] at the same indices and hashes none,
@@ -138,7 +147,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// differ here too, and [other] has not much more room than it needs.
   bool copyKeys(HashTable<K> other) {
     final cells = other._cells;
-    if (cells == null ||
+    if (!other._isEntered ||
         _used > 0 ||
         other._removed != null ||
         other.capacity > 4 * other._used ||
@@ -146,11 +155,12 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       return false;
     }
     _keys = other.pack(other._keys, other.capacity);
-    _cells = Bytes(cells.length)..copy(0, cells, 0, cells.length);
+    _cells = cells == null
+        ? null
+        : (Bytes(cells.length)..copy(0, cells, 0, cells.length));
+    _code = other._code & ~_shared;
     _mask = other._mask;
-    _shift = other._shift;
     _used = other._used;
-    _isShared = false;
     _changes++;
     return true;
   }
@@ -171,13 +181,15 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final keying = this.keying;
     // The usual keys are hashed and compared here, without a call.
     if (keying is! EqualKeys && !adds && !keying.accepts(key)) return _nowhere;
-    if (_cells == null) return _nowhere;
+    if (_cells == null && (!holdsObjects<K>() || capacity == 0)) {
+      return _nowhere;
+    }
     final hash = _spread(keying is EqualKeys ? key.hashCode : keying.hash(key));
     // Hashing and comparing keys can run code that changes the table.
     final cells = _cells;
     if (cells != null) {
-      final mask = _mask;
-      var at = hash >>> (_shift & 63);
+      final shift = _code & 63, mask = _mask;
+      var at = hash >>> shift;
       var cell = cells.getUint32(at << 2);
       if (cell != 0) {
         final keys = _keys, changes = _changes, mark = hash & _marks(mask);
@@ -197,7 +209,27 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       }
       return (cell: at, index: hash | 1 << 63);
     }
-    return _nowhere;
+    if (!holdsObjects<K>()) return _nowhere;
+    const ones = 0x01010101;
+    final free = hash | 1 << 63, differ = _code ^ (free >>> 56) * ones;
+    // The highest bit of each byte that is the same, and perhaps of one behind it.
+    var same = differ - ones & ~differ & 0x80 * ones;
+    if (same != 0) {
+      final keys = _keys, changes = _changes;
+      do {
+        // The byte of the lowest of these bits, found by a multiplication.
+        final index = (same & -same) * 0x00010203 >>> 31 & 3;
+        if (keying is EqualKeys
+            ? keys[index] == key
+            : keying.isSame(keys[index], key)) {
+          checkChanges(changes);
+          return (cell: 0, index: index);
+        }
+        same &= same - 1;
+      } while (same != 0);
+      checkChanges(changes);
+    }
+    return (cell: 0, index: free);
   }
 
   /// Adds [key], for which there is only the place [free], and returns its
@@ -210,7 +242,13 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     }
     final used = _used = index + 1;
     _keys[index] = key;
-    _cells?.set32(free.cell << 2, free.index & _marks(_mask) | used);
+    final cells = _cells;
+    if (holdsObjects<K>() && cells == null) {
+      _code |= free.index >>> 56 << (index << 3 & 63);
+    } else if (cells != null) {
+      final marks = _marks(_mask);
+      cells.set32(free.cell << 2, free.index & marks | used);
+    }
     _changes++;
     return index;
   }
@@ -218,7 +256,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   int _addByGrowing(K key) {
     final index = count;
     // Growing by half the entries or more keeps an insertion constant.
-    final keys = _packKeys(4 * _gone < _used ? 2 * _used : _used);
+    final keys = _packKeys(4 * (_used - index) < _used ? 2 * _used : _used);
     keys[index] = key;
     _rebuild(keys, index + 1);
     return index;
@@ -241,31 +279,47 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
 
   /// Replaces the keys by the first [used] of [keys], which are those of this
   /// table and may be a new one behind them.
-  void _rebuild(Storage<K> keys, int used) {
+  void _rebuild(Storage<K> keys, int used, {bool again = false}) {
     packEntries(keys.length);
+    var first = _used;
+    _code &= ~_shared;
+    if (again || _removed != null || _cells != null || !_isSmall(keys.length)) {
+      _code = first = 0;
+    }
     _keys = keys;
-    _removed = null;
-    _isShared = false;
     _used = count;
-    _gone = 0;
+    _removed = null;
     _changes++;
     // This can fail, and the new key has nothing that belongs to it yet.
-    _makeCells(used);
+    _makeCells(first, used);
     _used = used;
   }
 
   @override
   void enterAgain() {
-    if (_cells != null) _rebuild(_packKeys(count), count);
+    if (_isEntered) {
+      _rebuild(_packKeys(count), count, again: true);
+    }
   }
 
   /// Makes the cells for as many keys as there is room for and puts each of the
   /// first [used], all live, in one that is free.
-  void _makeCells(int used) {
+  void _makeCells(int first, int used) {
+    if (_isSmall(capacity)) {
+      _cells = null;
+      final keys = _keys, changes = _changes;
+      for (var i = first; i < used; i++) {
+        final hash = _spread(keying.hash(keys[i])) | 1 << 63;
+        checkChanges(changes);
+        _code |= hash >>> 56 << (i << 3 & 63);
+      }
+      return;
+    }
     final bits = (capacity - 1).bitLength + 1 & 63;
     // To hash a key can run code that changes the table.
     final cells = _cells = Bytes(4 << bits);
-    final shift = _shift = 64 - bits, mask = _mask = (1 << bits) - 1;
+    final shift = 64 - bits, mask = _mask = (1 << bits) - 1;
+    _code = _code & _shared | shift;
     final marks = _marks(mask);
     final keys = _keys, changes = _changes;
     for (var i = 0; i < used; i++) {
@@ -296,50 +350,50 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   int removeKey(Object? key) {
     final (:cell, :index) = _find(key);
     if (index < 0) return -1;
-    if (_isShared) {
+    if (_code & _shared != 0) {
       rare();
       enterAgain();
       return removeKey(key);
     }
-    final cells = _cells!;
+    final cells = _cells;
     _keys.clear(index, index + 1);
     _changes++;
-    if (index == _used - 1 &&
-        _removed == null &&
-        cells.getUint32((cell + 1 & _mask) << 2) == 0) {
+    var isLast = index == _used - 1 && _removed == null;
+    if (holdsObjects<K>() && cells == null) {
+      _code &= ~(0xff << (index << 3 & 63));
+    } else if (cells != null) {
+      final mask = _mask;
+      isLast = isLast && cells.getUint32((cell + 1 & mask) << 2) == 0;
+      // No entry has the number zero, and the cell of another key is not free.
+      cells.set32(cell << 2, isLast ? 0 : -mask - 1);
+    }
+    if (isLast) {
       // The table becomes as it was before it had this key.
-      cells.set32(cell << 2, 0);
       _used = index;
     } else {
-      // No entry has the number zero, and the cell is not free.
-      cells.set32(cell << 2, -_mask - 1);
       _mark(index);
     }
     return index;
   }
 
-  void _mark(int index) {
-    final removed = _removed ??= Bytes((_keys.length >> 3) + 1);
-    final at = index >> 3;
-    removed.set8(at, removed.getUint8(at) | 1 << (index & 7));
-    _gone++;
-  }
+  void _mark(int index) =>
+      (_removed ??= _Removed((_keys.length >> 3) + 1)).add(index);
 
   /// Removes the keys whose index satisfies [test].
   void removeIndices(bool Function(int index) test) {
-    final changes = _changes, doomed = Bytes((_used + 7) >> 3);
+    final changes = _changes, doomed = _Removed((_used + 7) >> 3);
     var last = -1;
     for (var i = 0; i < _used; i++) {
       if ((_removed == null || !_isRemoved(_removed!, i)) && test(i)) {
         last = i;
-        doomed.set8(i >> 3, doomed.getUint8(i >> 3) | 1 << (i & 7));
+        doomed.add(i);
       }
       checkChanges(changes);
     }
     if (last >= 0) _removeAll(doomed, last);
   }
 
-  void _removeAll(Bytes doomed, int last) {
+  void _removeAll(_Removed doomed, int last) {
     do {
       if (_isRemoved(doomed, last)) _mark(last);
     } while (--last >= 0);
@@ -350,8 +404,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// the next keys can have it.
   void removeAllKeys() {
     if (count == 0 && capacity <= _few) return;
-    _used = _gone = 0;
-    enterAgain();
+    _used = 0;
+    _removed = null;
+    _rebuild(_packKeys(0), 0, again: true);
   }
 
   int get changes => _changes;
@@ -370,7 +425,7 @@ base mixin LazyTable<K> on HashTable<K> {
   }
 
   void _prepare() {
-    if (_cells == null && _used > 0) _makeCells(_used);
+    if (!_isEntered && _used > 0) _makeCells(0, _used);
   }
 
   @override
@@ -387,7 +442,7 @@ final class HashIterator<T>(
   final Storage<T> _slots,
 ) implements Iterator<T> {
   final int _changes = _table.changes, _used = _table.used;
-  final Bytes? _removed = _table._removed;
+  final _Removed? _removed = _table._removed;
   int _next = 0;
 
   /// The keys from [_next] to this index are all live. Only where keys were
@@ -419,11 +474,23 @@ final class HashIterator<T>(
   T get current => _current as T;
 }
 
-bool _isRemoved(Bytes removed, int index) =>
-    removed.getUint8(index >> 3) >> (index & 7) & 1 != 0;
+/// The indices of removed keys, of which each has a bit, and how many they are.
+final class _Removed(int bytes) {
+  final Bytes bits = Bytes(bytes);
+  int count = 0;
+
+  void add(int index) {
+    final at = index >> 3;
+    bits.set8(at, bits.getUint8(at) | 1 << (index & 7));
+    count++;
+  }
+}
+
+bool _isRemoved(_Removed removed, int index) =>
+    removed.bits.getUint8(index >> 3) >> (index & 7) & 1 != 0;
 
 /// The first index from [index] on whose key was not removed, or [end].
-int _firstLive(Bytes removed, int index, int end) {
+int _firstLive(_Removed removed, int index, int end) {
   while (index < end && _isRemoved(removed, index)) {
     index++;
   }

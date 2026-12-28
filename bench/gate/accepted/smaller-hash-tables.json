@@ -1,0 +1,6 @@
+{
+  "why": "A map or a set takes 32 bytes less, and none beside its keys for cells while it has at most four that are objects. The peak of protoc_plugin goes from 497 to 466 MB and that of dartdoc from 424 to 400 MB. Every other program of the gate stays the same or gets smaller; the compiler has many kinds of tables, each with its own code for this.",
+  "bytes": {
+    "dartc": 3252
+  }
+}
