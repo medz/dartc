@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'cipher_suite.dart';
+import 'compact.dart';
 import 'der.dart';
 import 'failure.dart';
 import 'key_exchange.dart';
@@ -114,7 +115,7 @@ final class ClientHello(
     if (domain case final domain?) {
       add(Extension.serverName, sized(2, [0, ...sized(2, domain.codeUnits)]));
     }
-    final groups = _numbers([for (final group in Group.values) group.code]);
+    final groups = _numbers([for (final group in Group.known) group.code]);
     add(Extension.supportedGroups, sized(2, groups));
     add(Extension.signatureAlgorithms, sized(2, _numbers(signatureKinds)));
     if (protocols.isNotEmpty) {
@@ -216,7 +217,7 @@ final class ServerHello._(
         'The server does not speak TLS 1.3.',
       );
     }
-    final suite = CipherSuite.values
+    final suite = (isCompact ? CipherSuite.liked : CipherSuite.values)
         .where((suite) => suite.code == code && (suite.signer != null) == isOld)
         .firstOrNull;
     // A server of TLS 1.2 that knows the session wants to resume it, but there

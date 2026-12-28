@@ -62,8 +62,25 @@ Future<void> _talk(String key, List<String> options, {String? own}) async {
   );
 }
 
+/// What a client that is built to be compact gets from a server.
+Future<String> _sayCompactly(
+  List<String> options, {
+  required String trusts,
+}) async {
+  final built = Platform.environment['DARTC'];
+  final result = await Process.run(built ?? Platform.resolvedExecutable, [
+    'run',
+    '-Dtls.compact=true',
+    'test/support/compact_client.dart',
+    '${await _serve('p256', options)}',
+    fileOf(trusts, 'pem'),
+  ]);
+  return '${result.stdout}${result.stderr}'.trim();
+}
+
 void main() {
   useKeys();
+  _compactPrograms();
 
   group('TLS 1.3 with', () {
     for (final suite in [
@@ -179,4 +196,27 @@ Future<void> _http() async {
     expect(await utf8.decodeStream(response), '$length');
   }
   expect(count, 1, reason: 'The connection can be used again.');
+}
+
+void _compactPrograms() {
+  group('a compact program and', () {
+    for (final (options, said) in [
+      (['-tls1_3'], 'cba'),
+      (['-tls1_3', '-groups', 'P-384'], 'cba'),
+      (['-tls1_3', '-ciphersuites', 'TLS_AES_256_GCM_SHA384'], 'cba'),
+      (['-tls1_2'], 'cba'),
+      (
+        ['-tls1_3', '-ciphersuites', 'TLS_CHACHA20_POLY1305_SHA256'],
+        contains('handshakeFailure'),
+      ),
+    ]) {
+      test(options.join(' '), () async {
+        expect(await _sayCompactly(options, trusts: 'p256'), said);
+      });
+    }
+    test('a certificate that it does not trust', () async {
+      final said = await _sayCompactly(const [], trusts: 'rsa');
+      expect(said, contains('No trusted root'));
+    });
+  });
 }

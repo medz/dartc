@@ -239,7 +239,14 @@ final class _Measurement(final Directory checkout, final Counter counter) {
   /// Builds the compiler from [entry] with the VM and keeps what that costs.
   /// Where the checkout has a tool to map it, the same build tells its size.
   Future<void> _buildCompiler(String entry) async {
-    final arguments = [entry, '--symbols', '-o', File(_dartc).absolute.path];
+    final arguments = [
+      entry,
+      // As tool/build.dart does.
+      '-Dtls.compact=true',
+      '--symbols',
+      '-o',
+      File(_dartc).absolute.path,
+    ];
     final totals = await _timed('dartc', [
       Platform.resolvedExecutable,
       if (_mapped) ...[

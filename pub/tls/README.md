@@ -67,6 +67,12 @@ Keys are exchanged with X25519 and ML-KEM-768 together where both sides know tha
 so that a quantum computer of a later time cannot read what somebody records
 today. Certificates do not have such signatures yet.
 
+A program that is built with `-Dtls.compact=true` is about 20 KB smaller. It leaves
+out ML-KEM-768 and ChaCha20-Poly1305, so what somebody records of it is not safe
+from such a computer, and a processor without instructions for AES takes longer.
+Whom it trusts stays the same. dartc itself is built so, since it only gets
+packages, most of them public.
+
 ## Inside
 
 These are the algorithms that TLS needs:

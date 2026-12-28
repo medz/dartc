@@ -4,6 +4,7 @@ library;
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'compact.dart';
 import 'curve.dart';
 import 'ml_kem.dart';
 import 'x25519.dart';
@@ -21,7 +22,10 @@ enum Group(final int code) {
 
   /// The group with that number, or null if it is not known.
   static Group? of(int code) =>
-      values.where((group) => group.code == code).firstOrNull;
+      known.where((group) => group.code == code).firstOrNull;
+
+  /// Those that this program has.
+  static List<Group> get known => isCompact ? old : values;
 
   /// Those that TLS 1.2 has too.
   static List<Group> get old => values.sublist(1);
@@ -60,6 +64,7 @@ final class KeyShare._(
     if (curve == null) {
       final key = randomBytes(random, 32), public = x25519PublicKey(key);
       if (group == .x25519) return KeyShare._(group, key, public);
+      if (isCompact) throw StateError('This program is built without ML-KEM.');
       final seed = randomBytes(random, 64), lock = MlKemKey(seed);
       seed.fillRange(0, 64, 0);
       return KeyShare._(group, key, _join(lock.public, public), lock);
@@ -103,7 +108,7 @@ final class KeyShare._(
   Uint8List? secret(Uint8List answer) {
     if (group.curve case final curve?) return curve.secret(_key, answer);
     final lock = _lock;
-    if (lock == null) return x25519Secret(_key, answer);
+    if (isCompact || lock == null) return x25519Secret(_key, answer);
     final parts = _split(answer, sealedBytes);
     if (parts == null) return null;
     final second = x25519Secret(_key, parts.$2);
@@ -117,7 +122,7 @@ final class KeyShare._(
     Uint8List asked,
     Random random,
   ) {
-    if (group == .hybrid) {
+    if (!isCompact && group == .hybrid) {
       final parts = _split(asked, publicKeyBytes);
       if (parts == null) return null;
       // This tells the secret.
@@ -136,6 +141,6 @@ final class KeyShare._(
   /// Overwrites the private key.
   void clear() {
     _key.fillRange(0, _key.length, 0);
-    _lock?.clear();
+    if (!isCompact) _lock?.clear();
   }
 }

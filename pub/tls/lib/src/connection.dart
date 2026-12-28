@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'channel.dart';
 import 'cipher_suite.dart';
+import 'compact.dart';
 import 'der.dart';
 import 'failure.dart';
 import 'handshake.dart';
