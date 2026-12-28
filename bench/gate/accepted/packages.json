@@ -1,0 +1,7 @@
+{
+  "why": "`dartc install`, `add`, `remove` and `update` replace `dartc pub get`. They edit pubspec.yaml in place, solve with some packages freed from the lock file, and tell what changed. `build`, `run`, `test` and `check` see by the times of files whether packages are to be installed. With pub-get.json that is 299,652 of the 300,000 bytes that the maintainer granted dependency management.",
+  "fixes": "dependency management, granted 300,000 bytes",
+  "bytes": {
+    "dartc": 22132
+  }
+}

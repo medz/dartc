@@ -43,6 +43,9 @@ void writeConfiguration(
     'generator': 'dartc',
     'pubCache': _uriOf(cache),
   });
+  // Written or not, it is newer than all that it is made of.
+  File('${workspace.root}/.dart_tool/package_config.json')
+      .setLastModifiedSync(DateTime.now());
   List<String> names(List<Need> needs) =>
       {for (final need in needs) need.package.name}.toList()..sort();
   _write(workspace.root, 'package_graph.json', {
@@ -69,6 +72,56 @@ void writeConfiguration(
       if (old.existsSync()) old.deleteSync();
     }
   }
+}
+
+/// Whether `.dart_tool` tells where the packages are that a program in
+/// [directory] needs, as far as the times of files show. It is so where no
+/// package is, and for Flutter, whose packages only its own tool knows.
+bool isConfigured(String directory) {
+  final own = Workspace.packageAround(directory);
+  if (own == null) return true;
+  var root = own;
+  File configuration;
+  while (!(configuration = File(
+    '$root/.dart_tool/package_config.json',
+  )).existsSync()) {
+    final above = Directory(root).parent.path;
+    if (above == root) return false;
+    root = above;
+  }
+  final written = configuration.lastModifiedSync();
+  bool isNewer(String path) {
+    final FileStat(:type, :modified) = FileStat.statSync(path);
+    return type != .notFound && modified.isAfter(written);
+  }
+
+  final text = configuration.readAsStringSync();
+  if (text.contains('"flutterRoot"')) return true;
+  var isNamed = root == own, hasCached = false;
+  const key = '"rootUri"';
+  for (
+    var at = text.indexOf(key);
+    at >= 0;
+    at = text.indexOf(key, at + key.length)
+  ) {
+    final start = text.indexOf('"', at + key.length) + 1;
+    final isCached = text.startsWith('file:', start);
+    // The cache never changes, and is there or not as a whole.
+    if (isCached && hasCached) continue;
+    hasCached |= isCached;
+    final uri = text.substring(start, text.indexOf('"', start));
+    final place = joined(
+      '$root/.dart_tool',
+      isCached ? Uri.parse(uri).toFilePath() : Uri.decodeComponent(uri),
+    );
+    if (place == own) isNamed = true;
+    if (isNewer('$place/pubspec.yaml') || !Directory(place).existsSync()) {
+      return false;
+    }
+  }
+  return isNamed &&
+      !isNewer('$root/pubspec.lock') &&
+      !isNewer('$root/pubspec_overrides.yaml');
 }
 
 /// The file URI of the directory [path], without a slash at its end.

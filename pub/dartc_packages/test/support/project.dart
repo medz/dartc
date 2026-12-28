@@ -35,22 +35,23 @@ Object hosted([String version = 'any']) => {
   'version': version,
 };
 
-/// Gets the packages of the one at [at], after [change], and gives what it tells.
+/// Gets the packages of the one at [at], after [change], and gives what changed
+/// and how many there are.
 Future<List<String>> get({
   String at = 'app',
   bool keepsLock = false,
+  bool needsLock = false,
   Change change = const Change(),
 }) async {
-  final output = StringBuffer();
-  await getPackages(
+  final Outcome(:named, :others, :count) = await getPackages(
     path(at),
     language: '3.14',
     keepsLock: keepsLock,
+    needsLock: needsLock,
     change: change,
-    output: output,
     cache: path('cache'),
   );
-  return const LineSplitter().convert('$output');
+  return [...named, ...others, '$count'];
 }
 
 Matcher fails(Object message) =>

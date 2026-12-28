@@ -4,6 +4,7 @@ import 'change.dart';
 import 'configuration.dart';
 import 'git.dart';
 import 'lock.dart';
+import 'outcome.dart';
 import 'pubspec.dart';
 import 'server.dart';
 import 'solver.dart';
@@ -16,53 +17,77 @@ import 'workspace.dart';
 /// apart from what [change] tells.
 ///
 /// [language] is the version of the language that the packages can use. With
-/// [keepsLock], another version than the lock file names is a failure. Tells
-/// [output] what changed. The packages are kept in [cache], by default that of
-/// the user.
+/// [keepsLock], another version than the lock file names is a failure, and with
+/// [needsLock] a missing one too. The packages are kept in [cache], by default
+/// that of the user.
 ///
 /// Throws a [PackageFailure] or a [SolveFailure].
-Future<void> getPackages(
+Future<Outcome> getPackages(
   String directory, {
   required String language,
-  required StringSink output,
   Change change = const Change(),
   bool keepsLock = false,
+  bool needsLock = false,
   String? cache,
 }) async {
   final servers = Servers(cache ?? _cacheOf(Platform.environment));
   try {
-    final own = Workspace.packageAround(directory);
-    final asked = change.asked(File('$own/pubspec.yaml').readAsStringSync());
+    final own =
+        Workspace.packageAround(directory) ??
+        (throw PackageFailure('There is no pubspec.yaml here or above.'));
+    final additions = await change.additions(own, directory, servers.cache);
+    final text = File('$own/pubspec.yaml').readAsStringSync();
+    final asked = change.asked(text, additions);
     final workspace = Workspace.around(own, asked);
     final root = workspace.root, lock = readLock(root);
     // What stays as it is, if that fits.
-    final kept = {...lock}..removeWhere((name, _) => change.upgrades(name));
+    final added = {for (final addition in additions) addition.name};
+    final kept = {...lock}
+      ..removeWhere((name, _) => change.updates(name) || added.contains(name));
     final catalog = _Catalog(workspace, kept, servers, language, change);
     final found = await catalog.solve();
     await catalog.fetch(found);
     final locked = catalog.lockOf(found)
       ..sort((a, b) => a.package.name.compareTo(b.package.name));
-    final changes = _changes(lock, locked);
-    if (keepsLock && changes.isNotEmpty) {
+    final named = <String>[], others = <String>[];
+    _compare(
+      lock,
+      locked,
+      added,
+      (name) => workspace.named.contains(name) || change.removed.contains(name),
+      named,
+      others,
+    );
+    final isFirst = lock.isEmpty;
+    final mustFit = needsLock || keepsLock && !isFirst;
+    if (mustFit && named.length + others.length > 0) {
       throw PackageFailure(
-        'pubspec.lock does not fit the pubspec.yaml:\n${changes.join('\n')}',
+        'pubspec.lock does not fit pubspec.yaml:\n'
+        '  ${[...named, ...others].join('\n  ')}\n'
+        'Run "dartc install" and commit pubspec.lock.',
       );
     }
-    change.write(workspace, own, asked, {
+    final newer = change.updated == null
+        ? const <String>[]
+        : await catalog.newerThan(found);
+    change.write(workspace, own, asked, additions, {
       for (final it in locked) it.package.name: it.version,
-    }, output);
-    final text = textOfLock(locked, _sdkOf(found.values));
-    if (!keepsLock) replace(File('$root/pubspec.lock'), text);
+    });
+    if (!mustFit) {
+      final text = textOfLock(locked, _sdkOf(found.values));
+      replace(File('$root/pubspec.lock'), text);
+    }
     writeConfiguration(workspace, [
       for (final MapEntry(key: package, value: release) in found.entries)
         if (package.source is! Own)
           Placed(package.source, release.pubspec, release.directory!),
     ], servers.cache);
-    changes.forEach(output.writeln);
-    output.writeln(
-      locked.length == 1
-          ? '1 package is ready.'
-          : '${locked.length} packages are ready.',
+    return Outcome(
+      named: named,
+      others: others,
+      count: locked.length,
+      isFirst: isFirst,
+      newer: newer,
     );
   } finally {
     servers.close();
@@ -88,22 +113,37 @@ Versions _sdkOf(Iterable<_Release> releases) {
   return sdk;
 }
 
-/// A line for each package that another version has than before.
-List<String> _changes(Map<String, Locked> before, List<Locked> after) {
+/// Adds a line to [named] or [others] for each package that is not as before,
+/// or is among [added]. [isNamed] tells which.
+void _compare(
+  Map<String, Locked> before,
+  List<Locked> after,
+  Set<String> added,
+  bool Function(String name) isNamed,
+  List<String> named,
+  List<String> others,
+) {
   final gone = {...before};
-  return [
-    for (final now in after)
-      if (gone.remove(now.package.name) case final old)
-        if (old == null)
-          '+ ${now.package.name} ${now.version}'
-        else if (old.version != now.version ||
-            '${old.package.source}' != '${now.package.source}' ||
-            old.commit != now.commit ||
-            old.digest != now.digest)
-          '> ${now.package.name} ${now.version} '
-              '(${old.version == now.version ? 'from elsewhere' : 'was ${old.version}'})',
-    for (final name in gone.keys) '- $name',
-  ];
+  for (final now in after) {
+    final Locked(package: Package(:name), :version) = now;
+    final old = gone.remove(name);
+    final String line;
+    if (old != null && old.version != version) {
+      line = '$name ${old.version} -> $version';
+    } else if (old == null || added.contains(name)) {
+      line = '+ $name $version';
+    } else if ('${old.package.source}' != '${now.package.source}' ||
+        old.commit != now.commit ||
+        old.digest != now.digest) {
+      line = '$name $version, with other contents';
+    } else {
+      continue;
+    }
+    (isNamed(name) ? named : others).add(line);
+  }
+  for (final name in gone.keys) {
+    (isNamed(name) ? named : others).add('- $name');
+  }
 }
 
 /// A version of a package as a server or a directory has it.
@@ -230,7 +270,7 @@ final class _Catalog(
         if (package.source is Own &&
             target.source is Hosted &&
             _change.goesBeyond &&
-            _change.upgrades(name)) {
+            _change.updates(name)) {
           wanted = .between(versions.lowest, null);
         }
       }
@@ -351,7 +391,7 @@ final class _Catalog(
           _Release(
             this,
             package,
-            Pubspec((key) => release.pubspec[key], package.source),
+            Pubspec(release.pubspec, package.source),
             version,
             url: release.url,
             digest: release.digest,
@@ -383,6 +423,31 @@ final class _Catalog(
         from: release.url,
       )
       ..directory = _servers.placeOf(package.name, '$version', url);
+  }
+
+  /// The versions that are out of packages that were updated and the user named,
+  /// beyond those that were [found].
+  Future<List<String>> newerThan(Map<Package, _Release> found) async {
+    final newer = <String>[];
+    if (_isLocked) return newer;
+    for (final MapEntry(key: package, value: release) in found.entries) {
+      final Package(:name, :source) = package;
+      final counts =
+          source is Hosted &&
+          _change.updates(name) &&
+          _workspace.named.contains(name) &&
+          !_overrides.containsKey(name);
+      if (!counts) continue;
+      final version = release.version;
+      for (final other in (await _all(name, package, source.url)).reversed) {
+        final latest = other.version;
+        if (latest.compareTo(version) <= 0) break;
+        if (latest.isEarly || other.problem != null) continue;
+        newer.add('$name $latest is out, $version stays.');
+        break;
+      }
+    }
+    return newer;
   }
 
   List<Locked> lockOf(Map<Package, _Release> found) {

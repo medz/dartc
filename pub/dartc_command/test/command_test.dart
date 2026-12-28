@@ -38,7 +38,7 @@ void main() {
   });
   group('arguments', _arguments);
   group('commands', _commands);
-  test('the packages of a program are got', _packages);
+  test('packages are installed, added and removed', _packages);
   group('a process', _process);
   group('files', _files);
   group('requests', _requests);
@@ -48,7 +48,7 @@ void _arguments() {
   test('help is given', () async {
     final all = await _command(['--help']);
     expect((all.code, all.errors), (0, ''));
-    for (final command in ['build', 'run', 'check']) {
+    for (final command in ['build', 'run', 'check', 'add', 'install']) {
       expect(all.output, contains('\n  $command '));
       final help = await _command([command, '-h']);
       expect((help.code, help.errors), (0, ''));
@@ -76,10 +76,11 @@ void _arguments() {
     (['a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
     (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
     (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
-    (['pub'], 'Usage: dartc pub get '),
-    (['pub', 'list'], 'dartc pub does not know list.'),
-    (['pub', 'add'], 'Name a package, as in dartc pub add http.'),
-    (['pub', 'get', '--fast'], 'dartc pub does not know --fast.'),
+    (['upgrade'], 'To update packages, run "dartc update".'),
+    (['install', 'http'], 'To add a package, run "dartc add http".'),
+    (['install', '--dev'], 'dartc install does not take --dev.'),
+    (['add', '-d'], 'Name a package, such as http.'),
+    (['remove'], 'Name a package, such as http.'),
     (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
     (['a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
@@ -212,29 +213,50 @@ dependencies:
     path: near
 ''');
   Directory.current = _work;
-  final refused = await _command(['pub', 'get', '--enforce-lockfile']);
+  final refused = await _command(['install', '--locked']);
   expect((refused.code, refused.output), (1, ''));
-  expect(refused.errors, contains('+ near 0.0.0'));
-  expect(await _command(['pub', 'get']), (
+  expect(refused.errors, '''
+pubspec.lock does not fit pubspec.yaml:
+  + near 0.0.0
+Run "dartc install" and commit pubspec.lock.
+''');
+  final source = _source('''
+import 'package:near/near.dart';
+void main() => print(near);
+''');
+  // Other commands install what is not there, and say so once.
+  expect(await _command(['check', source]), (
     code: 0,
-    output: '+ near 0.0.0\n1 package is ready.\n',
-    errors: '',
+    output: '',
+    errors: '1 package is installed.\n',
   ));
-  final source = _source(
-    "import 'package:near/near.dart';\nint value = near;\n",
-  );
   expect(await _command(['check', source]), (code: 0, output: '', errors: ''));
-  expect((await _command(['pub', 'upgrade', '--major-versions'])).code, 0);
-  expect(await _command(['pub', 'remove', 'near']), (
+  expect(await _command(['install']), (
     code: 0,
-    output: '- near\n0 packages are ready.\n',
+    output: '1 package is installed.\n',
     errors: '',
   ));
-  expect((await _command(['pub', 'add', 'near@{path: near}'])).code, 0);
   expect(
-    File('${_work.path}/pubspec.yaml').readAsStringSync(),
-    endsWith('dependencies:\n  near:\n    path: near\n'),
+    (await _command(['update'])).output,
+    'Nothing newer fits pubspec.yaml.\n',
   );
+  expect((await _command(['remove', 'near'])).output, '- near\n');
+  expect((await _command(['add', '-d', './near'])).output, '+ near 0.0.0\n');
+  final pubspec = File('${_work.path}/pubspec.yaml');
+  expect(
+    pubspec.readAsStringSync(),
+    endsWith('dev_dependencies:\n  near:\n    path: near\n'),
+  );
+  // Problems with packages are JSON too for those who read that.
+  pubspec
+    ..writeAsStringSync(
+      'name: app\nenvironment: {sdk: ^3.14.0}\n'
+      'dependencies: {near: {path: far}}\n',
+    )
+    ..setLastModifiedSync(DateTime.now().add(const Duration(hours: 1)));
+  final failed = await _command(['check', '--diagnostics=json', source]);
+  expect(failed.code, 1);
+  expect(jsonDecode(failed.errors), {'message': contains('There is no ')});
 }
 
 void _files() {

@@ -1,7 +1,0 @@
-{
-  "why": "`dartc pub add`, `remove` and `upgrade` edit pubspec.yaml in place, keeping its comments, and solve with some packages freed from the lock file. With `dartc pub get` that is 292,876 of the 300,000 bytes that the maintainer granted dependency management.",
-  "fixes": "the feature `dartc pub`, granted 300,000 bytes",
-  "bytes": {
-    "dartc": 15356
-  }
-}

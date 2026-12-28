@@ -30,10 +30,37 @@ enum Command(
   check(
     '<source.dart> [options]',
     'Report the errors of a program or a library.',
-    'Nothing is compiled or written. The packages that it uses are checked too.',
+    'Nothing is compiled. The packages that it uses are checked too.',
   ),
+  install(
+    '[options]',
+    'Install the packages that a project depends on.',
+    'Versions stay as pubspec.lock has them if they fit pubspec.yaml. The other\n'
+        'commands do this too when it is needed.',
+  ),
+  add(
+    '[options] <package> ...',
+    'Add packages to a project.',
+    'A package is a name, with versions or without, as http or http@^1.0.0, or\n'
+        'a directory, as ../near, or the address of a Git repository, which can\n'
+        'end with #<branch, tag or commit>.',
+  ),
+  remove(
+    '<package> ...',
+    'Remove packages from a project.',
+    'Those that only they need go too.',
+  ),
+  update(
+    '[options] [packages]',
+    'Update all packages, or those that are named.',
+    'They get the latest versions that pubspec.yaml allows.',
+  );
+
+  /// Whether it works on packages and compiles nothing.
+  bool get isForPackages => index >= Command.install.index;
 }
 
+const _compiles = [Command.build, Command.run, Command.test, Command.check];
 const _builds = [Command.build];
 const _programs = [Command.build, Command.run, Command.test];
 
@@ -88,7 +115,7 @@ enum Option(
   ),
   define(
     '--define',
-    Command.values,
+    _compiles,
     'Give String.fromEnvironment and the like this value.',
     value: 'name>=<value',
     short: '-D',
@@ -146,12 +173,19 @@ enum Option(
   ),
   diagnostics(
     '--diagnostics',
-    Command.values,
+    _compiles,
     'How to print errors: text (the default), or json for one\n'
         'object on each line.',
     value: 'format',
   ),
-  timings('--timings', _builds, 'Print how long each part of the build took.');
+  timings('--timings', _builds, 'Print how long each part of the build took.'),
+  locked('--locked', [
+    .install,
+  ], 'Fail if pubspec.lock does not fit, and leave it as it is.'),
+  dev('--dev', [.add], 'Add what only the work on it needs.', short: '-d'),
+  latest('--latest', [
+    .update,
+  ], 'Go beyond what pubspec.yaml allows, and change that.');
 
   /// How the help shows it.
   String get usage =>
@@ -163,13 +197,12 @@ enum Option(
 String get usage {
   final text = StringBuffer(
     'Compile Dart to machine code.\n\n'
-    'Usage: dartc <command> <source.dart> [options]\n\n'
+    'Usage: dartc <command> [arguments]\n\n'
     'Commands:\n',
   );
   for (final command in Command.values) {
     _describe(text, command.name, command.summary);
   }
-  _describe(text, 'pub', 'Get the packages that a program depends on.');
   text.write('\nOptions:\n');
   _describe(text, _help, 'Show this help, or that of a command.');
   _describe(text, '--version', 'Show the version of dartc.');

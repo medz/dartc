@@ -14,13 +14,11 @@ final class Workspace._(
   /// All of them, the root first.
   final List<Member> members,
 ) {
-  /// The directory of the package that [directory] is in.
-  static String packageAround(String directory) {
+  /// The directory of the package that [directory] is in, if there is one.
+  static String? packageAround(String directory) {
     var at = Directory(directory).absolute;
     while (!File('${at.path}/pubspec.yaml').existsSync()) {
-      if (at.parent.path == at.path) {
-        throw PackageFailure('There is no pubspec.yaml here or above.');
-      }
+      if (at.parent.path == at.path) return null;
       at = at.parent;
     }
     return joined('.', at.path);
@@ -74,6 +72,13 @@ final class Workspace._(
     }
     return ._(root, members);
   }
+
+  /// The packages that those of the user name.
+  late final Set<String> named = {
+    for (final Member(:pubspec) in members)
+      for (final need in [...pubspec.needs, ...pubspec.devNeeds])
+        need.package.name,
+  };
 
   /// What all take in place of a package.
   late final Map<String, Need> overrides = _overridesOf(members);

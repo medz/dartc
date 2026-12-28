@@ -99,18 +99,18 @@ final class Pubspec._(
   /// Whether a workspace around it finds its versions.
   required final bool isMember,
 }) {
-  /// Reads what [valueOf] gives for each key, of a package from [source].
-  factory(Object? Function(String key) valueOf, Source source) {
+  /// Reads the values of [all] keys, of a package from [source].
+  factory(Map<String, Object?> all, Source source) {
     final reader = _Reader(source);
-    final environment = valueOf('environment');
+    final environment = all['environment'];
     final sdk = environment is Map ? environment['sdk'] : null;
     List<Need> own(String key) =>
-        source is Own ? reader.needs(valueOf(key)) : const [];
-    final name = switch (valueOf('name')) {
+        source is Own ? reader.needs(all[key]) : const [];
+    final name = switch (all['name']) {
       final String name => name,
       _ => throw const FormatException('Expected the name of the package'),
     };
-    final needs = reader.needs(valueOf('dependencies'));
+    final needs = reader.needs(all['dependencies']);
     final devNeeds = own('dev_dependencies');
     final overrides = own('dependency_overrides');
     if ([...needs, ...devNeeds].any((need) => need.package.name == name)) {
@@ -118,7 +118,7 @@ final class Pubspec._(
     }
     return ._(
       name,
-      switch (valueOf('version')) {
+      switch (all['version']) {
         null => Version(0, 0, 0),
         final version => .parse('$version'),
       },
@@ -130,13 +130,13 @@ final class Pubspec._(
       devNeeds,
       overrides,
       source is Own
-          ? switch (valueOf('workspace')) {
+          ? switch (all['workspace']) {
               null => const [],
               final List<Object?> paths => [for (final path in paths) '$path'],
               _ => throw const FormatException('Expected a list in workspace'),
             }
           : const [],
-      isMember: valueOf('resolution') == 'workspace',
+      isMember: all['resolution'] == 'workspace',
     );
   }
 
@@ -151,23 +151,31 @@ final class Pubspec._(
       final replaced = source is Own && other.existsSync()
           ? other.readAsStringSync()
           : '';
-      return Pubspec((key) {
-        const replaceable = {'dependency_overrides', 'workspace', 'resolution'};
+      final values = <String, Object?>{};
+      for (final key in source is Own ? _ownKeys : _keys) {
         path = '$directory/pubspec.yaml';
-        final own = valueInYaml(all, key);
-        if (replaced == '' || !replaceable.contains(key)) return own;
+        final own = values[key] = valueInYaml(all, key);
+        if (replaced == '' || !_replaceable.contains(key)) continue;
         path = other.path;
         // One without a value takes that of the package away.
-        final value = valueInYaml(replaced, key, own);
-        if (identical(value, own)) path = '$directory/pubspec.yaml';
-        return value;
-      }, source);
+        values[key] = valueInYaml(replaced, key, own);
+      }
+      path = '$directory/pubspec.yaml';
+      return Pubspec(values, source);
     } on FileSystemException {
       throw PackageFailure('There is no $path.');
     } on FormatException catch (failure) {
       throw PackageFailure('$path: ${_told(failure)}');
     }
   }
+
+  static const _keys = ['name', 'version', 'environment', 'dependencies'];
+  static const _replaceable = [
+    'dependency_overrides',
+    'workspace',
+    'resolution',
+  ];
+  static const _ownKeys = [..._keys, 'dev_dependencies', ..._replaceable];
 
   static String _told(FormatException failure) {
     final FormatException(:message, :source, :offset) = failure;
