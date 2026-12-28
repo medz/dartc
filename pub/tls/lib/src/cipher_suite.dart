@@ -7,14 +7,18 @@ import 'dart:typed_data';
 import 'aead.dart';
 import 'aes_gcm.dart';
 import 'chacha20_poly1305.dart';
+import 'compact.dart';
 import 'curve.dart';
 import 'hash.dart';
 
 /// A cipher and the length of its keys.
 enum Cipher(final int keyBytes, final Aead Function(Uint8List key) use) {
-  chaCha20(32, ChaCha20Poly1305.new),
+  chaCha20(32, isCompact ? _leftOut : ChaCha20Poly1305.new),
   aes128(16, AesGcm.new),
-  aes256(32, AesGcm.new),
+  aes256(32, AesGcm.new);
+
+  static Aead _leftOut(Uint8List key) =>
+      throw StateError('This program is built without ChaCha20.');
 }
 
 /// Who may sign the key exchange of TLS 1.2.
@@ -47,10 +51,12 @@ enum CipherSuite(
   curveAes256(0xc02c, .aes256, Sha512.sha384, .curve),
   rsaAes256(0xc030, .aes256, Sha512.sha384, .rsa);
 
-  /// All of them, from the one that a side likes most. The faster cipher comes
+  /// Those that this program has, from the one that a side likes most. The faster cipher comes
   /// first: with instructions for AES that is AES, and otherwise ChaCha20.
   static final List<CipherSuite> liked = () {
-    final ciphers = _isAesFaster()
+    final ciphers = isCompact
+        ? const <Cipher>[.aes128, .aes256]
+        : _isAesFaster()
         ? const <Cipher>[.aes128, .chaCha20, .aes256]
         : Cipher.values;
     return [

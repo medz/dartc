@@ -128,7 +128,7 @@ final class ClientOffer._(
       return const [Group.p256];
     }
     return [
-      for (final group in isOld ? Group.old : Group.values)
+      for (final group in isOld ? Group.old : Group.known)
         if (known.contains(group.code)) group,
     ];
   }();

@@ -15,7 +15,8 @@ final class TlsClient._(
 
   /// The keys that this side offers, the best first.
   late var _shares = () {
-    final best = KeyShare(.hybrid, _random);
+    final best = KeyShare(Group.known.first, _random);
+    if (isCompact) return [best];
     // Few servers know that one yet, and to ask again takes time.
     return [best, best.plain];
   }();

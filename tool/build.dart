@@ -96,7 +96,7 @@ Future<void> main(List<String> arguments) async {
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [
     command.path,
-    _version,
+    ..._definitions,
     if (forTests) '--enable-asserts',
     for (final chunks in stresses) '-Ddartc.stress=$chunks',
     ...['-o', output],
@@ -111,11 +111,12 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-/// The definition of the version that the package dartc has.
-String get _version {
+/// The version that the package dartc has, and that it leaves out what getting
+/// packages does not need of TLS.
+List<String> get _definitions {
   final text = File('pub/dartc/pubspec.yaml').readAsStringSync();
   final version = RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(text);
-  return '-Ddartc.version=${version![1]}';
+  return ['-Ddartc.version=${version![1]}', '-Dtls.compact=true'];
 }
 
 /// What the compiler is called on [host].
@@ -129,7 +130,7 @@ Future<void> _writeReleases(
   String libraries,
   File command,
 ) async {
-  final library = _writeLibraryEntry(libraries), version = _version;
+  final library = _writeLibraryEntry(libraries), definitions = _definitions;
   for (final target in targets) {
     final label = target.label, mac = target.system == .macos;
     final name = mac
@@ -147,7 +148,7 @@ Future<void> _writeReleases(
       [compiler],
       [
         library.path,
-        version,
+        ...definitions,
         '-Ddartc.isolates=false',
         '--emit=shared',
         '--target=$label',
@@ -159,7 +160,14 @@ Future<void> _writeReleases(
     );
     await _compile(
       [compiler],
-      [command.path, version, '--target=$label', '--symbols', '-o', executable],
+      [
+        command.path,
+        ...definitions,
+        '--target=$label',
+        '--symbols',
+        '-o',
+        executable,
+      ],
     );
     final bundle = 'build/standalone/dartc-$label';
     await writeRelease(File(executable), File(shared), File('$bundle.tar.xz'));
