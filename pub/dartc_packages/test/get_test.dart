@@ -80,6 +80,7 @@ void main() {
   group('versions', _versions);
   group('servers', _servers);
   group('failures', _failures);
+  group('old versions', _oldVersions);
   group('workspaces', _workspaces);
   test('packages at a path and in a repository', _sources);
 }
@@ -197,7 +198,10 @@ void _failures() {
       package('app', 'app', {'one': hosted()});
       expect(await get(), ['+ one 1.0.0', '1 package is ready.']);
       package('app', 'app', {'none': hosted()});
-      await expectLater(get(), fails('${server.url} has no package none.'));
+      await expectLater(
+        get(),
+        fails(contains('none from ${server.url} cannot be found')),
+      );
       package('app', 'app', {'one': hosted('^2.0.0')});
       await expectLater(
         get(),
@@ -251,6 +255,23 @@ void _failures() {
       await expectLater(get(), fails(contains('no name of a package')));
     },
   );
+}
+
+void _oldVersions() {
+  test('an older version does where a newer one cannot be used', () async {
+    server
+      ..add('needy', '1.0.0')
+      ..add('needy', '2.0.0', dependencies: {'none': 'any'})
+      ..add('old', '1.0.0')
+      ..add('old', '2.0.0', sdk: '>=2.7.0 <4.0.0')
+      ..add('old', '3.0.0', sdk: 'any');
+    package('app', 'app', {'needy': hosted(), 'old': hosted()});
+    expect(await get(), [
+      '+ needy 1.0.0',
+      '+ old 1.0.0',
+      '2 packages are ready.',
+    ]);
+  });
 }
 
 void _workspaces() {

@@ -174,7 +174,8 @@ Future<List<Release>> _releases(Client client, _Question question) async {
     Uri.parse('$url/api/packages/$name'),
     accept: 'application/vnd.pub.v2+json',
   );
-  if (bytes == null) throw PackageFailure('$url has no package $name.');
+  // Another version of what needs it may do without it.
+  if (bytes == null) return const [];
   try {
     final {'versions': versions as List<Object?>} =
         jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;

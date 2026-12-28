@@ -37,12 +37,16 @@ final class Client(final Map<String, String> _environment) {
   }
 
   Future<Answer> _ask(Uri uri, String accept) async {
+    // A proxy reads itself where to ask, unless it only passes bytes on.
+    // [RFC 9112, 3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2)
+    final proxy = uri.isScheme('https') ? null : _proxyOf(uri);
     final path =
+        '${proxy == null ? '' : 'http://${_authority(uri)}'}'
         '${uri.path.isEmpty ? '/' : uri.path}'
         '${uri.hasQuery ? '?${uri.query}' : ''}';
     final request = ascii.encode(
       'GET $path HTTP/1.1\r\nHost: ${_authority(uri)}\r\n'
-      'User-Agent: dartc\r\nAccept: $accept\r\n\r\n',
+      'User-Agent: dartc\r\nAccept: $accept\r\n${_loginOf(proxy)}\r\n',
     );
     final key = '${uri.scheme}://${_authority(uri)}';
     final kept = _open.remove(key);
@@ -80,14 +84,12 @@ final class Client(final Map<String, String> _environment) {
       proxy == null ? uri.port : proxy.port,
     );
     try {
-      if (proxy != null) {
+      if (proxy != null && isSecure) {
         final to = '${_hostOf(uri)}:${uri.port}';
-        final login = proxy.userInfo.isEmpty
-            ? ''
-            : 'Proxy-Authorization: Basic '
-                  '${base64.encode(utf8.encode(Uri.decodeComponent(proxy.userInfo)))}\r\n';
         connection.send(
-          ascii.encode('CONNECT $to HTTP/1.1\r\nHost: $to\r\n$login\r\n'),
+          ascii.encode(
+            'CONNECT $to HTTP/1.1\r\nHost: $to\r\n${_loginOf(proxy)}\r\n',
+          ),
         );
         final (status, _) = await _Reader(connection).head();
         if (status != 200) {
@@ -100,6 +102,12 @@ final class Client(final Map<String, String> _environment) {
       connection.close();
       rethrow;
     }
+  }
+
+  static String _loginOf(Uri? proxy) {
+    if (proxy == null || proxy.userInfo.isEmpty) return '';
+    final login = utf8.encode(Uri.decodeComponent(proxy.userInfo));
+    return 'Proxy-Authorization: Basic ${base64.encode(login)}\r\n';
   }
 
   static String _authority(Uri uri) =>

@@ -267,6 +267,11 @@ final class _Solver<P extends Object>(
       }
     });
     final term = _Term(open[package]!, orNone: false);
+    if (_versions[package]!.isEmpty) {
+      final any = _Term(.any, orNone: false);
+      _add(_Conflict({package: any}, const _External('cannot be found')));
+      return package;
+    }
     if (fitting.isEmpty) {
       _add(_Conflict({package: term}, const _NoVersions()));
       return package;

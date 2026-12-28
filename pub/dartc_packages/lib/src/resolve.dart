@@ -114,9 +114,9 @@ final class _Release(
   @override
   late final String? problem = switch (pubspec) {
     Pubspec(:final problem?) => problem,
-    Pubspec(sdk: null) => 'is from before null safety',
     Pubspec(:final sdk?) when (sdk & _catalog.sdk).isEmpty =>
       'needs a Dart SDK $sdk',
+    Pubspec(hasNullSafety: false) => 'is from before null safety',
     _ => null,
   };
 

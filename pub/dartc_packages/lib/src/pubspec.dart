@@ -185,6 +185,12 @@ final class Pubspec._(
         : sdk;
   }
 
+  /// Whether its language has null safety, which came with 2.12.
+  bool get hasNullSafety => switch (sdk?.lowest) {
+    null => false,
+    final version => version.compareTo(Version(2, 12, 0).first) >= 0,
+  };
+
   /// The version of the language: that of the oldest SDK it allows.
   String get language => switch (sdk?.lowest) {
     null => '2.7',
