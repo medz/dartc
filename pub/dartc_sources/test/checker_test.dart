@@ -85,6 +85,6 @@ void main() {
       used,
       containsAll(['dartc_analysis', 'dartc_frontend', 'dartc_runtime']),
     );
-    expect(used, isNot(anyOf(contains('analyzer'), contains('tls'))));
+    expect(used, isNot(anyOf(contains('analyzer'), contains('test'))));
   });
 }
