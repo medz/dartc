@@ -1,0 +1,6 @@
+{
+  "why": "An Expando, a WeakReference and a Finalizer take lanes again, as they are documented to. The compiler has lanes for TLS. No other program changes.",
+  "bytes": {
+    "dartc": 600
+  }
+}

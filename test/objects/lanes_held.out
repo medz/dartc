@@ -45,9 +45,6 @@ true
 [true, false]
 [true, true]
 [true, true]
-Another object can stand for the same value
-Another object can stand for the same value
-Another object can stand for the same value
 {true}
 {false}
 6.0 6.0 6.0 6.0
