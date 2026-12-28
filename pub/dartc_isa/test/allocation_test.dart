@@ -117,7 +117,7 @@ void _suspended() {
         [
           (v(2), CallAddress(v(1), [], through: through, collects: true)),
           (v(3), LoadReference(v(0))),
-          (v(4), CallDirect(other, [], collects: true, capture: null)),
+          (v(4), CallDirect(other, [], collects: true)),
         ],
         Return(v(3)),
       ),
@@ -129,7 +129,9 @@ void _suspended() {
   expect(plan.safepoints[v(2)]!.single.isRegister, isFalse);
   // What lives only across other calls can stay in a register.
   expect(plan.safepoints[v(4)]!.single.isRegister, isTrue);
-  expect(planOf(null).safepoints[v(2)]!.single.isRegister, isTrue);
+  final alone = planOf(null);
+  expect(alone.saved, isNot(bank.preserved));
+  expect(alone.safepoints[v(2)]!.single.isRegister, isTrue);
 }
 
 void _loopJoin() {
