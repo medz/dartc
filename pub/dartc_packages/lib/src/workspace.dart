@@ -40,6 +40,13 @@ final class Workspace._(
         throw PackageFailure('The workspace in $root names $path twice.');
       }
       final pubspec = Pubspec.at(joined(root, path), Own(path));
+      // This writes to its directory, so both have to say so.
+      if (path != '.' && (leadsOut(path) || !pubspec.isMember)) {
+        throw PackageFailure(
+          'A workspace has packages below it with "resolution: workspace", '
+          'and $path is none.',
+        );
+      }
       members.add((path: path, pubspec: pubspec));
       for (final pattern in pubspec.workspace) {
         for (final below in _directoriesOf(root, joined(path, pattern))) {

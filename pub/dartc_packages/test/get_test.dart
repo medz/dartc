@@ -81,7 +81,7 @@ void main() {
   group('servers', _servers);
   group('failures', _failures);
   group('workspaces', _workspaces);
-  test('packages at a path and in a repository', _sources, testOn: '!windows');
+  test('packages at a path and in a repository', _sources);
 }
 
 void _versions() {
@@ -261,6 +261,14 @@ void _workspaces() {
     for (final name in ['package_config', 'package_graph']) {
       expect(File(path('app/a/.dart_tool/$name.json')).existsSync(), false);
     }
+    package('app/a', 'a', {});
+    await expectLater(get(), fails(contains('and a is none')));
+    package('b', 'b', {}, {'resolution': 'workspace'});
+    package('app', 'root', {}, {
+      'workspace': ['../b'],
+    });
+    await expectLater(get(), fails(contains('and ../b is none')));
+    package('app/a', 'a', {}, {'resolution': 'workspace', 'version': '1.0.0'});
     // The root can still not take a version that it does not want.
     package('app', 'root', {'a': '^2.0.0'}, workspace);
     await expectLater(get(), fails(contains('a ^2.0.0')));

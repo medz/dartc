@@ -232,12 +232,15 @@ Future<String> _fetch(Client client, _Question question, String version) async {
     );
   }
   final place = '$cache/hosted/${_directoryOf(url)}/$name-$version';
+  final known = File(_digestFile(cache, name, version, url));
+  // Where this ends early, no digest may vouch for what is there.
+  if (known.existsSync()) known.deleteSync();
   try {
     put(place, (made) => unpackTar(gzip.decode(archive) as Uint8List, made));
   } on FormatException catch (failure) {
     throw PackageFailure('$name $version: ${failure.message}.');
   }
-  File(_digestFile(cache, name, version, url))
+  known
     ..parent.createSync(recursive: true)
     ..writeAsStringSync(digest);
   return digest;

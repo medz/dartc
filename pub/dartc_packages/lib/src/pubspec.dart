@@ -283,10 +283,7 @@ final class _Reader(final Source _holder) {
   }
 
   /// The [path] in a repository, if it does not lead out of that.
-  static String _inside(String path) =>
-      path.startsWith('/') ||
-          '$path/'.startsWith('../') ||
-          Platform.isWindows && path.contains(':')
+  static String _inside(String path) => leadsOut(path)
       ? throw FormatException('That is not in the repository', path)
       : path;
 }
@@ -316,6 +313,12 @@ String joined(String around, String path) {
   }
   return parts.isEmpty ? '.' : parts.join('/');
 }
+
+/// Whether [path], as [joined] gives it, is not below where it starts.
+bool leadsOut(String path) =>
+    path.startsWith('/') ||
+    '$path/'.startsWith('../') ||
+    Platform.isWindows && path.contains(':');
 
 /// [text] as lock files write it: without quotes where YAML takes it for text.
 String quoted(String text) =>
