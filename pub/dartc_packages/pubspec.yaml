@@ -1,0 +1,13 @@
+name: dartc_packages
+description: Fetches the packages that programs depend on.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc_digest:
+    path: ../dartc_digest
+  tls:
+    path: ../tls

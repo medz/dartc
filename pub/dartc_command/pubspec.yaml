@@ -11,6 +11,8 @@ dependencies:
     path: ../dartc
   dartc_driver:
     path: ../dartc_driver
+  dartc_packages:
+    path: ../dartc_packages
   dartc_sources:
     path: ../dartc_sources
   dartc_syntax:
