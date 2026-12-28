@@ -87,7 +87,12 @@ extension on _Settling {
     settled.branch(settled.less(used, worth), stay, fewer);
     // The peak may have left many remembered objects on the work stack. It is
     // empty now, and had room for a word for the smallest object.
-    _discard(fewer, pages, bottom, fewer.shiftedRight(current, 1));
+    final places = fewer.shiftedRight(current, 1);
+    if (features.plan.commitsOnUse) {
+      fewer.call(retirePages, [bottom, places]);
+    } else {
+      _discard(fewer, pages, bottom, places);
+    }
     fewer.jump(needs, [few, fewer.number(1)]);
     final since = frugal == null
         ? granted

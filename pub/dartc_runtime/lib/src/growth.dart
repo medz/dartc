@@ -33,8 +33,10 @@ LirFunction _extend(_Features features, Declaration commit) {
   part(_work, 8 * _granule, backwards: true, beyond: 8);
   // Each of the other tables has a word for an object that it can name.
   const share = _minimum ~/ 8;
-  part(_work, share);
-  if (features.weak) part(_workEnd, share, backwards: true);
+  if (!features.plan.commitsOnUse) {
+    part(_work, share);
+    if (features.weak) part(_workEnd, share, backwards: true);
+  }
   if (features.dartEvents) {
     part(_workEnd, _reserve ~/ features._queueBytes(resource: false));
   }

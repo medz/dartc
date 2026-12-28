@@ -16,6 +16,7 @@ final class _ManagedHeap(
     FrameUses? frames,
     Set<Declaration> calls, {
     required bool overcommits,
+    bool commitsOnUse = false,
     bool large = false,
   }) => HeapPlan(
     classes.values,
@@ -26,6 +27,7 @@ final class _ManagedHeap(
         calls.contains(countCollections) || calls.contains(accountExternal),
     handsOn: calls.contains(dropHeap),
     overcommits: overcommits,
+    commitsOnUse: commitsOnUse,
     large: large,
   );
 
@@ -54,7 +56,7 @@ final class _ManagedHeap(
     InitialGrant? grant,
     FeatureSpace? modules,
     MarkingThreads? tracers,
-    required bool isLarge,
+    required Iterable<Fragment> program,
   }) {
     final calls = _entries(used);
     final pages = _pagesOf(target);
@@ -62,7 +64,8 @@ final class _ManagedHeap(
       frames,
       calls,
       overcommits: pages.commit == null,
-      large: isLarge,
+      commitsOnUse: _commitsOnUse(target, program),
+      large: _isLarge(program, tracers),
     );
     if (calls.isEmpty) return const [];
     final functions = _plan.services(
@@ -73,7 +76,7 @@ final class _ManagedHeap(
       grant: grant,
       ownsCursor: !used.contains(heapState),
       modules: modules,
-      threads: isLarge ? tracers : null,
+      threads: _plan.large ? tracers : null,
     );
     assert(
       _verifiedHeap([
@@ -128,6 +131,20 @@ const _largeBytes = stressesCollector ? 0 : 1 << 17;
 bool _isLarge(Iterable<Fragment> fragments, MarkingThreads? tracers) =>
     tracers?.most != null ||
     fragments.fold(0, (n, f) => n + f.code.length) >= _largeBytes;
+
+/// Whether a program that calls the services [called] has a heap.
+bool _hasHeap(Set<String> called) =>
+    heapServices.keys.any((id) => called.contains(_serviceSymbol(id)));
+
+/// Whether a handler of Windows commits the work stack of the heap in parts, as
+/// they come into use.
+bool _commitsOnUse(Target target, Iterable<Fragment> fragments) =>
+    target.kernel == .windows &&
+    fragments.any(
+      (f) =>
+          f.symbol == _serviceSymbol(stackExhausted) &&
+          f.relocations.any((r) => r.symbol == _serviceSymbol(exhaustHeap)),
+    );
 
 /// Threads share the work of a large move in a program that has them for it.
 String _mover(List<Fragment> fragments) {
@@ -216,7 +233,7 @@ _ProgramImage _assembleProgram(
         grant: grant,
         modules: split?.space,
         tracers: tracers,
-        isLarge: _isLarge(all, tracers),
+        program: all,
       ),
   ];
   fragments.addAll(services.map(compiled));

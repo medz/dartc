@@ -5,14 +5,20 @@ part of '../../services.dart';
 const isolateKey = 'dartc.isolateKey';
 
 /// The services of an exhausted stack. Windows tells it as an exception, for
-/// which it keeps a part of the stack.
+/// which it keeps a part of the stack. In a program with a [heap] the handler
+/// also commits its [workStack] in parts, as they come into use.
 List<LirFunction> windowsStackServices(
   String Function(Declaration) symbol, {
   required bool isolates,
+  required bool heap,
   required bool arm64,
 }) => [
   _watchWindowsStack(symbol, isolates: isolates),
-  _onException(symbol, isolates ? _ExceptionContext(arm64: arm64) : null),
+  _onException(
+    symbol,
+    isolates ? _ExceptionContext(arm64: arm64) : null,
+    heap: heap,
+  ),
 ];
 
 /// Where a `CONTEXT` has the stack pointer, the register that leads to an
@@ -72,8 +78,9 @@ LirFunction _watchWindowsStack(
 /// Any other goes on at the start of its stack with the code that ends it.
 LirFunction _onException(
   String Function(Declaration) symbol,
-  _ExceptionContext? context,
-) {
+  _ExceptionContext? context, {
+  required bool heap,
+}) {
   const exhausted = 0xc00000fd;
   final f = WordBuilder(stackExhausted), b = f.block(1);
   final report = f.block()..cold = true, other = f.block();
@@ -85,7 +92,9 @@ LirFunction _onException(
     other.edge(),
   );
   // Let the next handler see it.
-  other.end = Return(other.number(0));
+  final unknown = heap ? f.block() : other;
+  unknown.end = Return(unknown.number(0));
+  if (heap) _commitWorkStack(f, other, unknown, b.read(pointers, 0), code);
   final text = report.add(DataAddress(stackExhaustedText));
   report.call(_writeFile, [
     report._standard(report.number(errorOutput)),
@@ -102,6 +111,62 @@ LirFunction _onException(
     exit.call(_terminateProcess, [exit.number(_thisProcess), exit.number(1)]),
   );
   return f.finish();
+}
+
+/// Commits the part of a [workStack] that the [record] of an exception tells of
+/// and lets the thread go on, or takes [unknown] if it is about anything else.
+/// Windows counts what is committed, and nearly all of a work stack stays unused.
+/// Threads that mark together can touch a part at once. The later ones find it
+/// committed, and doing it again changes nothing.
+void _commitWorkStack(
+  WordBuilder f,
+  WordBlock b,
+  WordBlock unknown,
+  ValueId record,
+  ValueId code,
+) {
+  const accessViolation = 0xc0000005, part = 1 << 16;
+  const committed = 0x1000, reserved = 0x2000;
+  final find = f.block(), place = f.block(), commit = f.block();
+  final failed = f.block()..cold = true, done = f.block();
+  b.end = Branch(
+    b.add(EqualI64(code, b.number(accessViolation))),
+    find.edge(),
+    unknown.edge(),
+  );
+  // The MEMORY_BASIC_INFORMATION of the address.
+  const bytes = 48, allocation = 8, state = 32;
+  final address = find.read(record, 40);
+  final region = find.add(StackSpace(bytes));
+  find.write(region, state, find.number(0));
+  find.call(_virtualQuery, [address, region, find.number(bytes)]);
+  final kind = find.add(LoadWord(region, .word32, state));
+  find.end = Branch(
+    find.add(AndI64(kind, find.number(committed | reserved))),
+    place.edge(),
+    unknown.edge(),
+  );
+  final inside = place.add(
+    SubI64(
+      place.offset(address, -workStack.start),
+      place.read(region, allocation),
+    ),
+  );
+  place.end = Branch(
+    place.add(
+      UnsignedLessI64(inside, place.number(workStack.end - workStack.start)),
+    ),
+    commit.edge(),
+    unknown.edge(),
+  );
+  final refused = commit.call(protectPages, [
+    commit.add(AndI64(address, commit.number(-part))),
+    commit.number(part),
+    commit.number(3),
+  ]);
+  commit.end = Branch(refused, failed.edge(), done.edge());
+  failed.end = Stop(failed.call(exhaustHeap, []));
+  done.end = Return(done.number(_goesOn));
 }
 
 /// Lets the thread of an isolate go on elsewhere, or takes [exit].

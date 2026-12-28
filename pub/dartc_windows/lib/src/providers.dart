@@ -44,6 +44,7 @@ final _providers = {
         'TerminateProcess TlsAlloc TlsGetValue TlsSetValue '
         'TryAcquireSRWLockExclusive UnlockFileEx UnregisterWaitEx '
         'UpdateProcThreadAttribute VirtualAlloc VirtualFree VirtualProtect '
+        'VirtualQuery '
         'WaitForMultipleObjects WaitForSingleObject '
         'WakeAllConditionVariable WakeConditionVariable WideCharToMultiByte '
         'WriteConsoleW WriteFile',
