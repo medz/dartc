@@ -1,5 +1,5 @@
 {
   "why": "Passes values of any type as handles and checks what callbacks get for them. A String did not compile, and a callback with one gave C null.",
   "fixes": "#963",
-  "bytes": {"dartc": 168}
+  "bytes": {"dartc": 320}
 }

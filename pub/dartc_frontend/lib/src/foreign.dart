@@ -171,11 +171,6 @@ extension on _Builder {
     FunctionType type,
     List<_Typed> args,
   ) {
-    // One of the wrong type throws before the scope of the call opens.
-    args = [
-      for (final (i, a) in args.indexed)
-        _parameter(type.formalParameters[i].type, a),
-    ];
     final kept = <ValueId>[];
     final hasHandles =
         prototype.result.isHandle || prototype.arguments.any((a) => a.isHandle);
@@ -425,8 +420,10 @@ extension on _Builder {
     if (args.length != count || args.any((a) => a.name != null)) {
       dynamicCall ? _absentMember() : throw const _OutsideSlice();
     }
+    // One of the wrong type throws before the scope of the call opens.
     return _callForeign(address, _prototype(native, type), type, [
-      for (final a in args) a.value,
+      for (var i = 0; i < count; i++)
+        _parameter(type.formalParameters[i].type, args[i].value),
     ]);
   }
 
