@@ -544,7 +544,7 @@ void _refusals() {
         isA<AssetFailure>().having(
           (failure) => failure.message,
           'message',
-          'No .dart_tool/package_config.json; run dart pub get.',
+          'No .dart_tool/package_config.json; run dartc pub get.',
         ),
       ),
     );

@@ -1,4 +1,4 @@
-import 'package:dartc_hooks/src/yaml.dart';
+import 'package:dartc_packages/yaml.dart';
 import 'package:test/test.dart';
 
 /// What [text] gives for `hooks`, which it has below another key.
@@ -146,6 +146,10 @@ last: *name
     expect(valueInYaml('name: app\r\nhooks:\r\n  a: 1\r\n', 'hooks'), {'a': 1});
     expect(valueInYaml('name: app\n', 'hooks'), null);
     expect(valueInYaml('', 'hooks'), null);
+    expect(valueInYaml('', 'hooks', 1), 1);
+    expect(valueInYaml('name: app\n', 'hooks', 1), 1);
+    expect(valueInYaml('hooks:\n', 'hooks', 1), null);
+    expect(valueInYaml('{"hooks": null}', 'hooks', 1), null);
   });
 
   test('what is not supported is told, and where', () {

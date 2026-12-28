@@ -10,6 +10,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
 import 'options.dart';
+import 'pub.dart';
 import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
@@ -40,6 +41,8 @@ Future<int> runCommand(
     case '--version':
       output.writeln('dartc $_version');
       return 0;
+    case 'pub':
+      return runPub(arguments.sublist(1), output, errors);
   }
   var writesJson = false;
   try {

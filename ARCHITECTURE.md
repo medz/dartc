@@ -95,6 +95,7 @@ There is no cycle.
 | `dartc_driver` | Chooses what is compiled for which target and in what order. | It has no knowledge of an instruction set or a format. |
 | `dartc_ffi` | The types of C, how each ABI passes them, and C headers. | |
 | `dartc_assets`, `dartc_hooks` | Where a program finds libraries of C, and the build hooks that supply them. | |
+| `dartc_packages` | Chooses versions of the packages that a program depends on, gets them, and writes the lock file and configuration. | It compiles nothing. |
 | `dartc_digest` | SHA-256, for the names and signatures of what dartc writes. | |
 
 A new instruction set implements `Isa`, and a new system implements `Platform`,

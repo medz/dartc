@@ -11,6 +11,8 @@ dependencies:
     path: ../dartc_assets
   dartc_digest:
     path: ../dartc_digest
+  dartc_packages:
+    path: ../dartc_packages
 
 dev_dependencies:
   code_assets: ^2.2.0

@@ -20,6 +20,7 @@ const _imports = <String, Set<String>>{
   'dartc_command': {
     'dartc/compiler_api.dart',
     'dartc_driver/dartc_driver.dart',
+    'dartc_packages/dartc_packages.dart',
     'dartc_sources/dartc_sources.dart',
     // What a test file says at its top of how its tests run.
     'dartc_syntax/dartc_syntax.dart',
@@ -70,6 +71,7 @@ const _imports = <String, Set<String>>{
   'dartc_hooks': {
     'dartc_assets/dartc_assets.dart',
     'dartc_digest/dartc_digest.dart',
+    'dartc_packages/yaml.dart',
   },
   'dartc_ir': {},
   'dartc_isa': {
@@ -111,6 +113,11 @@ const _imports = <String, Set<String>>{
   },
   'dartc_object': {'dartc_digest/dartc_digest.dart'},
   'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},
+  'dartc_packages': {
+    'dartc_digest/dartc_digest.dart',
+    'tls/system.dart',
+    'tls/tls.dart',
+  },
   'dartc_runtime': {
     'dartc_ir/lir.dart',
     'dartc_ir/mir.dart',

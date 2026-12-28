@@ -144,7 +144,7 @@ program prints only the text, which keeps it small.
 each file in a process of its own:
 
 ```sh
-dart pub get
+dartc pub get
 dartc test
 dartc test test/parser_test.dart
 ```
@@ -157,12 +157,18 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
-For a Dart project, resolve its dependencies before compiling the entry point:
+For a Dart project, get its dependencies before compiling the entry point:
 
 ```sh
-dart pub get
+dartc pub get
 dartc bin/main.dart -o app
 ```
+
+`dartc pub get` needs no Dart SDK. It reads `pubspec.yaml`, keeps the versions in
+`pubspec.lock` as long as they fit, and takes packages from pub.dev, other servers,
+Git repositories and directories. The lock file, the configuration in `.dart_tool`
+and the cache are the ones that `dart pub get` uses, so both work on one project.
+Packages of the Flutter SDK and servers that ask for a token are not supported yet.
 
 Assertions are disabled by default. Use `--enable-asserts` to check those outside the standard libraries.
 
@@ -387,6 +393,7 @@ dartc build <source.dart> -o <output> [options]
 dartc run [options] <source.dart> [arguments]
 dartc test [options] [files or directories]
 dartc check <source.dart> [options]
+dartc pub get [--enforce-lockfile]
 ```
 
 `build` compiles a program or a library, and is what dartc does without a
@@ -395,7 +402,9 @@ directory, runs it with the arguments behind the source file and ends with its
 exit code. It takes the options for programs. `test` compiles the tests below
 `test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
 for each file and checks assertions. `check` reports the errors of a program or
-a library and its packages, and takes `--define` and `--diagnostics`.
+a library and its packages, and takes `--define` and `--diagnostics`. `pub get`
+gets the packages that a program depends on, and with `--enforce-lockfile` fails
+if `pubspec.lock` does not have the versions that are needed.
 `dartc <command> --help` lists the options of each, and `dartc --version` shows
 the version.
 

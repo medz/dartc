@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart';
+import 'package:dartc_packages/yaml.dart';
 
 import 'packages.dart';
 import 'protocol.dart';
-import 'yaml.dart';
 
 /// Compiles the program at [source], with the packages that [packageConfig]
 /// resolves, to an executable for this machine at [executable]. Gives for each

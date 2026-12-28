@@ -116,6 +116,9 @@ issue or the clause:
 {"why": "…", "fixes": "#719", "bytes": {"dartc": 900}}
 ```
 
+So may the compiler for a feature that the maintainer has granted a number of
+bytes. `fixes` then tells which feature and how many.
+
 Making a program faster is no such reason. The gate lists these rises, and the
 daily run adds what the limit had no room for to its `loan`. `owed` is what main
 uses of a loan. What main loses of that is paid back: the loan falls by as much
