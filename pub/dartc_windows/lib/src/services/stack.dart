@@ -116,6 +116,8 @@ LirFunction _onException(
 /// Commits the part of a [workStack] that the [record] of an exception tells of
 /// and lets the thread go on, or takes [unknown] if it is about anything else.
 /// Windows counts what is committed, and nearly all of a work stack stays unused.
+/// Threads that mark together can touch a part at once. The later ones find it
+/// committed, and doing it again changes nothing.
 void _commitWorkStack(
   WordBuilder f,
   WordBlock b,
@@ -123,7 +125,8 @@ void _commitWorkStack(
   ValueId record,
   ValueId code,
 ) {
-  const accessViolation = 0xc0000005, reserved = 0x2000, part = 1 << 16;
+  const accessViolation = 0xc0000005, part = 1 << 16;
+  const committed = 0x1000, reserved = 0x2000;
   final find = f.block(), place = f.block(), commit = f.block();
   final failed = f.block()..cold = true, done = f.block();
   b.end = Branch(
@@ -139,7 +142,7 @@ void _commitWorkStack(
   find.call(_virtualQuery, [address, region, find.number(bytes)]);
   final kind = find.add(LoadWord(region, .word32, state));
   find.end = Branch(
-    find.add(EqualI64(kind, find.number(reserved))),
+    find.add(AndI64(kind, find.number(committed | reserved))),
     place.edge(),
     unknown.edge(),
   );

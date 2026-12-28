@@ -1,0 +1,6 @@
+{
+  "why": "On Windows the exception handler of a program commits the work stack of its heap in parts, as they come into use, instead of half as much again as the heap and more up front. What protoc_plugin takes from Windows goes from 967 to 488 MB. Only the compiler has more code, for that handler.",
+  "bytes": {
+    "dartc": 2924
+  }
+}
