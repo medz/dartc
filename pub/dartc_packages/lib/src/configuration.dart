@@ -25,28 +25,13 @@ void writeConfiguration(
   ];
   final all = [...own, ...others]
     ..sort((a, b) => a.pubspec.name.compareTo(b.pubspec.name));
-  _write(workspace.root, 'package_config.json', {
-    'configVersion': 2,
-    'packages': [
-      for (final Placed(:pubspec, :source, :directory) in all)
-        {
-          'name': pubspec.name,
-          'rootUri': switch (source) {
-            Own(:final path) || Local(:final path, isRelative: true) =>
-              '${Uri(path: joined('..', path))}',
-            _ => _uriOf(directory),
-          },
-          'packageUri': 'lib/',
-          'languageVersion': pubspec.language,
-        },
-    ],
-    'generator': 'dartc',
-    'pubCache': _uriOf(cache),
-  });
   List<String> names(List<Need> needs) =>
       {for (final need in needs) need.package.name}.toList()..sort();
   _write(workspace.root, 'package_graph.json', {
-    'roots': [for (final package in own) package.pubspec.name]..sort(),
+    'roots': [
+      for (final Placed(:pubspec, :source) in all)
+        if (source is Own) pubspec.name,
+    ],
     'packages': [
       for (final Placed(:pubspec, :source) in all)
         {
@@ -69,6 +54,98 @@ void writeConfiguration(
       if (old.existsSync()) old.deleteSync();
     }
   }
+  // Last, since it shows that the others are there.
+  _write(workspace.root, 'package_config.json', {
+    'configVersion': 2,
+    'packages': [
+      for (final Placed(:pubspec, :source, :directory) in all)
+        {
+          'name': pubspec.name,
+          'rootUri': switch (source) {
+            Own(:final path) || Local(:final path, isRelative: true) =>
+              '${Uri(path: joined('..', path))}',
+            _ => _uriOf(directory),
+          },
+          'packageUri': 'lib/',
+          'languageVersion': pubspec.language,
+        },
+    ],
+    'generator': 'dartc',
+    'pubCache': _uriOf(cache),
+  });
+  _writeRecord(workspace, others);
+}
+
+/// Whether `.dart_tool` tells where the packages are that a program in
+/// [directory] needs, as far as the times of files show. It is so where no
+/// package is, and for Flutter, whose packages only its own tool knows.
+bool isConfigured(String directory) {
+  final own = Workspace.packageAround(directory);
+  if (own == null) return true;
+  var root = own;
+  File configuration;
+  while (!(configuration = File(
+    '$root/.dart_tool/package_config.json',
+  )).existsSync()) {
+    final above = Directory(root).parent.path;
+    if (above == root) return false;
+    root = above;
+  }
+  final written = configuration.lastModifiedSync();
+  final record = File('$root/$_record');
+  if (record.existsSync()) {
+    final recorded = record.lastModifiedSync();
+    if (!recorded.isBefore(written)) {
+      final files = record.readAsStringSync().split('\n');
+      if (files.contains('$own/pubspec.yaml')) {
+        return files.every((file) => _isAsOf(recorded, file));
+      }
+    }
+  }
+  // Another tool wrote it.
+  final isFresh =
+      _isAsOf(written, '$own/pubspec.yaml') &&
+      (_isAsOf(written, '$root/pubspec.lock') ||
+          !File('$root/pubspec.lock').existsSync());
+  if (isFresh && root == own) return true;
+  final text = configuration.readAsStringSync();
+  return text.contains('"flutterRoot"') ||
+      isFresh && text.contains('"../${own.substring(root.length + 1)}');
+}
+
+/// Whether [file] is there and did not change after [time], or is not there if
+/// a `!` precedes it.
+bool _isAsOf(DateTime time, String file) {
+  if (file.startsWith('!')) return !File(file.substring(1)).existsSync();
+  final FileStat(:type, :modified) = FileStat.statSync(file);
+  return type != .notFound && !modified.isAfter(time);
+}
+
+/// The files that decide which packages there are, on a line each.
+const _record = '.dart_tool/dartc/packages';
+
+/// Writes which files decided about [workspace] and [others].
+void _writeRecord(Workspace workspace, List<Placed> others) {
+  final root = workspace.root, files = ['$root/pubspec.lock'];
+  for (final Member(:path, :pubspec) in workspace.members) {
+    final place = joined(root, path);
+    final overrides = '$place/pubspec_overrides.yaml';
+    files
+      ..add('$place/pubspec.yaml')
+      ..add(File(overrides).existsSync() ? overrides : '!$overrides');
+    for (final pattern in pubspec.workspace) {
+      // A directory changes with what is in it.
+      if (pattern.endsWith('/*')) files.add(joined(place, '$pattern/..'));
+    }
+  }
+  // The cache never changes, and is there or not as a whole.
+  final cached = others.indexWhere((it) => it.source is! Local);
+  for (final (i, Placed(:source, :directory)) in others.indexed) {
+    if (source is Local || i == cached) files.add('$directory/pubspec.yaml');
+  }
+  File('$root/$_record')
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(files.join('\n'));
 }
 
 /// The file URI of the directory [path], without a slash at its end.

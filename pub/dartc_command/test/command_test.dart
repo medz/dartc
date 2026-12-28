@@ -38,7 +38,7 @@ void main() {
   });
   group('arguments', _arguments);
   group('commands', _commands);
-  test('the packages of a program are got', _packages);
+  test('packages are installed, added and removed', _packages);
   group('a process', _process);
   group('files', _files);
   group('requests', _requests);
@@ -48,7 +48,7 @@ void _arguments() {
   test('help is given', () async {
     final all = await _command(['--help']);
     expect((all.code, all.errors), (0, ''));
-    for (final command in ['build', 'run', 'check']) {
+    for (final command in ['build', 'run', 'check', 'add', 'install']) {
       expect(all.output, contains('\n  $command '));
       final help = await _command([command, '-h']);
       expect((help.code, help.errors), (0, ''));
@@ -76,9 +76,11 @@ void _arguments() {
     (['a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
     (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
     (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
-    (['pub'], 'Usage: dartc pub get '),
-    (['pub', 'add'], 'dartc pub does not know add.'),
-    (['pub', 'get', '--fast'], 'dartc pub does not know --fast.'),
+    (['upgrade'], 'To update packages, run "dartc update".'),
+    (['install', 'http'], 'To add a package, run "dartc add http".'),
+    (['install', '--dev'], 'dartc install does not take --dev.'),
+    (['add', '-d'], 'Name a package, such as http.'),
+    (['remove'], 'Name a package, such as http.'),
     (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
     (['a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
@@ -211,18 +213,56 @@ dependencies:
     path: near
 ''');
   Directory.current = _work;
-  final refused = await _command(['pub', 'get', '--enforce-lockfile']);
+  final refused = await _command(['install', '--locked']);
   expect((refused.code, refused.output), (1, ''));
-  expect(refused.errors, contains('+ near 0.0.0'));
-  expect(await _command(['pub', 'get']), (
+  expect(refused.errors, '''
+pubspec.lock does not fit pubspec.yaml:
+  There is no such file.
+  + near 0.0.0
+Run "dartc install" and commit pubspec.lock.
+''');
+  final source = _source('''
+import 'package:near/near.dart';
+void main() => print(near);
+''');
+  // Other commands install what is not there, and say so once.
+  // What a link leads to counts, not what is around the link.
+  File('${_work.path}/links/pubspec.yaml')
+    ..parent.createSync()
+    ..writeAsStringSync('damaged');
+  final link = Link('${_work.path}/links/app.dart')..createSync(source);
+  expect(await _command(['check', link.path]), (
     code: 0,
-    output: '+ near 0.0.0\n1 package is ready.\n',
+    output: '',
+    errors: '1 package is installed.\n',
+  ));
+  expect(await _command(['check', source]), (code: 0, output: '', errors: ''));
+  expect(await _command(['install']), (
+    code: 0,
+    output: '1 package is installed.\n',
     errors: '',
   ));
-  final source = _source(
-    "import 'package:near/near.dart';\nint value = near;\n",
+  expect(
+    (await _command(['update'])).output,
+    'Nothing newer fits pubspec.yaml.\n',
   );
-  expect(await _command(['check', source]), (code: 0, output: '', errors: ''));
+  expect((await _command(['remove', 'near'])).output, '- near\n');
+  expect((await _command(['add', '-d', './near'])).output, '+ near 0.0.0\n');
+  final pubspec = File('${_work.path}/pubspec.yaml');
+  expect(
+    pubspec.readAsStringSync(),
+    endsWith('dev_dependencies:\n  near:\n    path: near\n'),
+  );
+  // Problems with packages are JSON too for those who read that.
+  pubspec
+    ..writeAsStringSync(
+      'name: app\nenvironment: {sdk: ^3.14.0}\n'
+      'dependencies: {near: {path: far}}\n',
+    )
+    ..setLastModifiedSync(DateTime.now().add(const Duration(hours: 1)));
+  final failed = await _command(['check', '--diagnostics=json', source]);
+  expect(failed.code, 1);
+  expect(jsonDecode(failed.errors), {'message': contains('There is no ')});
 }
 
 void _files() {

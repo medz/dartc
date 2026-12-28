@@ -60,7 +60,7 @@ final class CommandOptions._({
         !File(source).existsSync()) {
       throw UsageError(
         'There is no command or file "$source".\n'
-        'Run "dartc --help" for the commands.',
+        '${source == 'upgrade' ? 'To update packages, run "dartc update".' : 'Run "dartc --help" for the commands.'}',
       );
     }
     if (sources.length > 1 && command != .run && command != .test) {

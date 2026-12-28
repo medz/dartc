@@ -10,7 +10,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
 import 'options.dart';
-import 'pub.dart';
+import 'packages.dart';
 import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
@@ -41,8 +41,6 @@ Future<int> runCommand(
     case '--version':
       output.writeln('dartc $_version');
       return 0;
-    case 'pub':
-      return runPub(arguments.sublist(1), output, errors);
   }
   var writesJson = false;
   try {
@@ -51,8 +49,15 @@ Future<int> runCommand(
       output.writeln(usageOf(given.command));
       return 0;
     }
+    if (given.command.isForPackages) {
+      await changePackages(given, output);
+      return 0;
+    }
     writesJson = given.writesJson;
-    return await _do(CommandOptions(given), libraries, output, errors);
+    final options = CommandOptions(given);
+    // Tools read the errors as JSON, and what a program writes is its own.
+    await installFor(options.source, writesJson ? StringBuffer() : errors);
+    return await _do(options, libraries, output, errors);
   } on UsageError catch (error) {
     errors.writeln(error.message);
     return 64;
@@ -93,6 +98,8 @@ Future<int> _do(
       }
       if (times != null) errors.write(times.finish());
       return 0;
+    case .install || .add || .remove || .update:
+      throw StateError('These have no program');
   }
 }
 

@@ -1,6 +1,9 @@
 /// Finds and gets the packages that a program depends on, as `pub` does.
 library;
 
+export 'src/change.dart' show Change;
+export 'src/configuration.dart' show isConfigured;
+export 'src/outcome.dart' show Outcome;
 export 'src/pubspec.dart' show PackageFailure;
 export 'src/resolve.dart' show getPackages;
 export 'src/solver.dart' show SolveFailure;

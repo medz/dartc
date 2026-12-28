@@ -157,17 +157,27 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
-For a Dart project, get its dependencies before compiling the entry point:
+dartc brings the packages of a project too, and needs no Dart SDK for that:
 
 ```sh
-dartc pub get
-dartc bin/main.dart -o app
+dartc add http                 # the latest version that fits
+dartc add -d lints@^6.0.0      # only for the work on the project
+dartc add ../near              # a directory
+dartc add https://github.com/google/tuple.dart.git
+dartc remove http
+dartc update                   # within what pubspec.yaml allows
+dartc update --latest          # beyond that
 ```
 
-`dartc pub get` needs no Dart SDK. It reads `pubspec.yaml`, keeps the versions in
-`pubspec.lock` as long as they fit, and takes packages from pub.dev, other servers,
-Git repositories and directories. The lock file, the configuration in `.dart_tool`
-and the cache are the ones that `dart pub get` uses, so both work on one project.
+`build`, `run`, `test` and `check` install what is missing or not up to date, so
+`dartc install` is for doing it ahead. With `--locked` it fails if `pubspec.lock`
+does not fit `pubspec.yaml`. Where the variable `CI` is set, no command but `add`,
+`remove`, `update` and `install` changes a lock file that is there.
+
+What is in `pubspec.yaml` keeps its comments and layout. Other servers and
+overrides are written there by hand. The lock file, the configuration in
+`.dart_tool` and the cache are the ones that `dart pub` uses, so both work on one
+project. Projects that `flutter pub get` prepared are left to it.
 Packages of the Flutter SDK and servers that ask for a token are not supported yet.
 
 Assertions are disabled by default. Use `--enable-asserts` to check those outside the standard libraries.
@@ -393,7 +403,10 @@ dartc build <source.dart> -o <output> [options]
 dartc run [options] <source.dart> [arguments]
 dartc test [options] [files or directories]
 dartc check <source.dart> [options]
-dartc pub get [--enforce-lockfile]
+dartc install [--locked]
+dartc add [-d] <package> ...
+dartc remove <package> ...
+dartc update [--latest] [packages]
 ```
 
 `build` compiles a program or a library, and is what dartc does without a
@@ -402,9 +415,11 @@ directory, runs it with the arguments behind the source file and ends with its
 exit code. It takes the options for programs. `test` compiles the tests below
 `test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
 for each file and checks assertions. `check` reports the errors of a program or
-a library and its packages, and takes `--define` and `--diagnostics`. `pub get`
-gets the packages that a program depends on, and with `--enforce-lockfile` fails
-if `pubspec.lock` does not have the versions that are needed.
+a library and its packages, and takes `--define` and `--diagnostics`. `install`
+gets the packages that a project depends on, `add` and `remove` change which,
+and `update` goes to newer versions of all or of those that are named. A package
+to add is a name, with versions behind an `@` or without, a directory, or the
+address of a Git repository, with a branch, tag or commit behind a `#` or without.
 `dartc <command> --help` lists the options of each, and `dartc --version` shows
 the version.
 
