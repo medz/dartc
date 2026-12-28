@@ -97,20 +97,35 @@ void main() { print(read('x')); }
   }, tags: 'native');
 
   test('an uncaught error has its trace where a program records it', () async {
+    const none = 'Unhandled exception:\nnone\n';
     for (final (name, body, report) in [
-      ('unrecorded', 'dig(3 + arguments.length);', ''),
+      ('unrecorded', 'dig(3 + arguments.length);', none),
       (
         'recorded',
         'try { dig(2 + arguments.length); } catch (_, trace) { print(trace); } '
             'dig(3 + arguments.length);',
-        '#0 dig\n',
+        '$none#0 dig\n',
       ),
-      ('async', 'await null; await wait(3 + arguments.length);', '#0 wait\n'),
-      ('timer', 'Timer(.zero, () => dig(3 + arguments.length));', '#0 dig\n'),
+      (
+        'untold',
+        'try { dig(2); } catch (_, trace) { print(trace); } throw Untold();',
+        'Unhandled exception\n#0 main\n',
+      ),
+      (
+        'async',
+        'await null; await wait(3 + arguments.length);',
+        '$none#0 wait\n',
+      ),
+      (
+        'timer',
+        'Timer(.zero, () => dig(3 + arguments.length));',
+        '$none#0 dig\n',
+      ),
     ]) {
       final main = source('''
 import 'dart:async';
 void dig(int depth) { if (depth == 0) throw 'none'; dig(depth - 1); }
+class Untold { String toString() => throw 'no text'; }
 Future<void> wait(int depth) async {
   if (depth == 0) throw 'none';
   await wait(depth - 1);
@@ -123,10 +138,9 @@ void main(List<String> arguments) ${name == 'async' ? 'async ' : ''}{ $body }
       final run = await runTestProgram(program);
       if (run == null) return;
       expect(run.exitCode, 1, reason: name);
-      const text = 'Unhandled exception:\nnone\n';
       expect(
         run.stderr,
-        report.isEmpty ? text : startsWith('$text$report'),
+        name == 'unrecorded' ? report : startsWith(report),
         reason: name,
       );
     }
