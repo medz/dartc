@@ -152,12 +152,14 @@ final class Pubspec._(
           : '';
       return Pubspec((key) {
         const replaceable = {'dependency_overrides', 'workspace', 'resolution'};
-        if (replaced != '' && replaceable.contains(key)) {
-          path = other.path;
-          if (valueInYaml(replaced, key) case final value?) return value;
-          path = '$directory/pubspec.yaml';
-        }
-        return valueInYaml(text, key);
+        path = '$directory/pubspec.yaml';
+        final own = valueInYaml(text, key);
+        if (replaced == '' || !replaceable.contains(key)) return own;
+        path = other.path;
+        // One without a value takes that of the package away.
+        final value = valueInYaml(replaced, key, own);
+        if (identical(value, own)) path = '$directory/pubspec.yaml';
+        return value;
       }, source);
     } on FileSystemException {
       throw PackageFailure('There is no $path.');

@@ -329,6 +329,25 @@ void _workspaces() {
       }),
     );
     expect(await get(), ['> one 3.0.0 (was 2.0.0)', '1 package is ready.']);
+
+    // It can also take a member out of the workspace for a while.
+    write('app/pub/b/pubspec_overrides.yaml', 'resolution:\n');
+    final shared = read('app/pubspec.lock');
+    expect(await get(at: 'app/pub/b'), ['+ one 3.0.0', '1 package is ready.']);
+    expect(configured('app/pub/b').keys, ['b', 'one']);
+    expect(read('app/pubspec.lock'), shared);
+  });
+
+  test('only one package of a workspace overrides another', () async {
+    package('app', 'root', {}, {
+      'workspace': ['a'],
+      'dependency_overrides': {'one': '1.0.0'},
+    });
+    package('app/a', 'a', {}, {
+      'resolution': 'workspace',
+      'dependency_overrides': {'one': '2.0.0'},
+    });
+    await expectLater(get(), fails(contains('override one, one of them in a')));
   });
 }
 

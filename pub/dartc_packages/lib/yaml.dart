@@ -1,8 +1,8 @@
 /// Reads the YAML of packages.
 library;
 
-/// The value of the top-level [key] of the YAML mapping in [text], or null if
-/// it has none: a `Map<String, Object?>`, a `List<Object?>`, a [String], a
+/// The value of the top-level [key] of the YAML mapping in [text], or [other]
+/// if it has none: a `Map<String, Object?>`, a `List<Object?>`, a [String], a
 /// [num], a [bool] or null, by YAML's core schema.
 ///
 /// This reads what a `pubspec.yaml` or a lock file uses: mappings and
@@ -10,7 +10,8 @@ library;
 /// over the values of other keys unread. Throws a [FormatException] at anything
 /// else, such as an anchor or a tag, rather than give another value for it.
 /// [YAML 1.2.2](https://yaml.org/spec/1.2.2/)
-Object? valueInYaml(String text, String key) => _Reader(text)._valueOf(key);
+Object? valueInYaml(String text, String key, [Object? other]) =>
+    _Reader(text)._valueOf(key, other);
 
 final class _Reader(final String _text) {
   var _at = 0;
@@ -92,22 +93,21 @@ final class _Reader(final String _text) {
     return _at - start;
   }
 
-  Object? _valueOf(String key) {
+  Object? _valueOf(String key, Object? other) {
     if (_text.startsWith('\u{feff}')) _at++;
     var column = _nextLine();
     if (column < 0 && _text.startsWith('---', _at)) {
       _at += 3;
       column = _nextLine();
     }
-    if (column < 0) return null;
+    if (column < 0) return other;
     if (_unit() == 0x7b) {
       final all = _collection() as Map<String, Object?>;
       if (_nextLine() >= 0) _fail('Expected the end of the document');
-      return all[key];
+      return all.containsKey(key) ? all[key] : other;
     }
     final indent = column;
-    Object? value;
-    var found = false;
+    var value = other, found = false;
     while (column >= 0) {
       if (column != indent) _fail('Expected the same indentation as above');
       final start = _at;

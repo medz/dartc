@@ -145,10 +145,23 @@ final class _Catalog(
   };
 
   /// What all take in place of a package.
-  late final _overrides = {
-    for (final member in _workspace.members)
-      for (final need in member.pubspec.overrides) need.package.name: need,
-  };
+  late final _overrides = _overridesOf(_workspace);
+
+  static Map<String, Need> _overridesOf(Workspace workspace) {
+    final all = <String, Need>{};
+    for (final Member(:path, :pubspec) in workspace.members) {
+      for (final need in pubspec.overrides) {
+        final name = need.package.name;
+        if (all.containsKey(name)) {
+          throw PackageFailure(
+            'Two packages here override $name, one of them in $path.',
+          );
+        }
+        all[name] = need;
+      }
+    }
+    return all;
+  }
 
   final _locals = <String, Package>{};
 
