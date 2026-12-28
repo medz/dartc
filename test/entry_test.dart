@@ -275,7 +275,7 @@ import 'package:app/a.dart';
 void main() => print('\$a \${const String.fromEnvironment('b')}');
 ''');
   final program = File(
-    '${_work.path}/app/.dart_tool/dartc/run/bin/app.dart/app',
+    '${_work.path}/app/.dart_tool/dartc/run/bin/app.dart/program/app',
   );
   Future<DateTime> expectSaid(String text, [List<String> options = const []]) {
     return _dartc(['run', ...options, 'bin/app.dart']).then((result) {
@@ -297,9 +297,17 @@ void main() => print('\$a \${const String.fromEnvironment('b')}');
   // A damaged program is not run.
   await settle();
   await expectSaid('3 ');
-  File('${program.parent.path}/record').deleteSync();
+  File('${program.parent.parent.path}/record').deleteSync();
   program.writeAsStringSync('damaged');
   await expectSaid('3 ');
+  // No name of a program is that of a file beside it.
+  for (final name in ['record', 'lock']) {
+    _write('app/tool/$name.dart', 'void main() => print("$name");');
+    await settle();
+    for (var i = 0; i < 2; i++) {
+      expect(await _dartc(['tool/$name.dart']), (0, '$name\n', ''));
+    }
+  }
   // A link can lead to another file, which did not change.
   _write('app/tool/one.dart', 'void main() => print("one");');
   _write('app/tool/two.dart', 'void main() => print("two");');

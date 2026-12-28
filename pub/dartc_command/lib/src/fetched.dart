@@ -8,11 +8,12 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'options.dart';
 
 /// Where dartc keeps what does not belong to a project.
-final String cache =
-    Cache.place(Platform.environment) ??
-    (throw UsageError(
-      'Name a directory in DARTC_CACHE, where dartc can keep packages.',
-    ));
+final String cache = Directory(
+  Cache.place(Platform.environment) ??
+      (throw UsageError(
+        'Name a directory in DARTC_CACHE, where dartc can keep packages.',
+      )),
+).absolute.path;
 
 String _placeOf(String name, String? versions) {
   final text = versions == null ? name : '$name@$versions';
@@ -35,7 +36,7 @@ Future<String> fetch(String name, String? versions, List<String> near) async {
   final server = Platform.environment['PUB_HOSTED_URL'];
   final text =
       '# From ${jsonEncode(server ?? 'pub.dev')}\n'
-      'name: your_command\n'
+      'name: your_${name}_command\n'
       'environment: {sdk: ^${StandardLibraries.language}.0}\n'
       'dependencies: {$name: ${jsonEncode(versions ?? 'any')}}\n';
   final isThere =

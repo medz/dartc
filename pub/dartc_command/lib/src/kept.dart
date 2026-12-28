@@ -67,7 +67,8 @@ final class Kept._(
       final lock = File('${directory.path}/lock').openSync(mode: .write)
         ..lockSync(.blockingExclusive);
       final end = hostTarget?.system == .windows ? '.exe' : '';
-      final program = '${directory.path}/${entry.name}$end';
+      // Apart, as it can have any name.
+      final program = '${directory.path}/program/${entry.name}$end';
       return Kept._(directory, program, made, lock);
     } on FileSystemException {
       // Not everyone can write to a project.
