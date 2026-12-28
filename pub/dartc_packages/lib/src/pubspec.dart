@@ -21,12 +21,17 @@ final class const Hosted(final String url) extends Source {
   String toString() => url;
 }
 
-/// A directory of a commit, branch or tag of a repository of git.
+/// A directory of a commit, branch or tag of a repository of git. A path to a
+/// repository starts at the root, unless it is absolute.
 final class const Git(
   final String url, {
   required final String ref,
   required final String path,
 }) extends Source {
+  /// Whether [url] is a path from another directory, and not an address.
+  static bool isRelative(String url) =>
+      !url.contains(':') && !url.startsWith('/') && !url.startsWith(r'\');
+
   @override
   String toString() => 'git:$url:$ref:$path';
 }
@@ -99,7 +104,11 @@ final class Pubspec._(
     final reader = _Reader(source);
     final environment = valueOf('environment');
     final sdk = environment is Map ? environment['sdk'] : null;
+    List<Need> own(String key) =>
+        source is Own ? reader.needs(valueOf(key)) : const [];
     final needs = reader.needs(valueOf('dependencies'));
+    final devNeeds = own('dev_dependencies');
+    final overrides = own('dependency_overrides');
     return ._(
       switch (valueOf('name')) {
         final String name => name,
@@ -114,8 +123,8 @@ final class Pubspec._(
           ? 'needs Flutter'
           : reader.problem,
       needs,
-      source is Own ? reader.needs(valueOf('dev_dependencies')) : const [],
-      source is Own ? reader.needs(valueOf('dependency_overrides')) : const [],
+      devNeeds,
+      overrides,
       source is Own
           ? [for (final path in valueOf('workspace') as List? ?? []) '$path']
           : const [],
@@ -253,10 +262,13 @@ final class _Reader(final Source _holder) {
     if (url.startsWith('-') || ref.startsWith('-')) {
       throw FormatException('That is no repository', '$url $ref');
     }
-    // A path to a repository starts where the package is.
-    final isLocal = _holder is Own && url.startsWith('.');
     return Git(
-      isLocal ? joined(File(_holder.path).absolute.path, url) : url,
+      switch (_holder) {
+        _ when !Git.isRelative(url) => url,
+        Own(path: final around) ||
+        Local(path: final around) => joined(around, url),
+        _ => throw FormatException('Only packages here have paths', url),
+      },
       ref: ref,
       path: joined('.', '${all['path'] ?? '.'}'),
     );

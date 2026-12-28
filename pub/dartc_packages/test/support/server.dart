@@ -18,6 +18,9 @@ final class PackageServer._(final HttpServer _server) {
   /// The paths that were asked for.
   final asked = <String>[];
 
+  /// Answers for one of these packages wait for what it has.
+  final held = <String, Future<void>>{};
+
   /// How many requests to refuse before the next answer.
   var refusals = 0;
 
@@ -64,6 +67,7 @@ final class PackageServer._(final HttpServer _server) {
   Future<void> _answer(HttpRequest request) async {
     final path = request.uri.path, response = request.response;
     asked.add(path);
+    await held[path.split('/').last];
     if (refusals > 0) {
       refusals--;
       response.statusCode = 503;

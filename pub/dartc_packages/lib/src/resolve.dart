@@ -136,7 +136,7 @@ final class _Catalog(
   final Servers _servers,
   String language,
 ) implements Catalog<Package> {
-  late final _repositories = Repositories(_servers.cache);
+  late final _repositories = Repositories(_servers.cache, _workspace.root);
 
   /// The versions of the SDK with the same language: none of them has less.
   final Versions sdk = _versionsWith(language);
@@ -155,6 +155,9 @@ final class _Catalog(
 
   /// Whether only the versions count that the lock file names.
   var _isLocked = true;
+
+  /// Whether repositories stay at the commits that the lock file names.
+  var _keepsCommits = true;
 
   static Versions _versionsWith(String language) {
     final [major, minor] = language.split('.').map(int.parse).toList();
@@ -176,6 +179,14 @@ final class _Catalog(
       }
     }
     _isLocked = false;
+    if (_lock.values.any((locked) => locked.commit != null)) {
+      try {
+        return await _solve();
+      } on SolveFailure {
+        // A newer commit may fit.
+      }
+    }
+    _keepsCommits = false;
     return _solve();
   }
 
@@ -207,7 +218,7 @@ final class _Catalog(
     pubspec.devNeeds.forEach(add);
     if (package == _members.values.first) {
       for (final member in _members.values.skip(1)) {
-        needs[member] = .any;
+        needs[member] ??= .any;
       }
       for (final need in _overrides.values) {
         needs[_members[need.package.name] ?? need.package] = need.versions;
@@ -242,7 +253,7 @@ final class _Catalog(
         if (_isLocked && locked == null) throw const _Unlocked();
         final (:commit, :directory) = await _repositories.checkOut(
           source,
-          commit: locked?.commit,
+          commit: _keepsCommits ? locked?.commit : null,
         );
         final place = joined(directory, path);
         // What it needs from its repository has to be of the same commit.

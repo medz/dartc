@@ -31,16 +31,21 @@ final class Servers(
   /// So many are asked at once, each time in an isolate, as they wait.
   static const _most = 8;
 
-  final _all = <ReceivePort>[], _idle = <SendPort>[];
+  /// The isolates that have started, each with where it answers.
+  final _workers = <SendPort, ReceivePort>{};
+  final _idle = <SendPort>[];
+  var _started = 0, _isClosed = false;
   final _waiting = Queue<(_Question, Completer<Object?>)>();
 
+  /// Ends the isolates. One that is busy or starts ends when it tells so.
   void close() {
-    for (final port in _all) {
-      port.close();
-    }
-    for (final port in _idle) {
-      port.send(null);
-    }
+    _isClosed = true;
+    _idle.forEach(_end);
+  }
+
+  void _end(SendPort worker) {
+    worker.send(null);
+    _workers.remove(worker)!.close();
   }
 
   /// The versions of [name] at [url], in no order.
@@ -92,7 +97,7 @@ final class Servers(
     _waiting.add((question, answer));
     if (_idle.isNotEmpty) {
       _next(_idle.removeLast());
-    } else if (_all.length < _most) {
+    } else if (_started < _most) {
       _start();
     }
     return answer.future;
@@ -101,6 +106,7 @@ final class Servers(
   final _asked = <SendPort, Completer<Object?>>{};
 
   void _next(SendPort worker) {
+    if (_isClosed) return _end(worker);
     if (_waiting.isEmpty) return _idle.add(worker);
     final (question, answer) = _waiting.removeFirst();
     _asked[worker] = answer;
@@ -109,12 +115,12 @@ final class Servers(
 
   void _start() {
     final port = ReceivePort();
-    _all.add(port);
+    _started++;
     late SendPort worker;
     port.listen((message) {
       switch (message) {
         case final SendPort own:
-          worker = own;
+          _workers[worker = own] = port;
         case (_, final String failure):
           _asked.remove(worker)!.completeError(PackageFailure(failure));
         case (final Object? result, null):
@@ -152,7 +158,8 @@ Future<void> _answer(SendPort home) async {
         },
         null,
       ));
-    } on Exception catch (failure) {
+    } on Object catch (failure) {
+      // Who asked waits for an answer, whatever goes wrong.
       home.send((null, '$failure'));
     }
   }

@@ -63,6 +63,11 @@ void writeConfiguration(
     _write('${workspace.root}/$path', 'pub/workspace_ref.json', {
       'workspaceRoot': '../../$back',
     });
+    // What it had when it was no member would count before that of the root.
+    for (final name in const ['package_config.json', 'package_graph.json']) {
+      final old = File('${workspace.root}/$path/.dart_tool/$name');
+      if (old.existsSync()) old.deleteSync();
+    }
   }
 }
 

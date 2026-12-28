@@ -176,6 +176,12 @@ void _servers() {
         'flutter': {'sdk': 'flutter'},
       });
       await expectLater(get(), fails(contains('of the flutter SDK')));
+      package('app', 'app', {}, {
+        'dev_dependencies': {
+          'flutter_test': {'sdk': 'flutter'},
+        },
+      });
+      await expectLater(get(), fails(contains('of the flutter SDK')));
       package('app', 'app', {'../evil': 'any'});
       await expectLater(get(), fails(contains('no name of a package')));
     },
@@ -183,6 +189,23 @@ void _servers() {
 }
 
 void _workspaces() {
+  test('a member has no configuration of its own', () async {
+    package('app/a', 'a', {});
+    await get(at: 'app/a');
+    package('app/a', 'a', {}, {'resolution': 'workspace', 'version': '1.0.0'});
+    const workspace = {
+      'workspace': ['a'],
+    };
+    package('app', 'root', {'a': '^1.0.0'}, workspace);
+    await get();
+    for (final name in ['package_config', 'package_graph']) {
+      expect(File(path('app/a/.dart_tool/$name.json')).existsSync(), false);
+    }
+    // The root can still not take a version that it does not want.
+    package('app', 'root', {'a': '^2.0.0'}, workspace);
+    await expectLater(get(), fails(contains('a ^2.0.0')));
+  });
+
   test('a workspace shares versions, and an override wins', () async {
     server
       ..add('one', '1.0.0')
@@ -256,6 +279,23 @@ Future<void> _sources() async {
   expect(configured()['b']!.$1, endsWith('/git/repository-$first/b'));
   expect('resolved-ref: '.allMatches(read('app/pubspec.lock')), hasLength(2));
 
+  // The path to a repository starts at the package, wherever one asks.
+  package('app', 'app', {
+    'b': {
+      'git': {'url': '../repository', 'path': 'b'},
+    },
+  });
+  Directory(path('app/lib')).createSync();
+  await get(at: 'app/lib');
+  expect(read('app/pubspec.lock'), contains('url: "../repository"'));
+
+  package('app', 'app', {
+    'near': {'path': '../near'},
+    'a': {
+      'git': {'url': url, 'ref': 'main', 'path': 'a'},
+    },
+  });
+  await get();
   // A branch that goes on changes nothing until somebody asks for that.
   write('repository/b/lib/b.dart', '');
   final second = commit('second');
@@ -263,4 +303,16 @@ Future<void> _sources() async {
   File(path('app/pubspec.lock')).deleteSync();
   await get();
   expect(configured()['b']!.$1, endsWith('/git/repository-$second/b'));
+
+  // A version that only the branch has makes it go on too.
+  package('repository/a', 'a', {}, {'version': '2.0.0'});
+  final third = commit('third');
+  package('app', 'app', {
+    'a': {
+      'git': {'url': url, 'ref': 'main', 'path': 'a'},
+      'version': '^2.0.0',
+    },
+  });
+  await get();
+  expect(configured()['a']!.$1, endsWith('/git/repository-$third/a'));
 }

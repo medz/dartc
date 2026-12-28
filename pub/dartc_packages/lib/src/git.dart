@@ -9,13 +9,17 @@ import 'server.dart';
 /// The commit that a repository has under a name, in a directory of its own.
 typedef Checkout = ({String commit, String directory});
 
-/// Gets repositories with the `git` of the user, into [_cache].
-final class Repositories(final String _cache) {
+/// Gets repositories with the `git` of the user, into [_cache]. Paths to them
+/// start at [_root].
+final class Repositories(final String _cache, final String _root) {
   final _fetched = <String, Future<String>>{};
 
   /// The commit that [source] names, or [commit] if that is given.
   Future<Checkout> checkOut(Git source, {String? commit}) async {
-    final Git(:url, :ref) = source;
+    final ref = source.ref;
+    final url = Git.isRelative(source.url)
+        ? joined(_root, source.url)
+        : source.url;
     final name = url.split(RegExp(r'[/\\:]')).lastWhere((part) => part != '');
     final stem = name.endsWith('.git')
         ? name.substring(0, name.length - 4)
