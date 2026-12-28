@@ -171,6 +171,11 @@ extension on _Builder {
     FunctionType type,
     List<_Typed> args,
   ) {
+    // One of the wrong type throws before the scope of the call opens.
+    args = [
+      for (final (i, a) in args.indexed)
+        _parameter(type.formalParameters[i].type, a),
+    ];
     final kept = <ValueId>[];
     final hasHandles =
         prototype.result.isHandle || prototype.arguments.any((a) => a.isHandle);

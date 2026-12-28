@@ -146,6 +146,23 @@ void wrong() {
   }
 }
 
+/// A call that throws before C gets anything keeps none of its arguments.
+@pragma('vm:never-inline')
+WeakReference<Item> refused() {
+  final dynamic hold = api
+      .lookupFunction<
+        Void Function(Handle, Handle),
+        void Function(Object, String)
+      >('hold');
+  final item = Item(twice(1));
+  try {
+    hold(item, twice(2));
+  } on TypeError {
+    return WeakReference(item);
+  }
+  throw StateError('C got a number as a String');
+}
+
 typedef Back = Handle Function(Handle);
 
 String shout(String text) {
@@ -225,6 +242,10 @@ Future<void> main(List<String> args) async {
   simple();
   objects();
   wrong();
+  final items = [for (var i = 0; i < 20; i++) refused()];
+  collect();
+  // The stack can still hold the last ones.
+  print(items.where((item) => item.target != null).length < 10);
   called();
   local();
   final prefix = args.isEmpty ? 'in' : '';
