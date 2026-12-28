@@ -55,17 +55,13 @@ final class _Properties<T extends Object>() implements Rehashed {
   ) {
     // No number and no record is a key, so an object is one word but for lanes.
     final last = entries.length - 1, word = wordOf(object);
-    final hash = switch (object) {
-      Float32x4() => object.hashCode,
-      Int32x4() => object.hashCode,
-      Float64x2() => object.hashCode,
-      _ => identityHash(object),
-    };
+    final isLanes = _isLanes(object);
+    final hash = isLanes ? identityHashCode(object) : identityHash(object);
     var at = hash * 0x9e3779b97f4a7c15 >>> 32 & last;
     while (true) {
       final entry = entries[at];
       if (entry == null || wordOf(entry.key) == word) return at;
-      if (_isLanes(object) && identical(entry.key, object)) return at;
+      if (isLanes && identical(entry.key, object)) return at;
       at = at + 1 & last;
     }
   }
