@@ -188,7 +188,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     // Hashing and comparing keys can run code that changes the table.
     final cells = _cells;
     if (cells != null) {
-      final shift = _code & 63, mask = _mask;
+      final mask = _mask, shift = _code & 63;
       var at = hash >>> shift;
       var cell = cells.getUint32(at << 2);
       if (cell != 0) {
@@ -281,14 +281,20 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// table and may be a new one behind them.
   void _rebuild(Storage<K> keys, int used, {bool again = false}) {
     packEntries(keys.length);
-    var first = _used;
-    _code &= ~_shared;
-    if (again || _removed != null || _cells != null || !_isSmall(keys.length)) {
-      _code = first = 0;
+    var first = 0;
+    final removed = _removed;
+    if (removed != null) {
+      _used -= removed.count;
+      _removed = null;
+      _code = 0;
+    } else if (again || !_isSmall(keys.length) || _cells != null) {
+      _code = 0;
+    } else {
+      // The bytes of the keys that stay are here already.
+      _code &= ~_shared;
+      first = _used;
     }
     _keys = keys;
-    _used = count;
-    _removed = null;
     _changes++;
     // This can fail, and the new key has nothing that belongs to it yet.
     _makeCells(first, used);
