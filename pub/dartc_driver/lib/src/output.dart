@@ -45,14 +45,12 @@ List<Fragment> emitProgramFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
-  bool frameRoots = false,
 }) => isaOf(target).compileChoices(
   function,
   symbol,
   symbolOf,
   isolated: isolated,
   hostLinked: hostLinked,
-  frameRoots: frameRoots,
 );
 
 Fragment emitNativeFunction(
@@ -62,14 +60,12 @@ Fragment emitNativeFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
-  bool frameRoots = false,
 }) => isaOf(target).compile(
   function,
   symbol,
   symbolOf,
   isolated: isolated,
   hostLinked: hostLinked,
-  frameRoots: frameRoots,
 );
 
 Host hostOf(Target target) => switch (target.kernel) {

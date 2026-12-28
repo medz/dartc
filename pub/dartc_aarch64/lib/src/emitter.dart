@@ -42,14 +42,12 @@ final class FunctionEmitter(
   final bool far = false,
   final bool lse = false,
   final bool isWindows = false,
-  final bool frameRoots = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
 }) {
   late final _allocation = Allocation(
     function,
     isolated: isolated,
-    frameRoots: frameRoots,
     pageStarts: isolated.isEmpty
         ? pageStarts
         : {...pageStarts, ...isolated.keys},

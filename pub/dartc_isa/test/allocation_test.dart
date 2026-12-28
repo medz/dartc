@@ -121,7 +121,6 @@ void _suspended() {
       ),
     ], signature: const CallSignature(references: {0}, returnsReference: true)),
     bank,
-    frameRoots: true,
   );
   expect(plan.saved, isEmpty);
   expect(plan.safepoints[v(1)]!.single.isRegister, isFalse);

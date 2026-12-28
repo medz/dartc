@@ -169,9 +169,6 @@ final class _Codegen(
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : null;
-    // A native caller can interrupt the register chain at any depth. Use
-    // the same slot convention throughout a reentrant image.
-    final suspends = usesHeap && prepared.values.any(_suspends);
     final (scheduled, helpers, onThreads, transfers) = _parallelize(
       prepared,
       roots,
@@ -204,7 +201,6 @@ final class _Codegen(
         exports: exports,
         returnsErrors: entry != null,
         hostLinked: hostLinked,
-        frameRoots: suspends,
         isolated: isolates?.offsets ?? const {},
         arities: _entryArities(arities, entered),
         transfers: transfers,

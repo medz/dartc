@@ -29,7 +29,6 @@ Fragment compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
-  bool frameRoots = false,
   bool fused = false,
   X64Abi abi = .systemV,
 }) => emitSplit(
@@ -43,7 +42,6 @@ Fragment compileFunction(
     isolated,
     abi,
     last: last,
-    frameRoots: frameRoots,
   ).emit(symbol),
 );
 
@@ -61,7 +59,6 @@ final class _Emitter(
   final Map<String, int> isolated,
   final X64Abi abi, {
   final BlockId? last,
-  final bool frameRoots = false,
 }) {
   late final a = X64Assembler(abi: abi);
   late final alloc = RegisterAllocation(
@@ -72,7 +69,6 @@ final class _Emitter(
     direct: (offset, _) => X64Assembler.isImmediate(offset),
     directPays: _sharesShorter,
     immediateCopies: true,
-    frameRoots: frameRoots,
   );
   late final _nonzeroScans = _guardedScans(function);
 

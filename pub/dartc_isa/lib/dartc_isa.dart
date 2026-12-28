@@ -148,7 +148,6 @@ abstract interface class Isa() {
     String Function(Declaration) symbolOf, {
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    bool frameRoots = false,
   });
 
   /// [compile] for a function of a program. Where some processors run it
@@ -159,7 +158,6 @@ abstract interface class Isa() {
     String Function(Declaration) symbolOf, {
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    bool frameRoots = false,
   });
 
   /// Orders the functions of a library that a host linker places.
