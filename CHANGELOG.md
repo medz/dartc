@@ -2,10 +2,6 @@
 
 Fixes calls of C with a `String` or another specific type as a `Handle` and `for` loops with a comma after the last update, neither of which compiled, gives functions their names in text again and prints the stack traces of uncaught errors. Vectors with the same bits are now equal, so a set merges them.
 
-### ⚠️ Breaking changes
-
-- **Two `Float32x4`, `Int32x4` or `Float64x2` values with the same bits are now equal and `identical`.** Each used to be an object of its own that only equaled itself. A set now keeps one of them, a map or an `Expando` takes them for one key, and `contains`, `indexOf` and `lastIndexOf` find one by its value. One with a NaN equals itself, while `0.0` and `-0.0` differ. A `WeakReference` to one is never cleared, and a `Finalizer` for one is never called. A program that has to tell equal ones apart can keep each in an object of its own class ([#956](https://github.com/medz/dartc/pull/956), [#967](https://github.com/medz/dartc/pull/967)).
-
 ### ✨ New
 
 - **A program from `dartc build` with `async` functions or `catch (error, trace)` prints the stack trace of an error that nothing catches.** It grows by some 100 to 250 bytes, and a failed cast or null check may still print only its text. Other programs stay the same to the byte ([#964](https://github.com/medz/dartc/pull/964)).
@@ -30,6 +26,7 @@ Fixes calls of C with a `String` or another specific type as a `Handle` and `for
 
 ### 🐛 Fixes
 
+- **Two `Float32x4`, `Int32x4` or `Float64x2` values with the same bits are now equal and `identical`.** Each used to be an object of its own that only equaled itself. A set now keeps one of them, a map or an `Expando` takes them for one key, and `contains`, `indexOf` and `lastIndexOf` find one by its value. One with a NaN equals itself, while `0.0` and `-0.0` differ. A `WeakReference` to one is never cleared, and a `Finalizer` for one is never called. A program that has to tell equal ones apart can keep each in an object of its own class ([#956](https://github.com/medz/dartc/pull/956), [#967](https://github.com/medz/dartc/pull/967)).
 - **A value of any type can be passed to C as a `Handle` and come back as one.** Since 0.8.0 a native function whose Dart signature said `String` or another type in place of `Object` did not compile, and a callback with such a parameter gave C `null` or crashed. A value of another type than the signature says throws a `TypeError` ([#963](https://github.com/medz/dartc/issues/963)).
 - **A `for` loop can have a comma after its last update.** Version 0.8.6 took it, too, and `package:pdf` compiles again ([#930](https://github.com/medz/dartc/issues/930)).
 - **The text of a function is its declaration**, such as `void top()`, `static void Pages.home()` or `int <closure>(String)`. Since 0.8.0 it was only `Closure`. A function that a program shows only inside an object whose type does not tell of it is `Function` alone ([#933](https://github.com/medz/dartc/issues/933), [#943](https://github.com/medz/dartc/issues/943)).
