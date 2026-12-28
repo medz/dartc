@@ -47,6 +47,18 @@ true
 [true, true]
 {true}
 {false}
+(true, 1, 3, 3, 2, 2, true)
+(true, 1, 3, 3, 2, 2, true)
+(true, 1, 3, 3, 2, 2, true)
+(false, -1, -1, -1, 2, 3, false)
+(false, -1, -1, -1, 2, 3, false)
+(true, 1, 3, 3, 2, 2, true)
+(false, -1, -1, -1, 2, 3, false)
+(true, 1, 3, 3, 2, 2, true)
+(false, -1, -1, -1, 2, 3, false)
+(true, 1, 3, 3, 2, 2, true)
+(true, 1, 3, 3, 2, 2, true)
+(false, -1, -1, -1, 2, 3, false)
 6.0 6.0 6.0 6.0
 8.0 8.0 8.0 8.0
 10.0 10.0 10.0 10.0
