@@ -29,10 +29,10 @@ the peak memory of each, as medians of three rounds. It needs Linux and takes
 about half an hour; `--only=sass,xml` measures some of the programs.
 
 The [Daily](../.github/workflows/daily.yml) workflow runs it on `main` and keeps
-the results of each day. What takes a tenth more than on the days before is
-measured again and then told in an issue. Time is compared as what dartc takes
-for each second that the SDK takes on the same machine, and only with days on
-the same processor.
+the results of each day. What takes a tenth more than on the days before, and of
+memory at least 2 MiB, is measured again and then told in an issue. Time is
+compared as what dartc takes for each second that the SDK takes on the same
+machine, and only with days on the same processor.
 
 ## The gate
 

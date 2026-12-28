@@ -76,6 +76,12 @@ void main() {
     );
   });
 
+  test('less than 2 MiB more memory is not told', () {
+    final before = [_day(1, peak: 2)];
+    expect(worseThan(before, _day(1, peak: 3)), isEmpty);
+    expect(worseThan(before, _day(1, peak: 4)).single.measure, 'peak');
+  });
+
   test('a record is what its text says', () {
     final record = _day(0.75), text = jsonEncode(record);
     final read = DailyRecord.fromJson(jsonDecode(text) as Map<String, Object?>);

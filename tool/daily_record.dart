@@ -7,6 +7,10 @@ const dailyMeasures = ['seconds', 'cpu', 'peak', 'bytes'];
 /// How much more than on the days before is told.
 const _line = 1.1;
 
+/// How many bytes more a peak has to be too. That of a small program moves by a
+/// tenth with a few pages.
+const _peakFloor = 2 << 20;
+
 /// The days that a day is compared with.
 const _days = 14;
 
@@ -99,7 +103,9 @@ List<Worse> worseThan(List<DailyRecord> before, DailyRecord today) {
                 for (final day in _isTime(measure) ? alike : days)
                   ?day.level(what, measure),
               ])
-              case final best? when now > best * _line)
+              case final best?
+              when now > best * _line &&
+                  (measure != 'peak' || now - best >= _peakFloor))
             (what: what, measure: measure, before: best, now: now),
   ];
 }
@@ -172,10 +178,11 @@ String dailyReport(List<Worse> worse, List<String> wrong, DailyRecord today) {
   }
   if (worse.isNotEmpty) {
     page.write(
-      'These take at least a tenth more than on the days before. Of time a '
-      'number is what dartc takes for each 1 that the Dart SDK takes on the '
-      'same machine. `Before` is the lowest median of three days in a row in '
-      'the last two weeks, for time of those on the same processor.\n\n'
+      'These take at least a tenth more than on the days before, and of '
+      'memory at least 2 MiB. Of time a number is what dartc takes for each 1 '
+      'that the Dart SDK takes on the same machine. `Before` is the lowest '
+      'median of three days in a row in the last two weeks, for time of those '
+      'on the same processor.\n\n'
       '| What | Measure | Before | Now |\n| --- | --- | ---: | ---: |\n',
     );
     for (final (:what, :measure, :before, :now) in worse) {
