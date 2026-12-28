@@ -313,7 +313,11 @@ void _workspaces() {
 
 Future<void> _sources() async {
   server.add('one', '1.0.0');
-  package('near', 'near', {'one': hosted()});
+  package('near', 'near', {
+    'one': hosted(),
+    'far': {'path': path('far')},
+  });
+  package('far', 'far', {});
   package('repository/a', 'a', {
     'b': {'path': '../b'},
   });
@@ -337,16 +341,18 @@ Future<void> _sources() async {
   git(['init', '--quiet', '--initial-branch=main']);
   final first = commit('first');
   final url = '${Uri.directory(path('repository'))}';
-  package('app', 'app', {
+  final needs = {
+    'far': {'path': '../far'},
     'near': {'path': '../near'},
     'a': {
       'git': {'url': url, 'ref': 'main', 'path': 'a'},
     },
-  });
+  };
+  package('app', 'app', needs);
   expect(await get(), [
-    for (final name in ['a 0.0.0', 'b 0.0.0', 'near 0.0.0', 'one 1.0.0'])
-      '+ $name',
-    '4 packages are ready.',
+    for (final name in ['a', 'b', 'far', 'near', 'one'])
+      '+ $name ${name == 'one' ? '1' : '0'}.0.0',
+    '5 packages are ready.',
   ]);
   expect(configured()['near'], ('../../near', '3.14'));
   expect(configured()['b']!.$1, endsWith('/git/repository-$first/b'));
@@ -362,17 +368,12 @@ Future<void> _sources() async {
   await get(at: 'app/lib');
   expect(read('app/pubspec.lock'), contains('url: "../repository"'));
 
-  package('app', 'app', {
-    'near': {'path': '../near'},
-    'a': {
-      'git': {'url': url, 'ref': 'main', 'path': 'a'},
-    },
-  });
+  package('app', 'app', needs);
   await get();
   // A branch that goes on changes nothing until somebody asks for that.
   write('repository/b/lib/b.dart', '');
   final second = commit('second');
-  expect(await get(), ['4 packages are ready.']);
+  expect(await get(), ['5 packages are ready.']);
   File(path('app/pubspec.lock')).deleteSync();
   await get();
   expect(configured()['b']!.$1, endsWith('/git/repository-$second/b'));
@@ -388,4 +389,16 @@ Future<void> _sources() async {
   });
   await get();
   expect(configured()['a']!.$1, endsWith('/git/repository-$third/a'));
+  if (!Platform.isWindows) await _links(url, commit);
+}
+
+Future<void> _links(String url, void Function(String) commit) async {
+  Link(path('repository/c')).createSync(path('far'));
+  commit('fourth');
+  package('app', 'app', {
+    'far': {
+      'git': {'url': url, 'path': 'c'},
+    },
+  });
+  await expectLater(get(), fails(contains('leads out of its repository')));
 }

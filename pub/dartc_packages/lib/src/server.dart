@@ -235,20 +235,28 @@ Future<String> _fetch(Client client, _Question question, String version) async {
   final known = File(_digestFile(cache, name, version, url));
   // Where this ends early, no digest may vouch for what is there.
   if (known.existsSync()) known.deleteSync();
+  final bool isOurs;
   try {
-    put(place, (made) => unpackTar(gzip.decode(archive) as Uint8List, made));
+    isOurs = put(
+      place,
+      (made) => unpackTar(gzip.decode(archive) as Uint8List, made),
+    );
   } on FormatException catch (failure) {
     throw PackageFailure('$name $version: ${failure.message}.');
   }
-  known
-    ..parent.createSync(recursive: true)
-    ..writeAsStringSync(digest);
+  // Another process tells the digest of what it put.
+  if (isOurs) {
+    known
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(digest);
+  }
   return digest;
 }
 
 /// Lets [make] fill a directory beside [place] and moves it there, so that what
-/// is there is whole. It replaces what was there.
-void put(String place, void Function(String directory) make) {
+/// is there is whole. It replaces what was there, but not what another process
+/// puts there meanwhile, and tells whether it did.
+bool put(String place, void Function(String directory) make) {
   final target = Directory(place);
   final parent = target.parent..createSync(recursive: true);
   final made = parent.createTempSync('dartc-');
@@ -258,10 +266,12 @@ void put(String place, void Function(String directory) make) {
     if (isOld) target.deleteSync(recursive: true);
     try {
       made.renameSync(place);
+      return true;
     } on FileSystemException {
       // Another process was faster, and may read there what it put.
       if (isOld || !target.existsSync()) rethrow;
       made.deleteSync(recursive: true);
+      return false;
     }
   } on Object {
     if (made.existsSync()) made.deleteSync(recursive: true);

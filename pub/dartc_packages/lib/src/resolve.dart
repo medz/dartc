@@ -150,6 +150,19 @@ final class _Catalog(
       for (final need in member.pubspec.overrides) need.package.name: need,
   };
 
+  final _locals = <String, Package>{};
+
+  /// The package that stands for [package]: one of the user, or for a directory
+  /// the first that named it, as its path can be relative or not.
+  Package _oneOf(Package package) =>
+      _members[package.name] ??
+      switch (package.source) {
+        Local(:final path) =>
+          _locals['${package.name} ${joined(_workspace.root, path)}'] ??=
+              package,
+        _ => package,
+      };
+
   /// Whether only the versions count that the lock file names.
   var _isLocked = true;
 
@@ -202,10 +215,10 @@ final class _Catalog(
       final Package target;
       var wanted = versions;
       if (_overrides[name] case final other?) {
-        target = _members[name] ?? other.package;
+        target = _oneOf(other.package);
         wanted = .any;
       } else {
-        target = _members[name] ?? need.package;
+        target = _oneOf(need.package);
       }
       final known = needs[target];
       needs[target] = known == null ? wanted : known & wanted;
@@ -218,7 +231,7 @@ final class _Catalog(
         needs[member] ??= .any;
       }
       for (final need in _overrides.values) {
-        needs[_members[need.package.name] ?? need.package] = need.versions;
+        needs[_oneOf(need.package)] = need.versions;
       }
     }
     // An override can name the package itself.
@@ -254,6 +267,13 @@ final class _Catalog(
           commit: _keepsCommits ? locked?.commit : null,
         );
         final place = joined(directory, path);
+        final found = Directory(place);
+        if (found.existsSync()) {
+          final whole = Directory(directory).resolveSymbolicLinksSync();
+          if (!found.resolveSymbolicLinksSync().startsWith(whole)) {
+            throw PackageFailure('$package leads out of its repository.');
+          }
+        }
         // What it needs from its repository has to be of the same commit.
         final exact = Git(source.url, ref: commit, path: path);
         return [_one(package, .at(place, exact), place, commit: commit)];
