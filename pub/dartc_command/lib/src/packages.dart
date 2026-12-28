@@ -38,6 +38,9 @@ Future<void> changePackages(Arguments given, StringSink output) async {
   }
 }
 
+/// The directory of the package around the current one, if there is one.
+String? get projectHere => Workspace.packageAround(Directory.current.path);
+
 /// Installs the packages that the program at [source] needs, unless they are
 /// there, and tells [output]. Machines that check a project do not change its
 /// lock file.
@@ -53,7 +56,8 @@ Future<void> installFor(String source, StringSink output) async {
     language: StandardLibraries.language,
     keepsLock: Platform.environment.containsKey('CI'),
   );
-  if (outcome.isFirst || outcome.lines.isNotEmpty) _tell(outcome, output);
+  final isNews = outcome.isFirst && outcome.count > 0;
+  if (isNews || outcome.lines.isNotEmpty) _tell(outcome, output);
 }
 
 void _tell(Outcome outcome, StringSink output) {

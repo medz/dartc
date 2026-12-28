@@ -23,7 +23,7 @@ String _program(String name) =>
 Future<void> _build(String name, List<String> options) async {
   final output = StringBuffer(), errors = StringBuffer();
   final code = await runCommand(
-    [_source, '-o', _program(name), '--split', ...options],
+    ['build', _source, '-o', _program(name), '--split', ...options],
     _libraries,
     output: output,
     errors: errors,

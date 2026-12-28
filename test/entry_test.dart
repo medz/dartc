@@ -1,0 +1,289 @@
+/// What a command is for that names a package or no file.
+@TestOn('!windows')
+@Tags(['native'])
+// Each start of a checkout's compiler takes seconds.
+@Timeout.factor(8)
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import '../pub/dartc_packages/test/support/server.dart';
+
+final _built = Platform.environment['DARTC'];
+
+/// The program and first arguments of `dartc`: the one that `DARTC` names, or
+/// else that of this checkout.
+final _command = switch (_built) {
+  final built? => [built],
+  null => [
+    Platform.resolvedExecutable,
+    File('pub/dartc_command/bin/dartc.dart').absolute.path,
+  ],
+};
+late Directory _work;
+late PackageServer _server;
+late String _url;
+
+void _write(String name, String text) => File('${_work.path}/$name')
+  ..createSync(recursive: true)
+  ..writeAsStringSync(text);
+
+/// What dartc says to [arguments] in [directory], and its exit code. Nobody
+/// answers what it asks.
+Future<(int, String, String)> _dartc(
+  List<String> arguments, {
+  String directory = 'app',
+}) async {
+  final result = await Process.run(
+    _command.first,
+    [..._command.skip(1), ...arguments],
+    workingDirectory: '${_work.path}/$directory',
+    environment: {
+      'PUB_HOSTED_URL': _url,
+      'PUB_CACHE': '${_work.path}/pub',
+      'DARTC_CACHE': '${_work.path}/cache',
+    },
+  );
+  return (result.exitCode, '${result.stdout}', '${result.stderr}');
+}
+
+/// Offers a package whose [programs] each tell their name, its version and
+/// their arguments.
+void _offer(
+  String name,
+  String version,
+  List<String> programs, {
+  Map<String, String?> executables = const {},
+}) => _server.add(
+  name,
+  version,
+  archive: archiveOf({
+    'pubspec.yaml': jsonEncode({
+      'name': name,
+      'version': version,
+      'environment': {'sdk': '^3.0.0'},
+      'executables': executables,
+    }),
+    'lib/$name.dart': 'const version = "$version";\n',
+    for (final program in programs)
+      'bin/$program.dart':
+          'import "package:$name/$name.dart";\n'
+          'void main(List<String> all) => print("$program \$version \$all");\n',
+  }),
+);
+
+const _app = '''
+name: app
+environment: {sdk: ^3.14.0}
+''';
+
+void main() {
+  group('dartc', () {
+    setUp(() async {
+      final made = Directory.systemTemp.createTempSync('dartc-entry-');
+      _work = Directory(made.resolveSymbolicLinksSync());
+      Directory('${_work.path}/none').createSync();
+      _server = await PackageServer.start();
+      _url = _server.url;
+      addTearDown(() async {
+        await _server.close();
+        _work.deleteSync(recursive: true);
+      });
+    });
+    test('runs what a package of the project offers', _installed);
+    test('runs a package that the project does not have', _fetched);
+    test('does not take a slip for a package', _mistaken);
+    test('works on a project without the name of a file', _project);
+    test('checks all of a project', _whole);
+    test(
+      'keeps a program until something changes',
+      _kept,
+      skip: _built == null ? 'A checkout keeps none' : false,
+    );
+  });
+}
+
+Future<void> _installed() async {
+  _offer(
+    'many',
+    '1.2.0',
+    ['one', 'two', 'inner'],
+    executables: {'one': null, 'second': 'two'},
+  );
+  _offer('single', '1.0.0', ['only']);
+  _offer('library', '1.0.0', []);
+  _write('app/pubspec.yaml', '''
+$_app
+dependencies: {many: any, single: any, library: any}
+''');
+  final (code, output, _) = await _dartc(['many:second', '-o', '--help']);
+  expect((code, output), (0, 'two 1.2.0 [-o, --help]\n'));
+  expect(await _dartc(['single', 'run']), (0, 'only 1.0.0 [run]\n', ''));
+  expect(await _dartc(['many:inner']), (0, 'inner 1.2.0 []\n', ''));
+  const programs = '  dartc many:one\n  dartc many:second\n';
+  expect(await _dartc(['many']), (64, '', 'many has 2 programs:\n$programs'));
+  expect(await _dartc(['run', 'many:x']), (
+    64,
+    '',
+    'many has no program "x", but:\n$programs',
+  ));
+  expect(await _dartc(['library']), (64, '', 'library has no program.\n'));
+}
+
+Future<void> _fetched() async {
+  _offer('tool', '1.0.0', ['tool']);
+  _offer('tool', '1.5.0', ['tool']);
+  _write('app/pubspec.yaml', _app);
+  const hint =
+      'tool 1.5.0 is not in this project. To keep it: dartc add -d tool\n';
+  expect(await _dartc(['tool', 'a']), (0, 'tool 1.5.0 [a]\n', hint));
+  expect(
+    File('${_work.path}/app/pubspec.yaml').readAsStringSync(),
+    _app,
+    reason: 'It is not added.',
+  );
+  // Where no project is, there is nothing to add it to.
+  _offer('tool', '2.0.0', ['tool']);
+  final asked = _server.asked.length;
+  expect(await _dartc(['tool'], directory: 'none'), (0, 'tool 1.5.0 []\n', ''));
+  expect(_server.asked, hasLength(asked));
+  expect(await _dartc(['tool@1.0.0']), (0, 'tool 1.0.0 []\n', ''));
+  expect(await _dartc(['tool@^1.0.0']), (0, 'tool 1.5.0 []\n', ''));
+  // A day later there can be another version.
+  final last = File('${_work.path}/cache/packages/tool/asked');
+  final before = DateTime.now().subtract(const Duration(hours: 25));
+  last.setLastModifiedSync(before);
+  expect(await _dartc(['tool'], directory: 'none'), (0, 'tool 2.0.0 []\n', ''));
+  // Without a server, the last one is good enough.
+  await _server.close();
+  last.setLastModifiedSync(before);
+  expect(await _dartc(['tool'], directory: 'none'), (0, 'tool 2.0.0 []\n', ''));
+}
+
+Future<void> _mistaken() async {
+  _offer('biuld', '1.0.0', ['biuld']);
+  _offer('path_finder', '1.0.0', ['path_finder']);
+  _write('app/pubspec.yaml', '$_app\ndependencies: {path_finder: any}\n');
+  await _dartc(['install']);
+  expect(await _dartc(['biuld', 'main.dart']), (
+    64,
+    '',
+    'There is no command "biuld".\n'
+        'If you mean "build", run "dartc build".\n'
+        'To run the package biuld, run "dartc run biuld".\n',
+  ));
+  expect(_server.asked.where((path) => path.contains('biuld')), isEmpty);
+  // Who ran it once is not asked again.
+  expect((await _dartc(['run', 'biuld'])).$2, 'biuld 1.0.0 []\n');
+  expect((await _dartc(['biuld'])).$2, 'biuld 1.0.0 []\n');
+  final (code, _, errors) = await _dartc(['upgrade']);
+  expect(code, 64);
+  expect(errors, contains('To update packages, run "dartc update".'));
+  expect(await _dartc(['path_findr']), (
+    64,
+    '',
+    'There is no command, file or package "path_findr". '
+        'Did you mean path_finder?\n'
+        'Run "dartc --help" for the commands.\n',
+  ));
+}
+
+Future<void> _project() async {
+  _write('app/pubspec.yaml', _app);
+  expect(await _dartc(['run']), (
+    64,
+    '',
+    'app has no program in bin/. Name a source file, such as app.dart.\n',
+  ));
+  _write('app/bin/server.dart', 'void main() => print("server");');
+  expect(await _dartc(['run']), (0, 'server\n', ''));
+  _write('app/bin/app.dart', 'void main(List<String> a) => print("app \$a");');
+  expect(await _dartc(['app', 'x']), (0, 'app [x]\n', ''));
+  expect(await _dartc(['bin/server.dart']), (0, 'server\n', ''));
+  // From below, it is the same project.
+  expect(await _dartc(['run'], directory: 'app/bin'), (0, 'app []\n', ''));
+  expect(await _dartc(['build']), (0, 'Wrote build/app.\n', ''));
+  final built = await Process.run('${_work.path}/app/build/app', ['1']);
+  expect(built.stdout, 'app [1]\n');
+  expect(await _dartc(['build', 'bin/server.dart']), (
+    0,
+    'Wrote build/server.\n',
+    '',
+  ));
+  File('${_work.path}/app/bin/app.dart').deleteSync();
+  _write('app/bin/client.dart', 'void main() {}');
+  expect(await _dartc(['build']), (
+    64,
+    '',
+    'app has 2 programs:\n  bin/client.dart\n  bin/server.dart\n',
+  ));
+}
+
+Future<void> _whole() async {
+  _write('app/pubspec.yaml', '$_app\nworkspace: [pub/member]\n');
+  _write('app/pub/member/pubspec.yaml', '''
+name: member
+environment: {sdk: ^3.14.0}
+resolution: workspace
+''');
+  _write('app/lib/app.dart', 'part "src/part.dart";');
+  _write('app/lib/src/part.dart', '// It is one.\npart of "../app.dart";');
+  _write('app/bin/app.dart', 'import "package:app/app.dart";');
+  // What others made is not checked.
+  _write('app/.hidden/a.dart', 'int a = "hidden";');
+  _write('app/build/a.dart', 'int a = "built";');
+  _write('app/example/pubspec.yaml', 'name: example');
+  _write('app/example/a.dart', 'int a = "of another package";');
+  expect(await _dartc(['check']), (0, '', ''));
+  _write(r'app/tool/build/$a.dart', 'int a = "tool";');
+  _write('app/pub/member/lib/member.dart', 'int a = "member";');
+  final (code, _, errors) = await _dartc(['check']);
+  expect(code, 1);
+  expect(errors, contains(r'tool/build/$a.dart:1:9: '));
+  expect(errors, contains('pub/member/lib/member.dart:1:9: '));
+  expect(errors, isNot(contains('hidden')));
+}
+
+Future<void> _kept() async {
+  _write('app/pubspec.yaml', _app);
+  _write('app/lib/a.dart', 'const a = 1;');
+  _write('app/bin/app.dart', '''
+import 'package:app/a.dart';
+void main() => print('\$a \${const String.fromEnvironment('b')}');
+''');
+  final program = File(
+    '${_work.path}/app/.dart_tool/dartc/run/bin/app.dart/app',
+  );
+  Future<DateTime> expectSaid(String text, [List<String> options = const []]) {
+    return _dartc(['run', ...options, 'bin/app.dart']).then((result) {
+      expect(result.$2, '$text\n');
+      return program.lastModifiedSync();
+    });
+  }
+
+  // A file that is as new as the program is read again.
+  Future<void> settle() => Future.delayed(const Duration(milliseconds: 50));
+  await settle();
+  await _dartc(['install']);
+  final first = await expectSaid('1 ');
+  expect(await expectSaid('1 '), first);
+  final defined = await expectSaid('1 2', ['-Db=2']);
+  expect(defined, isNot(first));
+  _write('app/lib/a.dart', 'const a = 3;');
+  await expectSaid('3 ');
+  // A damaged program is not run.
+  await settle();
+  await expectSaid('3 ');
+  File('${program.parent.path}/record').deleteSync();
+  program.writeAsStringSync('damaged');
+  await expectSaid('3 ');
+  // Two at once wait for each other.
+  _write('app/lib/a.dart', 'const a = 4;');
+  final all = await Future.wait([
+    for (var i = 0; i < 4; i++) _dartc(['bin/app.dart']),
+  ]);
+  expect(all, everyElement((0, '4 \n', '')));
+}

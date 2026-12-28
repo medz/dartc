@@ -112,6 +112,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
     final program = '${work.path}/portable';
     expect(
       await command([
+        'build',
         'pub/tls/test/support/constant_time.dart',
         '--target=linux-x64',
         '-o',

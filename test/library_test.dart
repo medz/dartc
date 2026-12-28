@@ -88,7 +88,12 @@ void main() {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
     final executable = '${work.path}/sums.exe';
-    final result = await command(['test/library/sums.dart', '-o', executable]);
+    final result = await command([
+      'build',
+      'test/library/sums.dart',
+      '-o',
+      executable,
+    ]);
     expect(result, (code: 0, output: '', errors: ''));
     await expectRuns(executable, output: '1333333000\n');
   });
@@ -98,6 +103,7 @@ void main() {
     addTearDown(() => work.deleteSync(recursive: true));
     final executable = '${work.path}/calculation.exe';
     final result = await command([
+      'build',
       'test/library/calculation.dart',
       '-o',
       executable,
@@ -129,6 +135,7 @@ void main() {
     await compileC(['test/library/loader.c', '-o', loader]);
     const loaded = (exitCode: 0, stdout: '5 1333333000\n', stderr: '');
     final result = await command([
+      'build',
       'test/library/steps.dart',
       '--emit',
       'shared',
@@ -142,6 +149,7 @@ void main() {
         host = '${work.path}/host.${LibraryKind.shared.extension}';
     expect(
       (await command([
+        'build',
         'test/library/steps.dart',
         '--emit',
         'object',
@@ -165,6 +173,7 @@ void main() {
         Directory(directory).createSync();
         source.copySync('$directory/language.dart');
         final result = await command([
+          'build',
           ...['$directory/language.dart', '--emit=shared', '--symbols'],
           '--target=$system',
           if (system == 'macos_arm64') '--install-name=language',
@@ -186,6 +195,7 @@ void main() {
         final library = '${work.path}/language.${kind.extension}';
         final caller = '${work.path}/caller.exe';
         final built = await command([
+          'build',
           'test/library/language.dart',
           '--emit',
           kind.name,

@@ -63,6 +63,7 @@ void main() {
     final header = '${work.path}/app.h';
     expect(
       await command([
+        'build',
         'test/mobile/app.dart',
         ...['--emit', kind.name, '--target', label],
         ...['--header', header, '-o', path],
@@ -257,6 +258,7 @@ void main() {
       ('shared', 'dartc makes no shared library for ios_arm64.\n'),
     ]) {
       final refused = await command([
+        'build',
         'test/mobile/app.dart',
         ...['--emit', kind, '--target', 'ios-arm64'],
         ...['-o', '${work.path}/none'],

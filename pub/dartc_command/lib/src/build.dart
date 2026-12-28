@@ -17,8 +17,8 @@ import 'times.dart';
 /// Compiles the program at [path], with the package configuration file
 /// [packages] if given.
 ///
-/// Records the code assets that its code references in [assets], and in
-/// [sources] the files outside the SDK that each library which it imports
+/// Records the code assets that its code references in [assets], in [files]
+/// the files outside the SDK that it was read from, and in [sources] the files outside the SDK that each library which it imports
 /// reaches, by its own.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
@@ -28,6 +28,7 @@ Future<CommandImage> buildExecutable(
   AssetDemands? assets,
   String? packages,
   Map<String, List<String>>? sources,
+  List<String>? files,
   bool splits = false,
   bool tracesErrors = false,
   Times? times,
@@ -42,6 +43,7 @@ Future<CommandImage> buildExecutable(
       declared: options.define,
     );
     sources?.addAll(program.imported);
+    files?.addAll(program.paths);
     times?.end('read and check');
     final plan = _plan(options, splits: splits, tracesErrors: tracesErrors);
     await plan.readCommand(program);

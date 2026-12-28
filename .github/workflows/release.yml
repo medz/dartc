@@ -124,7 +124,7 @@ jobs:
           tar -xf "dartc-${{ matrix.target }}.tar.xz"
           echo "import 'dart:developer'; import 'dart:io';" > hello.dart
           echo "void main() => stdout.writeln('hello');" >> hello.dart
-          ./dartc hello.dart -o hello.exe
+          ./dartc build hello.dart -o hello.exe
           # Windows ends a line with two characters.
           test "$(./hello.exe | tr -d '\r')" = hello
       - name: Check that the Linux compiler needs no loader and no library
@@ -141,7 +141,7 @@ jobs:
         working-directory: ${{ runner.temp }}/release
         run: |
           cp "$GITHUB_WORKSPACE/tool/smoke/io_progress.dart" .
-          ./dartc io_progress.dart -o io-progress
+          ./dartc build io_progress.dart -o io-progress
           output="$(./io-progress)"
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'

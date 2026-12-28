@@ -179,7 +179,7 @@ Future<void> _writeReleases(
 /// and how large the output is.
 Future<void> _compile(List<String> compiler, List<String> arguments) async {
   final watch = Stopwatch()..start();
-  await _run(compiler.first, [...compiler.skip(1), ...arguments]);
+  await _run(compiler.first, [...compiler.skip(1), 'build', ...arguments]);
   final output = File(arguments[arguments.indexOf('-o') + 1]);
   final seconds = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
   final mib = (output.lengthSync() / (1 << 20)).toStringAsFixed(1);

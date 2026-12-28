@@ -17,7 +17,7 @@ Future<void> _fixture(String work) => compileSharedC(
 );
 
 Future<void> _compile(List<String> args) async {
-  final result = await command([...args]);
+  final result = await command(['build', ...args]);
   expect(result, (code: 0, output: '', errors: ''));
 }
 

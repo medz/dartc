@@ -7,3 +7,4 @@ export 'src/outcome.dart' show Outcome;
 export 'src/pubspec.dart' show PackageFailure;
 export 'src/resolve.dart' show getPackages;
 export 'src/solver.dart' show SolveFailure;
+export 'src/workspace.dart' show Workspace;

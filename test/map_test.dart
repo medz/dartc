@@ -69,6 +69,7 @@ $classes
           '${(Directory('${work.path}/told')..createSync()).path}/built';
       expect(
         await command([
+          'build',
           source.path,
           '--target=${target.label}',
           if (kind != null) '--emit=${kind.name}',

@@ -44,7 +44,7 @@ import 'src/output.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
-export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
+export 'package:dartc_hooks/dartc_hooks.dart' show HookAssets, runBuildHooks;
 
 export 'src/output.dart'
     show CommandImage, ProgramModules, writeLinkedNames, writeNativeLibrary;

@@ -252,7 +252,7 @@ revision before the change. This comparison times three programs at one
 revision. The separate revision comparison above measures the change.
 
 ```sh
-build/dartc "$work/program.dart" -o "$work/program"
+build/dartc build "$work/program.dart" -o "$work/program"
 "$work/program" > "$work/observed" && cmp "$work/expected" "$work/observed"
 clang -O2 -g0 -fwrapv "$work/caller.c" "$work/kernel.c" -o "$work/c"
 clang -O2 -g0 "$work/caller.c" "$work/kernel.s" -o "$work/assembly"

@@ -150,7 +150,7 @@ Future<String> buildByCommand(
 /// Builds [path] to [output] by the command, which must succeed and say
 /// nothing.
 Future<void> buildTo(String output, String path, List<String> flags) async =>
-    expect(await command([path, ...flags, '-o', output]), (
+    expect(await command(['build', path, ...flags, '-o', output]), (
       code: 0,
       output: '',
       errors: '',

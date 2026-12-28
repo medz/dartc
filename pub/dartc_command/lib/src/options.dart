@@ -4,6 +4,8 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart' show CodeSupply, parseAssets;
 import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
+import 'entry.dart';
+import 'packages.dart';
 import 'usage.dart';
 
 /// A command that cannot be understood.
@@ -12,10 +14,14 @@ final class UsageError(final String message) implements Exception;
 /// What a command asks for.
 final class CommandOptions._({
   required final Command command,
-  required final String source,
+  required final Entry entry,
 
-  /// Where the result goes. Only [Command.build] has one.
+  /// Where the result goes. Only those of [Command.build] and [Command.test]
+  /// have a place.
   required final String output,
+
+  /// Whether the command does not tell the [output].
+  required final bool choosesOutput,
 
   /// What the program is given that [Command.run] runs, or where the tests are
   /// that [Command.test] runs.
@@ -37,52 +43,48 @@ final class CommandOptions._({
   required final bool reportsTimes,
   required final CompileOptions compile,
 }) {
+  String get source => entry.source;
+
+  /// The configuration file that tells where the packages of the program are.
+  late final String? configuration =
+      entry.configuration ?? Packages.fileAround(source)?.path;
+
   /// What the program that dartc runs is told, which is where its packages are.
   /// A program does not know where it was compiled.
   Map<String, String> get environment => {
-    'DARTC_PACKAGE_CONFIG': ?Packages.fileAround(source)?.path,
+    'DARTC_PACKAGE_CONFIG': ?configuration,
   };
 
-  /// Throws [UsageError] if [given] does not make a command.
-  factory(Arguments given) {
-    final command = given.command, output = given.last(.output);
-    final sources = [
-      if (command == .test) _tests,
-      ...given.sources,
-      if (command == .test && given.sources.isEmpty) 'test',
-    ];
-    final source = sources.firstOrNull;
-    if (source == null) {
-      throw given.error('Name a source file, such as app.dart.');
-    }
-    if (command != .test &&
-        !source.endsWith('.dart') &&
-        !File(source).existsSync()) {
-      throw UsageError(
-        'There is no command or file "$source".\n'
-        '${source == 'upgrade' ? 'To update packages, run "dartc update".' : 'Run "dartc --help" for the commands.'}',
-      );
-    }
+  /// Throws [UsageError] if [given] does not make a command for [entry].
+  factory(Arguments given, Entry entry) {
+    final Arguments(:command, :sources) = given;
     if (sources.length > 1 && command != .run && command != .test) {
       throw given.error('Only one source file can be given: ${sources[1]}');
     }
-    if (output == null && command == .build) {
-      throw given.error('Name the file to write, such as -o app.');
-    }
     final kind = _kindOf(given.last(.emit) ?? 'exe');
+    final output = given.last(.output);
+    if (output == null && command == .build && kind != null) {
+      throw given.error('Name the library to write with -o.');
+    }
     final target = _targetOf(given.last(.target));
     _requireFitting(given, kind, target);
     return CommandOptions._(
       command: command,
-      source: source,
+      entry: entry,
       output:
           output ??
-          (command != .test
-              ? ''
-              : Platform.isWindows
-              ? '$_tests.exe'
-              : '$_tests.program'),
-      arguments: sources.sublist(1),
+          switch (command) {
+            .test =>
+              '${Entry.tests}${Platform.isWindows ? '.exe' : '.program'}',
+            .build => _outputOf(entry, target),
+            _ => '',
+          },
+      choosesOutput: output == null && command == .build,
+      arguments: switch (command) {
+        .test when sources.isEmpty => const ['test'],
+        .test => sources,
+        _ => sources.skip(1).toList(),
+      },
       concurrency: _numberOf(given, .concurrency),
       kind: kind,
       header: given.last(.header),
@@ -101,6 +103,15 @@ final class CommandOptions._({
         optimize: !given.has(.noOptimize),
       ),
     );
+  }
+
+  /// Where the program goes if the command does not tell: `build/` of the
+  /// project here.
+  static String _outputOf(Entry entry, Target target) {
+    final own = projectHere, here = Directory.current.path;
+    final root = own == null || own == here ? '' : '$own/';
+    final end = target.system == .windows ? '.exe' : '';
+    return '${root}build/${entry.name}$end';
   }
 
   /// Throws [UsageError] if an option is not for the [kind] of result or not
@@ -156,9 +167,6 @@ final class CommandOptions._({
     throw UsageError('Unknown target: $name');
   }
 
-  /// The program that [Command.test] makes of all tests.
-  static const _tests = '.dart_tool/dartc/test.dart';
-
   static int? _numberOf(Arguments given, Option option) {
     final text = given.last(option);
     if (text == null) return null;
@@ -189,16 +197,22 @@ final class CommandOptions._({
 }
 
 /// The arguments of a command by the options that they belong to.
-final class Arguments._(final Command command) {
+final class Arguments._(
+  final Command command, {
+
+  /// Whether they start with the name of the [command].
+  required final bool isNamed,
+}) {
   /// Reads [arguments], which start with the name of a command, or else are
-  /// for [Command.build].
+  /// for [Command.run].
   factory(List<String> arguments) {
     for (final command in Command.values) {
       if (command.name == arguments.first) {
-        return Arguments._(command).._read(arguments.sublist(1).iterator);
+        return Arguments._(command, isNamed: true)
+          .._read(arguments.sublist(1).iterator);
       }
     }
-    return Arguments._(.build).._read(arguments.iterator);
+    return Arguments._(.run, isNamed: false).._read(arguments.iterator);
   }
 
   /// The source, and behind it all that is for the program that is run.
@@ -267,6 +281,7 @@ final class Arguments._(final Command command) {
   };
 
   UsageError error(String message) => UsageError(
-    '$message\nRun "dartc ${command.name} --help" for its options.',
+    '$message\n'
+    '${isNamed ? '' : 'Without a command, dartc runs a program.\n'}Run "dartc ${command.name} --help" for its options.',
   );
 }

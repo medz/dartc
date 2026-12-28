@@ -47,6 +47,7 @@ void main() {
       final executable = kind == 'exe';
       final file = '${work.path}/program';
       final built = await command([
+        'build',
         source,
         '--emit',
         kind,

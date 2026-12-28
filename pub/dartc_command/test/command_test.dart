@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart' show hostTarget;
 import 'package:dartc_command/dartc_command.dart';
+import 'package:dartc_command/src/names.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
@@ -37,6 +38,8 @@ void main() {
     addTearDown(() => _work.deleteSync(recursive: true));
   });
   group('arguments', _arguments);
+  group('usage', _usage);
+  _names();
   group('commands', _commands);
   test('packages are installed, added and removed', _packages);
   group('a process', _process);
@@ -44,7 +47,7 @@ void main() {
   group('requests', _requests);
 }
 
-void _arguments() {
+void _usage() {
   test('help is given', () async {
     final all = await _command(['--help']);
     expect((all.code, all.errors), (0, ''));
@@ -56,26 +59,43 @@ void _arguments() {
       final widest = help.output.split('\n').map((line) => line.length);
       expect(widest.every((length) => length <= 84), isTrue);
     }
-    final build = await _command(['build', '--help']);
-    expect((await _command(['main.dart', '-h'])).output, build.output);
+    // What stands behind a program is for that.
+    final run = await _command(['run', '--help']);
+    expect((await _command(['-Da=b', '-h', 'x.dart'])).output, run.output);
   });
 
   test('the version is told', () async {
     expect((await _command(['--version'])).output, startsWith('dartc '));
   });
+}
 
+void _arguments() {
   for (final (arguments, told) in [
     (<String>[], 'Usage: '),
-    (['build'], 'Name a source file, such as app.dart.'),
-    (['a.dart'], 'Name the file to write, such as -o app.'),
-    (['bild', 'a.dart'], 'There is no command or file "bild".'),
-    (['a.dart', '-o', 'x', 'b.dart'], 'Only one source file can be given: b'),
-    (['a.dart', '-o'], 'Missing value for -o.'),
-    (['a.dart', '-o', 'x', '--fast'], 'Unknown option: --fast'),
-    (['a.dart', '-o', 'x', '--kind=exe'], 'Unknown option: --kind=exe'),
-    (['a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
-    (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
-    (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
+    (['build', 'a'], 'There is no file "a".'),
+    (
+      ['build', '--emit=object', 'a.dart'],
+      'Name the library to write with -o.',
+    ),
+    (['bild', 'a.dart'], 'If you mean "build", run "dartc build".'),
+    (['pub', 'get'], 'To install packages, run "dartc install".'),
+    (['-o', 'x', 'a.dart'], 'Without a command, dartc runs a program.'),
+    (
+      ['build', 'a.dart', '-o', 'x', 'b.dart'],
+      'Only one source file can be given: b',
+    ),
+    (['build', 'a.dart', '-o'], 'Missing value for -o.'),
+    (['build', 'a.dart', '-o', 'x', '--fast'], 'Unknown option: --fast'),
+    (
+      ['build', 'a.dart', '-o', 'x', '--kind=exe'],
+      'Unknown option: --kind=exe',
+    ),
+    (['build', 'a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
+    (
+      ['build', 'a.dart', '-o', 'x', '--emit=dll'],
+      'object, static or shared: dll',
+    ),
+    (['build', 'a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
     (['upgrade'], 'To update packages, run "dartc update".'),
     (['install', 'http'], 'To add a package, run "dartc add http".'),
     (['install', '--dev'], 'dartc install does not take --dev.'),
@@ -83,27 +103,66 @@ void _arguments() {
     (['remove'], 'Name a package, such as http.'),
     (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
-    (['a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
-    (['a.dart', '-o', 'x', '-D', 'name'], 'Expected name=value: name'),
-    (['a.dart', '-o', 'x', '-Ddart.x=1'], 'Only the compiler tells what'),
-    (['a.dart', '-o', 'x', '--threads=0'], 'Expected --threads <number>'),
-    (['a.dart', '-o', 'x', '--header=x.h'], 'Only libraries have headers.'),
-    (['a.dart', '-o', 'x', '--asset=a'], 'Expected --asset <id>=<supply>'),
+    (['build', 'a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
+    (['build', 'a.dart', '-o', 'x', '-D', 'name'], 'Expected name=value: name'),
     (
-      ['a.dart', '-o', 'x', '--emit=static', '--no-hooks'],
+      ['build', 'a.dart', '-o', 'x', '-Ddart.x=1'],
+      'Only the compiler tells what',
+    ),
+    (
+      ['build', 'a.dart', '-o', 'x', '--threads=0'],
+      'Expected --threads <number>',
+    ),
+    (
+      ['build', 'a.dart', '-o', 'x', '--header=x.h'],
+      'Only libraries have headers.',
+    ),
+    (
+      ['build', 'a.dart', '-o', 'x', '--asset=a'],
+      'Expected --asset <id>=<supply>',
+    ),
+    (
+      ['build', 'a.dart', '-o', 'x', '--emit=static', '--no-hooks'],
       '--no-hooks is for programs.',
     ),
     (
-      ['a.dart', '-o', 'x', '--emit=static', '--install-name=a'],
+      ['build', 'a.dart', '-o', 'x', '--emit=static', '--install-name=a'],
       'Only macOS shared libraries have an install name.',
     ),
   ]) {
-    test('${arguments.join(' ')} is not understood', () async {
-      final result = await _command(arguments);
-      expect((result.code, result.output), (64, ''));
-      expect(result.errors, contains(told));
-    });
+    _refuses(arguments, told);
   }
+}
+
+void _refuses(List<String> arguments, String told) {
+  test('${arguments.join(' ')} is not understood', () async {
+    final result = await _command(arguments);
+    expect((result.code, result.output), (64, ''));
+    expect(result.errors, contains(told));
+  });
+}
+
+void _names() {
+  test('names that differ by a slip are near', () {
+    for (final (name, other, isIt) in [
+      ('biuld', 'build', true),
+      ('bild', 'build', true),
+      ('buildd', 'build', true),
+      ('guild', 'build', true),
+      ('tset', 'test', true),
+      ('un', 'run', true),
+      ('built', 'build', true),
+      ('builder', 'build', false),
+      ('bulid_', 'build', false),
+      ('rest', 'run', false),
+      ('sett', 'test', false),
+      ('a', 'b', true),
+      ('', 'ab', false),
+    ]) {
+      expect(isNear(name, other), isIt, reason: '$name $other');
+      expect(isNear(other, name), isIt, reason: '$other $name');
+    }
+  });
 }
 
 void _process() {
@@ -117,7 +176,7 @@ void main() => print([for (var i = 0; i < 9; i++) Item(i * $program)]
     .map((item) => '\${item.number}').join(' ' * $program));
 ''');
       final to = '${_work.path}/$output';
-      final result = await _command([source.path, '-o', to]);
+      final result = await _command(['build', source.path, '-o', to]);
       expect(result, (code: 0, output: '', errors: ''));
       return File(to).readAsBytesSync();
     }
@@ -273,6 +332,7 @@ void main() => print(isSet ? 7 : 1);
 ''');
     final program = '${_work.path}/made/program';
     final built = await _command([
+      'build',
       source,
       '-Dset=true',
       '--asset=extra=system:none',
@@ -292,6 +352,7 @@ void main() => print(isSet ? 7 : 1);
   test('C calls a library through its header', () async {
     final library = '${_work.path}/sum.a';
     final built = await _command([
+      'build',
       _checkout.resolve('test/assets/add.dart').toFilePath(),
       '--emit=static',
       '--header=${_work.path}/include/sum.h',
@@ -327,7 +388,12 @@ int main(void) { printf("%lld\\n", (long long)add(2, 3)); }
         'main.dart:1:35: error: not supported yet: calling an external function',
       ),
     ]) {
-      final result = await _command([_source(text), '-o', program.path]);
+      final result = await _command([
+        'build',
+        _source(text),
+        '-o',
+        program.path,
+      ]);
       expect((result.code, result.output), (1, ''));
       expect(result.errors, contains(told));
       expect(program.readAsStringSync(), 'old');
@@ -385,7 +451,7 @@ void _requests() {
     final (facts, file) = await _ask(request('program', source));
     expect(facts, {'ok': true});
     final program = '${_work.path}/program';
-    expect((await _command([source, '-o', program])).code, 0);
+    expect((await _command(['build', source, '-o', program])).code, 0);
     expect(file, File(program).readAsBytesSync());
   });
 
@@ -401,6 +467,7 @@ void _requests() {
     expect(facts['ok'], isTrue);
     expect(facts['header'], contains('int64_t add('));
     final built = await _command([
+      'build',
       ...[path, '-o', library, '--emit', 'shared', '--target', 'windows-x64'],
     ]);
     expect(built.code, 0);
@@ -425,9 +492,9 @@ void _requests() {
     });
     final (ran, _) = await _ask({
       'command': 'cli',
-      'arguments': [source],
+      'arguments': ['build', source, '--emit=static'],
     });
     expect((ran['ok'], ran['exitCode'], ran['stdout']), (true, 64, ''));
-    expect(ran['stderr'], startsWith('Name the file to write'));
+    expect(ran['stderr'], startsWith('Name the library to write'));
   });
 }

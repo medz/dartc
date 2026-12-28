@@ -93,7 +93,7 @@ void _compare(_Program program, String dartc, Directory scratch) {
     _Build('Dart SDK', output('sdk')),
   ];
   final input = program.entry.path;
-  _run(dartc, [input, '-o', builds.first.executable.path]);
+  _run(dartc, ['build', input, '-o', builds.first.executable.path]);
   _run(Platform.resolvedExecutable, [
     'compile',
     'exe',

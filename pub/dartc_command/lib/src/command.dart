@@ -5,10 +5,13 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show AssetDemands, AssetFailure, ProgramModules, runBuildHooks;
+    show AssetDemands, AssetFailure, HookAssets, ProgramModules, runBuildHooks;
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
+import 'entry.dart';
+import 'kept.dart';
+import 'names.dart';
 import 'options.dart';
 import 'packages.dart';
 import 'tests.dart';
@@ -18,8 +21,9 @@ import 'usage.dart';
 /// What `tool/build.dart` tells of the version.
 const _version = String.fromEnvironment(
   'dartc.version',
-  defaultValue: 'from a checkout',
+  defaultValue: _ofCheckout,
 );
+const _ofCheckout = 'from a checkout';
 
 /// Does what [arguments] tell, against [libraries], and gives the exit code:
 /// 0, 1 if the program has an error, 64 if the command has one, or that of the
@@ -54,10 +58,17 @@ Future<int> runCommand(
       return 0;
     }
     writesJson = given.writesJson;
-    final options = CommandOptions(given);
     // Tools read the errors as JSON, and what a program writes is its own.
-    await installFor(options.source, writesJson ? StringBuffer() : errors);
+    final tells = writesJson ? StringBuffer() : errors;
+    final options = CommandOptions(given, await Entry.of(given, tells));
     return await _do(options, libraries, output, errors);
+  } on Mistaken catch (mistaken) {
+    return await runCommand(
+      [mistaken.command.name, ...arguments.skip(1)],
+      libraries,
+      output: output,
+      errors: errors,
+    );
   } on UsageError catch (error) {
     errors.writeln(error.message);
     return 64;
@@ -87,14 +98,25 @@ Future<int> _do(
       return _run(options, libraries, output);
     case .test:
       return runTests(options, output, () async {
-        await _writeExecutable(options, libraries, output, null);
+        final hooks = await _runHooks(options, libraries);
+        await _writeExecutable(options, libraries, hooks, output, null);
       });
     case .build:
       final times = options.reportsTimes ? Times() : null;
       if (options.kind case final kind?) {
         await _writeLibrary(options, kind, libraries, times);
       } else {
-        await _writeExecutable(options, libraries, output, null, times);
+        final hooks = await _runHooks(options, libraries);
+        times?.end('run build hooks');
+        await _writeExecutable(
+          options,
+          libraries,
+          hooks,
+          output,
+          null,
+          times: times,
+        );
+        if (options.choosesOutput) output.writeln('Wrote ${options.output}.');
       }
       if (times != null) errors.write(times.finish());
       return 0;
@@ -121,7 +143,8 @@ String _dataOf(Exception failure) {
   return '$lines';
 }
 
-/// Builds the program for a moment and gives its exit code.
+/// Runs the program and gives its exit code. Unless it is kept, it is built,
+/// for a moment if it cannot be kept.
 Future<int> _run(
   CommandOptions options,
   StandardLibraries libraries,
@@ -142,33 +165,53 @@ Future<int> _run(
   }
 
   StreamSubscription<ProcessSignal>? interrupts, ends;
+  void listen() {
+    interrupts = ProcessSignal.sigint.watch().listen(heed);
+    if (!Platform.isWindows) ends = ProcessSignal.sigterm.watch().listen(heed);
+  }
+
+  Kept? kept;
   try {
-    // An interrupt while dartc compiles ends it, as there is nothing to delete.
-    final program = await _writeExecutable(options, libraries, output, () {
-      interrupts = ProcessSignal.sigint.watch().listen(heed);
-      if (!Platform.isWindows) {
-        ends = ProcessSignal.sigterm.watch().listen(heed);
-      }
-      final made = directory = Directory.systemTemp.createTempSync(
-        'dartc-run-',
-      );
-      final file = Uri.file(options.source).pathSegments.last;
-      final name = file.endsWith('.dart')
-          ? file.substring(0, file.length - '.dart'.length)
-          : file;
-      return '${made.path}/$name${Platform.isWindows ? '.exe' : ''}';
-    });
+    final hooks = await _runHooks(options, libraries);
+    // Who changes the compiler of a checkout expects another program.
+    final canKeep =
+        _version != _ofCheckout &&
+        options.supplies.isEmpty &&
+        (hooks == null || hooks.report.isEmpty);
+    kept = canKeep ? Kept.of(options, _version) : null;
+    final String program;
+    if (kept case final kept? when kept.isFresh) {
+      program = kept.program;
+      listen();
+    } else {
+      final isKept = kept?.clear() ?? false, files = <String>[];
+      // An interrupt while dartc compiles ends it, as there is nothing to delete.
+      program = await _writeExecutable(options, libraries, hooks, output, () {
+        listen();
+        if (isKept) return kept!.program;
+        final made = directory = Directory.systemTemp.createTempSync(
+          'dartc-run-',
+        );
+        final end = Platform.isWindows ? '.exe' : '';
+        return '${made.path}/${options.entry.name}$end';
+      }, files: files);
+      if (isKept) kept!.keep(files);
+    }
     final started = process = await Process.start(
       program,
       options.arguments,
       environment: options.environment,
       mode: .inheritStdio,
     );
+    // From here on, another dartc can put another program there.
+    kept?.close();
+    kept = null;
     if (early case final signal?) started.kill(signal);
     final code = await started.exitCode;
     // As shells tell of a signal that ended a program.
     return code < 0 && !Platform.isWindows ? 128 - code : code;
   } finally {
+    kept?.close();
     if (directory case final made?) await _delete(made);
     await interrupts?.cancel();
     await ends?.cancel();
@@ -188,34 +231,46 @@ Future<void> _delete(Directory directory) async {
   }
 }
 
-/// Builds the program that [options] ask for and gives its path. If that is
-/// what [place] tells, the program is made in memory first.
+/// Runs the build hooks of the program that [options] name, if they allow it.
+Future<HookAssets?> _runHooks(
+  CommandOptions options,
+  StandardLibraries libraries,
+) async {
+  if (!options.runsHooks) return null;
+  final compile = options.compile;
+  return await runBuildHooks(
+    options.source,
+    compile.target.label,
+    options.supplies,
+    (source, packages, executable) =>
+        _compileHooks(source, packages, executable, libraries, compile),
+    configuration: options.entry.configuration,
+    threads: compile.threads,
+    isTest: options.command == .test,
+  );
+}
+
+/// Builds the program that [options] ask for with what its [hooks] supply, and
+/// gives its path. If that is what [place] tells, the program is made in memory
+/// first. Adds to [files] those that the program was read from.
 Future<String> _writeExecutable(
   CommandOptions options,
   StandardLibraries libraries,
+  HookAssets? hooks,
   StringSink output,
-  String Function()? place, [
+  String Function()? place, {
+  List<String>? files,
   Times? times,
-]) async {
+}) async {
   final compile = options.compile, target = compile.target.label;
-  final hooks = options.runsHooks
-      ? await runBuildHooks(
-          options.source,
-          target,
-          options.supplies,
-          (source, packages, executable) =>
-              _compileHooks(source, packages, executable, libraries, compile),
-          threads: compile.threads,
-          isTest: options.command == .test,
-        )
-      : null;
-  times?.end('run build hooks');
   final demands = AssetDemands(hooks?.supplies ?? options.supplies);
   final image = await buildExecutable(
     options.source,
     libraries,
     compile,
     assets: demands,
+    packages: options.entry.configuration,
+    files: files,
     splits: options.splits,
     tracesErrors: options.command != .build,
     times: times,

@@ -1,6 +1,6 @@
 /// Prints how fast each algorithm is, in the best of some rounds.
 ///
-///     dartc benchmark/speed.dart -o speed && ./speed
+///     dartc build benchmark/speed.dart -o speed && ./speed
 ///     dart compile exe benchmark/speed.dart -o speed && ./speed
 ///
 /// Arguments select algorithms by the start of their names.

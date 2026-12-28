@@ -256,9 +256,9 @@ jobs:
       - run: |
           sh install.sh
           release=build/release/bin/dartc
-          "$release" tool/packages.dart --no-hooks -o build/packages
+          "$release" build tool/packages.dart --no-hooks -o build/packages
           build/packages
-          "$release" tool/build.dart --no-hooks -o build/builder
+          "$release" build tool/build.dart --no-hooks -o build/builder
           # The release writes the code of the first with what it knows.
           build/builder --checkout=. --with="$release" build/first
           build/builder --checkout=. --with=build/first "$DARTC"

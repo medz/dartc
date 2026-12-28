@@ -20,7 +20,13 @@ void main() {
       for (final n in ['', '0', '-1', 'auto', '0x10', '1,2'])
         ('--threads=$n', 'of 1 or more: $n'),
     ]) {
-      final result = await command(['main.dart', option, '-o', 'unused']);
+      final result = await command([
+        'build',
+        'main.dart',
+        option,
+        '-o',
+        'unused',
+      ]);
       expect(result.code, 64);
       expect(result.errors, contains(told));
     }
@@ -40,7 +46,12 @@ void main() {
   });
 
   test('a command that cannot be understood is refused', () async {
-    final result = await command([source('void main() {}'), '--emit', 'x']);
+    final result = await command([
+      'build',
+      source('void main() {}'),
+      '--emit',
+      'x',
+    ]);
     expect(result.code, 64);
     expect(result.errors, isNotEmpty);
   });
@@ -48,7 +59,7 @@ void main() {
   test('an unused supply changes nothing', () async {
     final main = source("void main() { print('hello'); }");
     final program = '${work.path}/program';
-    expect(await command([main, '-o', program]), (
+    expect(await command(['build', main, '-o', program]), (
       code: 0,
       output: '',
       errors: '',
@@ -57,6 +68,7 @@ void main() {
 
     // An unused supply neither reads the missing file nor adds a lookup.
     final unused = await command([
+      'build',
       main,
       '--asset',
       'extra=${work.path}/missing',
@@ -91,7 +103,7 @@ int read(Object? value) {
 void main() { print(read('x')); }
 ''');
     final program = '${work.path}/caught';
-    final built = await command([main, '-o', program]);
+    final built = await command(['build', main, '-o', program]);
     expect((built.code, built.errors), (0, ''));
     await expectRuns(program, output: '17\n');
   }, tags: 'native');
@@ -133,7 +145,7 @@ Future<void> wait(int depth) async {
 void main(List<String> arguments) ${name == 'async' ? 'async ' : ''}{ $body }
 ''');
       final program = '${work.path}/$name';
-      final built = await command([main, '-o', program]);
+      final built = await command(['build', main, '-o', program]);
       expect((built.code, built.errors), (0, ''));
       final run = await runTestProgram(program);
       if (run == null) return;
@@ -165,7 +177,7 @@ void main() {
 }
 ''');
     final program = '${work.path}/stack';
-    final built = await command([main, '-o', program]);
+    final built = await command(['build', main, '-o', program]);
     expect((built.code, built.errors), (0, ''));
     if (Platform.isLinux) {
       final imports = await Process.run('nm', [
@@ -216,7 +228,7 @@ void main() {
 }
 ''');
     final program = '${work.path}/silent';
-    final built = await command([main, '-o', program]);
+    final built = await command(['build', main, '-o', program]);
     expect((built.code, built.errors), (0, ''));
     final run = (await runTestProgram(program))!;
     expect(
@@ -259,7 +271,7 @@ int odds(List<String> args) {
 void main(List<String> args) => print(odds(args));
 ''');
     final path = '${work.path}/odds';
-    final result = await command([main, '-o', path]);
+    final result = await command(['build', main, '-o', path]);
     expect(result.code, 0, reason: result.errors);
     for (final (args, answer) in [
       (<String>[], -1),
@@ -316,6 +328,7 @@ void main(List<String> args) => stderr
   test('a build ends at ever larger types and creates its directory', () async {
     final program = '${work.path}/missing/program';
     final built = await command([
+      'build',
       source(r'''
 int depth<T>(int n) => n == 0 ? 0 : 1 + depth<List<T>>(n - 1);
 
@@ -348,6 +361,7 @@ void main() {
   ]) {
     test('${arguments.join(' ')} is refused', () async {
       final result = await command([
+        'build',
         source('void main() {}'),
         ...arguments,
         '-o',
@@ -370,7 +384,7 @@ void main() {
   ]) {
     test('$name is reported at its position, and nothing written', () async {
       final program = '${work.path}/program';
-      final result = await command([source(text), '-o', program]);
+      final result = await command(['build', source(text), '-o', program]);
       expect(result.code, 1);
       expect(result.errors, contains(told));
       expect(File(program).existsSync(), isFalse);

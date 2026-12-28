@@ -28,6 +28,7 @@ void main() {
   Future<String> built(String source, int threads, List<String> flags) async {
     final path = '${work.path}/$threads/program.exe';
     final result = await command([
+      'build',
       'test/$source.dart',
       ...['--threads=$threads', '--no-hooks', ...flags],
       ...['-o', path],
@@ -39,6 +40,7 @@ void main() {
   test('a code asset is loaded and called in order', () async {
     final library = '${work.path}/libadd.bin';
     final made = await command([
+      'build',
       'test/assets/add.dart',
       ...['--emit', 'shared', '-o', library],
     ]);
