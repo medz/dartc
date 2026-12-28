@@ -79,6 +79,7 @@ void main() {
 
   group('versions', _versions);
   group('servers', _servers);
+  group('failures', _failures);
   group('workspaces', _workspaces);
   test('packages at a path and in a repository', _sources, testOn: '!windows');
 }
@@ -179,7 +180,9 @@ packages:
     expect(left.whereType<File>(), isEmpty);
     expect(File(path('app/pubspec.lock')).existsSync(), false);
   });
+}
 
+void _failures() {
   test(
     'asks again where a server is busy, and tells what is missing',
     () async {
