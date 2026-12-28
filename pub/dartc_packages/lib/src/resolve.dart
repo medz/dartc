@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'change.dart';
 import 'configuration.dart';
 import 'git.dart';
 import 'lock.dart';
@@ -11,7 +12,8 @@ import 'workspace.dart';
 
 /// Finds versions of all packages that the package or workspace around
 /// [directory] needs, gets them, and tells in `.dart_tool` where they are, and
-/// in `pubspec.lock` which they are. What that names stays as long as it fits.
+/// in `pubspec.lock` which they are. What that names stays as long as it fits,
+/// apart from what [change] tells.
 ///
 /// [language] is the version of the language that the packages can use. With
 /// [keepsLock], another version than the lock file names is a failure. Tells
@@ -22,15 +24,20 @@ import 'workspace.dart';
 Future<void> getPackages(
   String directory, {
   required String language,
-  required bool keepsLock,
   required StringSink output,
+  Change change = const Change(),
+  bool keepsLock = false,
   String? cache,
 }) async {
   final servers = Servers(cache ?? _cacheOf(Platform.environment));
   try {
-    final workspace = Workspace.around(directory);
+    final own = Workspace.packageAround(directory);
+    final asked = change.asked(File('$own/pubspec.yaml').readAsStringSync());
+    final workspace = Workspace.around(own, asked);
     final root = workspace.root, lock = readLock(root);
-    final catalog = _Catalog(workspace, lock, servers, language);
+    // What stays as it is, if that fits.
+    final kept = {...lock}..removeWhere((name, _) => change.upgrades(name));
+    final catalog = _Catalog(workspace, kept, servers, language, change);
     final found = await catalog.solve();
     await catalog.fetch(found);
     final locked = catalog.lockOf(found)
@@ -41,6 +48,9 @@ Future<void> getPackages(
         'pubspec.lock does not fit the pubspec.yaml:\n${changes.join('\n')}',
       );
     }
+    change.write(workspace, own, asked, {
+      for (final it in locked) it.package.name: it.version,
+    }, output);
     final text = textOfLock(locked, _sdkOf(found.values));
     if (!keepsLock) replace(File('$root/pubspec.lock'), text);
     writeConfiguration(workspace, [
@@ -132,6 +142,7 @@ final class _Catalog(
   final Map<String, Locked> _lock,
   final Servers _servers,
   String language,
+  final Change _change,
 ) implements Catalog<Package> {
   late final _repositories = Repositories(_servers.cache, _workspace.root);
 
@@ -145,23 +156,7 @@ final class _Catalog(
   };
 
   /// What all take in place of a package.
-  late final _overrides = _overridesOf(_workspace);
-
-  static Map<String, Need> _overridesOf(Workspace workspace) {
-    final all = <String, Need>{};
-    for (final Member(:path, :pubspec) in workspace.members) {
-      for (final need in pubspec.overrides) {
-        final name = need.package.name;
-        if (all.containsKey(name)) {
-          throw PackageFailure(
-            'Two packages here override $name, one of them in $path.',
-          );
-        }
-        all[name] = need;
-      }
-    }
-    return all;
-  }
+  late final _overrides = _workspace.overrides;
 
   final _locals = <String, Package>{};
 
@@ -232,6 +227,11 @@ final class _Catalog(
         wanted = .any;
       } else {
         target = _oneOf(need.package);
+        if (package.source is Own &&
+            _change.goesBeyond &&
+            _change.upgrades(name)) {
+          wanted = .between(versions.lowest, null);
+        }
       }
       final known = needs[target];
       needs[target] = known == null ? wanted : known & wanted;

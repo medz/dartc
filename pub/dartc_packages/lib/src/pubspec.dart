@@ -142,10 +142,11 @@ final class Pubspec._(
 
   /// Reads that in [directory], and what `pubspec_overrides.yaml` replaces of
   /// one that the user works on.
-  factory at(String directory, Source source) {
+  /// With [text], that is what its file is about to be.
+  factory at(String directory, Source source, {String? text}) {
     var path = '$directory/pubspec.yaml';
     try {
-      final text = File(path).readAsStringSync();
+      final all = text ?? File(path).readAsStringSync();
       final other = File('$directory/pubspec_overrides.yaml');
       final replaced = source is Own && other.existsSync()
           ? other.readAsStringSync()
@@ -153,7 +154,7 @@ final class Pubspec._(
       return Pubspec((key) {
         const replaceable = {'dependency_overrides', 'workspace', 'resolution'};
         path = '$directory/pubspec.yaml';
-        final own = valueInYaml(text, key);
+        final own = valueInYaml(all, key);
         if (replaced == '' || !replaceable.contains(key)) return own;
         path = other.path;
         // One without a value takes that of the package away.

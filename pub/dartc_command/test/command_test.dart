@@ -77,7 +77,8 @@ void _arguments() {
     (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
     (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
     (['pub'], 'Usage: dartc pub get '),
-    (['pub', 'add'], 'dartc pub does not know add.'),
+    (['pub', 'list'], 'dartc pub does not know list.'),
+    (['pub', 'add'], 'Name a package, as in dartc pub add http.'),
     (['pub', 'get', '--fast'], 'dartc pub does not know --fast.'),
     (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
@@ -223,6 +224,17 @@ dependencies:
     "import 'package:near/near.dart';\nint value = near;\n",
   );
   expect(await _command(['check', source]), (code: 0, output: '', errors: ''));
+  expect((await _command(['pub', 'upgrade', '--major-versions'])).code, 0);
+  expect(await _command(['pub', 'remove', 'near']), (
+    code: 0,
+    output: '- near\n0 packages are ready.\n',
+    errors: '',
+  ));
+  expect((await _command(['pub', 'add', 'near@{path: near}'])).code, 0);
+  expect(
+    File('${_work.path}/pubspec.yaml').readAsStringSync(),
+    endsWith('dependencies:\n  near:\n    path: near\n'),
+  );
 }
 
 void _files() {

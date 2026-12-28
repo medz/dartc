@@ -14,8 +14,8 @@ final class Workspace._(
   /// All of them, the root first.
   final List<Member> members,
 ) {
-  /// The one that the package around [directory] is in.
-  factory around(String directory) {
+  /// The directory of the package that [directory] is in.
+  static String packageAround(String directory) {
     var at = Directory(directory).absolute;
     while (!File('${at.path}/pubspec.yaml').existsSync()) {
       if (at.parent.path == at.path) {
@@ -23,9 +23,16 @@ final class Workspace._(
       }
       at = at.parent;
     }
-    final own = joined('.', at.path);
+    return joined('.', at.path);
+  }
+
+  /// The one that the package in [own] is in, whose `pubspec.yaml` is, or is
+  /// about to be, [text].
+  factory around(String own, String text) {
+    Pubspec read(String directory, Own source) =>
+        .at(directory, source, text: directory == own ? text : null);
     var root = own;
-    while (Pubspec.at(root, const Own('.')).isMember) {
+    while (read(root, const Own('.')).isMember) {
       do {
         final above = Directory(root).parent.path;
         if (above == root) {
@@ -39,7 +46,7 @@ final class Workspace._(
       if (!paths.add(path)) {
         throw PackageFailure('The workspace in $root names $path twice.');
       }
-      final pubspec = Pubspec.at(joined(root, path), Own(path));
+      final pubspec = read(joined(root, path), Own(path));
       // This writes to its directory, so both have to say so.
       if (path != '.' && (leadsOut(path) || !pubspec.isMember)) {
         throw PackageFailure(
@@ -66,6 +73,25 @@ final class Workspace._(
       }
     }
     return ._(root, members);
+  }
+
+  /// What all take in place of a package.
+  late final Map<String, Need> overrides = _overridesOf(members);
+
+  static Map<String, Need> _overridesOf(List<Member> members) {
+    final all = <String, Need>{};
+    for (final Member(:path, :pubspec) in members) {
+      for (final need in pubspec.overrides) {
+        final name = need.package.name;
+        if (all.containsKey(name)) {
+          throw PackageFailure(
+            'Two packages here override $name, one of them in $path.',
+          );
+        }
+        all[name] = need;
+      }
+    }
+    return all;
   }
 
   /// The directories that [pattern] names, which can end with `/*`.

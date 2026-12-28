@@ -164,6 +164,10 @@ dartc pub get
 dartc bin/main.dart -o app
 ```
 
+`dartc pub add http` writes a package to `pubspec.yaml` with the latest version
+that fits, `dartc pub remove http` takes it out, and `dartc pub upgrade` goes to
+the latest versions of all packages. Comments and other lines stay as they are.
+
 `dartc pub get` needs no Dart SDK. It reads `pubspec.yaml`, keeps the versions in
 `pubspec.lock` as long as they fit, and takes packages from pub.dev, other servers,
 Git repositories and directories. The lock file, the configuration in `.dart_tool`
@@ -394,6 +398,9 @@ dartc run [options] <source.dart> [arguments]
 dartc test [options] [files or directories]
 dartc check <source.dart> [options]
 dartc pub get [--enforce-lockfile]
+dartc pub add [dev:|override:]<package>[@<descriptor>] ...
+dartc pub remove <package> ...
+dartc pub upgrade [--major-versions] [packages]
 ```
 
 `build` compiles a program or a library, and is what dartc does without a
@@ -404,7 +411,10 @@ exit code. It takes the options for programs. `test` compiles the tests below
 for each file and checks assertions. `check` reports the errors of a program or
 a library and its packages, and takes `--define` and `--diagnostics`. `pub get`
 gets the packages that a program depends on, and with `--enforce-lockfile` fails
-if `pubspec.lock` does not have the versions that are needed.
+if `pubspec.lock` does not have the versions that are needed. `pub add` takes
+versions or a source behind the `@`, as in `dev:lints@^6.0.0` or
+`'near@{path: ../near}'`. `pub upgrade` stays within what `pubspec.yaml` allows,
+and with `--major-versions` goes beyond that and changes the file.
 `dartc <command> --help` lists the options of each, and `dartc --version` shows
 the version.
 
