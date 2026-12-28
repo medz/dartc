@@ -82,7 +82,8 @@ bool holdsNative(NativeType native, DartType declaration, DartType type) =>
     !declaration.isNullable &&
     (!type.isNullable || native is NativeHandle) &&
     switch (native) {
-      NativeHandle() => type.isDartCoreObject,
+      // C has a handle for a value of any type.
+      NativeHandle() => type is! VoidType,
       NativeVoid() => type is VoidType,
       NativeInteger() => type.isDartCoreInt,
       NativeBoolean() => type.isDartCoreBool,

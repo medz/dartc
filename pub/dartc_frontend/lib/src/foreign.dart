@@ -118,11 +118,16 @@ extension on _Builder {
     return (owner: owner, address: _define(IntAdd(address, offset)));
   }
 
-  /// The word that C takes for [value], which has the type [type]. What has
-  /// to outlive the call is [kept].
-  ValueId _toC(_Typed value, DartType type, List<ValueId> kept) {
+  /// The word that C takes for [value], which has the type [type], or its
+  /// handle if C takes one. What has to outlive the call is [kept].
+  ValueId _toC(
+    _Typed value,
+    DartType type,
+    List<ValueId> kept, {
+    bool isHandle = false,
+  }) {
     final taken = _parameter(type, value);
-    if (_isObject(type)) return _callOwn('_newLocal', const [], [taken]).word;
+    if (isHandle) return _callOwn('_newLocal', const [], [taken]).word;
     if (_ffi(type, 'Pointer')) return _readForeign(taken, 'address').word;
     if (_isForeignObject(type)) {
       final (:owner, :address) = _compoundSpan(taken);
@@ -176,7 +181,12 @@ extension on _Builder {
         : _aroundC('_enterC', const [], _Value.integer);
     final words = [
       for (final (i, a) in args.indexed)
-        _toC(a, type.formalParameters[i].type, kept),
+        _toC(
+          a,
+          type.formalParameters[i].type,
+          kept,
+          isHandle: prototype.arguments[i].isHandle,
+        ),
     ];
     final result = _define(ForeignCall(address, prototype, words));
     for (final owner in kept) {
@@ -365,7 +375,7 @@ extension on _Builder {
     return switch (target.name) {
       'isolateLocal' || 'fromFunction' => _localCallback(
         type as FunctionType,
-        args.first,
+        args.first.typed(scope.resolve(_typeOf(given.first))),
         _failure(given.elementAtOrNull(1)),
         isCallable: target.name == 'isolateLocal',
       ),
@@ -410,8 +420,10 @@ extension on _Builder {
     if (args.length != count || args.any((a) => a.name != null)) {
       dynamicCall ? _absentMember() : throw const _OutsideSlice();
     }
+    // One of the wrong type throws before the scope of the call opens.
     return _callForeign(address, _prototype(native, type), type, [
-      for (final a in args) a.value,
+      for (var i = 0; i < count; i++)
+        _parameter(type.formalParameters[i].type, args[i].value),
     ]);
   }
 

@@ -106,7 +106,7 @@ extension on _Builder {
       return _callOwn(
         '_openLocal',
         [native],
-        [function, _number(failure), _codeOf(_localEntry(native))],
+        [function, _number(failure), _codeOf(_localEntry(native, function))],
       );
     }
     final (shared, own) = isCallable
@@ -124,7 +124,7 @@ extension on _Builder {
               [
                 given.single,
                 f._number(failure),
-                f._codeOf(f._localEntry(native)),
+                f._codeOf(f._localEntry(native, function)),
               ],
             )
           : f._callOwn(shared, [native], [f._codeOf(entry)]),
@@ -153,29 +153,44 @@ extension on _Builder {
       emit: (f, type, words) => f._answer(
         type,
         words,
-        () => f._functionObject(target, target.arguments, const []),
+        () => f
+            ._functionObject(target, target.arguments, const [])
+            .typed(f._typeOfTarget(target)),
         () => f._literal(failure),
       ),
     );
   }
 
-  Declaration _localEntry(FunctionType native) => _entry(
-    'call',
-    native,
-    hasContext: true,
-    isolate: .ofContext,
-    emit: (f, type, words) {
-      final index = f._integer(f._define(ReadCell(words.last.word, 1)));
-      _Typed callback(String field) =>
-          f._readForeign(f._callOwn('_callbackAt', const [], [index]), field);
-      f._answer(
-        type,
-        words,
-        () => callback('_function').as(f._declared(type)!),
-        () => callback('_failure').word,
-      );
-    },
-  );
+  /// What C enters for functions like [function]. One can take less than any
+  /// object that C has a handle for, so its type tells what to check.
+  Declaration _localEntry(FunctionType native, _Typed function) {
+    final own = function.type;
+    final taken =
+        own is FunctionType &&
+            _calledFromC(native).formalParameters.any((p) => _isObject(p.type))
+        ? own
+        : null;
+    return _entry(
+      taken == null ? 'call' : 'call ${taken.key}',
+      native,
+      hasContext: true,
+      isolate: .ofContext,
+      emit: (f, type, words) {
+        final index = f._integer(f._define(ReadCell(words.last.word, 1)));
+        _Typed callback(String field) =>
+            f._readForeign(f._callOwn('_callbackAt', const [], [index]), field);
+        f._answer(
+          type,
+          words,
+          () =>
+              callback('_function')
+                  .as(f._declared(taken ?? type)!)
+                  .typed(taken ?? type),
+          () => callback('_failure').word,
+        );
+      },
+    );
+  }
 
   /// Gives C what the function gives for the arguments [words], or the word
   /// [failure] if it throws.

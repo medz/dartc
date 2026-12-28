@@ -28,6 +28,7 @@ void main() {
     'sequence',
     'ports',
     'handles',
+    'typed_handles',
     'values',
     'resources',
     'shared',
