@@ -239,6 +239,9 @@ Reviews of generated code have most often found these:
   what it replaces and how you checked it.
 - `dart analyze --fatal-infos` and `dart test` pass before review. CI runs
   the tests on every supported host.
+- A change of what programs observe, such as which values are equal or the text
+  of a type, also passes the parts of co19 about it before it is merged. CI does
+  not run co19 for a pull request. Say which parts ran.
 - Tell of a change that users see in a file of its own,
   `changes/<name of the change>.md`. A release gathers these files into a
   section of [CHANGELOG.md](CHANGELOG.md), which is also its release page.
