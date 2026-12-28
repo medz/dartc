@@ -1,6 +1,9 @@
 {
-  "why": "A map or a set takes 32 bytes less, and none beside its keys for cells while it has at most four that are objects. The peak of protoc_plugin goes from 497 to 466 MB and that of dartdoc from 424 to 400 MB. Every other program of the gate stays the same or gets smaller; the compiler has many kinds of tables, each with its own code for this.",
+  "why": "A map or a set takes 32 bytes less, and one with room for at most four keys that are objects needs none beside its keys for cells. The peak of protoc_plugin goes from 497 to 466 MB and that of dartdoc from 424 to 400 MB. Every other program of the gate stays the same or gets smaller; the compiler has many kinds of tables, each with its own code for this. A lookup of a String among so few takes some nine instructions or one nanosecond more, and to make a map of two takes a quarter less time. All that medium does with its map is 400 lookups.",
   "bytes": {
-    "dartc": 2772
+    "dartc": 2724
+  },
+  "instructions": {
+    "run medium": 3465
   }
 }
