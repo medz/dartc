@@ -1,0 +1,32 @@
+2041
+text 8
+null
+4611686018427387905
+7
+4.5
+true
+null
+record
+2
+42
+11
+9
+7
+16
+6
+true
+Symbol("name")
+no String
+no int
+static!
+4611686018427387905
+0.25
+[null, false]
+(1, name: new a)
+9
+true
+[p2 closure, 42, 3.0, (null, p2), (3, p2)]
+true
+true
+true
+[in isolate, true, 2]
