@@ -33,7 +33,6 @@ Fragment compileFunction(
   Map<String, int> isolated = const {},
   bool lse = false,
   bool isWindows = false,
-  bool frameRoots = false,
 }) {
   final keyed = addKeysFirst(joinTests(function));
   return emitSplit(keyed, ordinaryRegisters, symbol, symbolOf, (
@@ -51,7 +50,6 @@ Fragment compileFunction(
       pageStarts: pageStarts,
       lse: lse,
       isWindows: isWindows,
-      frameRoots: frameRoots,
       isolated: isolated,
       far: far,
     ).emit();
@@ -114,13 +112,11 @@ final class Arm64Isa({
     String Function(Declaration) symbolOf, {
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    bool frameRoots = false,
   }) => compileFunction(
     function,
     symbol,
     symbolOf,
     isolated: isolated,
-    frameRoots: frameRoots,
     lse: lse,
     isWindows: isWindows,
     pageStarts: hostLinked ? const {} : pageStarts,
@@ -133,7 +129,6 @@ final class Arm64Isa({
     String Function(Declaration) symbolOf, {
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    bool frameRoots = false,
   }) => [
     compile(
       function,
@@ -141,7 +136,6 @@ final class Arm64Isa({
       symbolOf,
       isolated: isolated,
       hostLinked: hostLinked,
-      frameRoots: frameRoots,
     ),
   ];
 

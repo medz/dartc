@@ -29,15 +29,8 @@ final class X64Isa(final X64Abi abi) implements Isa {
     String Function(Declaration) symbolOf, {
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    bool frameRoots = false,
-  }) => compileFunction(
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    frameRoots: frameRoots,
-    abi: abi,
-  );
+  }) =>
+      compileFunction(function, symbol, symbolOf, isolated: isolated, abi: abi);
 
   /// Where products are faster on some processors only, a function has two
   /// bodies, between which each call chooses.
@@ -48,14 +41,12 @@ final class X64Isa(final X64Abi abi) implements Isa {
     String Function(Declaration) symbolOf, {
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    bool frameRoots = false,
   }) {
     Fragment body(String symbol, {bool fused = false}) => compileFunction(
       function,
       symbol,
       symbolOf,
       isolated: isolated,
-      frameRoots: frameRoots,
       fused: fused,
       abi: abi,
     );

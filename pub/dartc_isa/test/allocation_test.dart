@@ -11,7 +11,7 @@ void main() {
   _floatingTests();
   test('a call borrows a register only on a disjoint arm', _disjoint);
   test(
-    'a suspended frame owns its roots without saving the entire bank',
+    'a frame that C can interrupt has its roots and all preserved registers',
     _suspended,
   );
   test('a counted native call falls through to its next test', _nativeLoop);
@@ -107,24 +107,31 @@ void _exchange() {
 
 void _suspended() {
   const v = ValueId.new;
-  const suspend = Declaration(library: 'example', name: 'suspend');
-  final plan = RegisterAllocation(
+  const other = Declaration(library: 'example', name: 'other');
+  const enter = Declaration(library: 'example', name: 'enter');
+  RegisterAllocation planOf(Declaration? through) => RegisterAllocation(
     LirFunction(Declaration(library: 'example', name: 'outer'), [
       BasicBlock(
         const BlockId(0),
-        [v(0)],
+        [v(0), v(1)],
         [
-          (v(1), CallDirect(suspend, [], collects: true)),
-          (v(2), CallAddress(v(1), [])),
+          (v(2), CallAddress(v(1), [], through: through, collects: true)),
+          (v(3), LoadReference(v(0))),
+          (v(4), CallDirect(other, [], collects: true)),
         ],
-        Return(v(0)),
+        Return(v(3)),
       ),
     ], signature: const CallSignature(references: {0}, returnsReference: true)),
     bank,
-    frameRoots: true,
   );
-  expect(plan.saved, isEmpty);
-  expect(plan.safepoints[v(1)]!.single.isRegister, isFalse);
+  final plan = planOf(enter);
+  expect(plan.saved, bank.preserved);
+  expect(plan.safepoints[v(2)]!.single.isRegister, isFalse);
+  // What lives only across other calls can stay in a register.
+  expect(plan.safepoints[v(4)]!.single.isRegister, isTrue);
+  final alone = planOf(null);
+  expect(alone.saved, isNot(bank.preserved));
+  expect(alone.safepoints[v(2)]!.single.isRegister, isTrue);
 }
 
 void _loopJoin() {

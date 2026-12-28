@@ -33,9 +33,10 @@ part 'src/storage.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
-/// there, so neither has a place. With `frameRoots`, every live root at a
-/// collecting call stays in its own frame, even across a native stack. With
-/// [storesMakeFrames], a store can take the space of a frame. Where
+/// there, so neither has a place. C keeps the preserved registers where no walk
+/// of the stack finds them. So a function whose call of C can come back to the
+/// program has all of them in its frame, with the roots that live across that
+/// call. With [storesMakeFrames], a store can take the space of a frame. Where
 /// [flagsStay], choices in a row on one condition test it once.
 base class RegisterAllocation(
   final LirFunction function,
@@ -46,7 +47,6 @@ base class RegisterAllocation(
   bool Function(int, List<int>)? directPays,
   bool immediateCopies = false,
   bool floatingWords = false,
-  bool frameRoots = false,
   final bool storesMakeFrames = false,
   final bool flagsStay = false,
 }) {
@@ -147,6 +147,9 @@ base class RegisterAllocation(
   /// Where the storage of the frame holds references at each of those calls.
   final traced = <ValueId, Set<int>>{};
 
+  /// Whether C can call the program while a call here waits for it.
+  var _comesBack = false;
+
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
@@ -238,9 +241,7 @@ base class RegisterAllocation(
       }
     }
     _live();
-    final inFrame = frameRoots && calls && references.isNotEmpty
-        ? <ValueId>{}
-        : null;
+    final inFrame = _comesBack ? <ValueId>{} : null;
     final roots = _liveAtCalls(inFrame);
     _hint();
     final captured = {...saved};
@@ -294,6 +295,14 @@ base class RegisterAllocation(
     }
   }
 
+  /// Saves the preserved registers with these [places] in their order, or all.
+  void _save(Set<int>? places) {
+    final bank = registers.preserved;
+    for (final r in places == null ? bank : places.map((i) => bank[i])) {
+      if (!saved.contains(r)) saved.add(r);
+    }
+  }
+
   /// The same backwards walk identifies words to preserve at every call
   /// and reference roots at collecting calls. An interval can span an
   /// unrelated branch in which the value is never live.
@@ -314,7 +323,7 @@ base class RegisterAllocation(
           if (operation.effects.collects) {
             final at = live.values.where(references.contains).toList();
             roots[id] = at;
-            inFrame?.addAll(at);
+            if (_leadsBack(operation)) inFrame!.addAll(at);
           }
         }
         if (needed(id, operation)) {
@@ -326,6 +335,10 @@ base class RegisterAllocation(
     }
     return roots;
   }
+
+  /// Whether [call] is one of C during which C can call the program.
+  static bool _leadsBack(WordOp call) =>
+      call is CallAddress && call.through != null && call.effects.collects;
 
   /// How often [value] is used.
   int uses(ValueId value) =>
@@ -403,12 +416,12 @@ base class RegisterAllocation(
           if (operation.effects.collects) safepoints[id] = const [];
         } else if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);
+          if (_leadsBack(operation)) {
+            _comesBack = true;
+            _save(null);
+          }
           if (operation case CallDirect(collects: true, :final capture)) {
-            final bank = registers.preserved;
-            for (final r
-                in capture == null ? bank : capture.map((i) => bank[i])) {
-              if (!saved.contains(r)) saved.add(r);
-            }
+            _save(capture);
           }
         }
         if (needed(id, operation)) {

@@ -31,9 +31,6 @@ final class _Emitting({
   required final _ExportPlan? exports,
   required final bool returnsErrors,
   required final bool hostLinked,
-
-  /// Whether every root is in a frame while the collector runs.
-  required final bool frameRoots,
   required final Map<String, int> isolated,
 
   /// How many arguments each call takes, if something checks that.
@@ -137,22 +134,14 @@ final class _Emission(
   List<Fragment> emit(LirFunction lir) {
     if (_program.arities case final arities?) verifyLir(lir, arities);
     _grant?.inspect(lir);
-    final fragments = emitProgramFunction(
+    return emitProgramFunction(
       _program.target,
       lir,
       symbol(lir.declaration),
       symbol,
       isolated: _program.isolated,
       hostLinked: _program.hostLinked,
-      frameRoots: _program.frameRoots,
     );
-    assert(
-      !_program.frameRoots ||
-          fragments.every(
-            (f) => f.safepoints.every((p) => p.registers.isEmpty),
-          ),
-    );
-    return fragments;
   }
 
   /// The code of [bodies] in their order, and of the parts of their loops.

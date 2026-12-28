@@ -22,6 +22,7 @@ void main() {
   });
   for (final name in [
     'local',
+    'callers',
     'listener',
     'batch',
     'isolates',

@@ -25,6 +25,30 @@ int64_t invoke(Local local, int64_t n) {
   return 100 * answer + local(-1);
 }
 
+/// Has something else in the registers that it preserves while it calls back.
+int64_t busy(Local local, int64_t n) {
+  // The assembler of macOS takes what follows a semicolon for a comment.
+#if defined(__x86_64__)
+  __asm__ volatile(
+      "xor %%ebx, %%ebx\n xor %%r12d, %%r12d\n xor %%r13d, %%r13d\n"
+      "xor %%r14d, %%r14d\n xor %%r15d, %%r15d"
+      ::: "rbx", "r12", "r13", "r14", "r15", "cc");
+#ifdef _WIN32
+  __asm__ volatile("xor %%esi, %%esi\n xor %%edi, %%edi" ::: "rsi", "rdi", "cc");
+#endif
+#elif defined(__aarch64__)
+  __asm__ volatile(
+      "mov x19, #0\n mov x20, #0\n mov x21, #0\n mov x22, #0\n mov x23, #0\n"
+      "mov x24, #0\n mov x25, #0\n mov x26, #0\n mov x27, #0\n mov x28, #0"
+      ::: "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28");
+#else
+#error "Clear the preserved registers of this processor."
+#endif
+  // The registers come back only after this.
+  volatile int64_t answer = invoke(local, n);
+  return answer;
+}
+
 static Listener notice;
 static pthread_t producer;
 
