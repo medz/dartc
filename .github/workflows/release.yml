@@ -37,7 +37,8 @@ jobs:
             "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs" \
             -f head_sha="$GITHUB_SHA" -f status=success -F per_page=100 \
             --jq '[.workflow_runs[] |
-              select(.head_branch | test("^v[0-9]") | not)][0].id // empty')"
+              select(.head_branch | test("^v[0-9]+\\.[0-9]+\\.") | not)
+              ][0].id // empty')"
           if [ -n "$run" ]; then
             kept="$(gh api \
               "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \

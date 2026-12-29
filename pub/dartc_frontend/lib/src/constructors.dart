@@ -81,6 +81,13 @@ extension on _Builder {
         const {},
       );
     }
+    if (_unknownAmong(target.types) case final v?
+        when c.enclosingElement is! ExtensionTypeElement) {
+      return _perType(v, target.types, target.returnType, (types) {
+        final own = target.of(types);
+        return _instantiate(own, _argumentsFor(own, args));
+      });
+    }
     // What uses the object is built before its constructor is.
     if (target.returnType case final InterfaceType type
         when c.enclosingElement is! ExtensionTypeElement) {

@@ -205,6 +205,11 @@ final class _Closures(final LibraryMir sources) {
 
   _Target target(_Routine routine, [_Kind? bound]) =>
       _targets[(routine, bound?.key)] ??= () {
+        // Two targets for one function would not be equal.
+        final e = routine.element, model = sources.model;
+        if (routine.shape.contains(model.anyType) && sources._hasOwnTypes(e)) {
+          model.sharing.share([e]);
+        }
         final held = bound != null
             ? [(kind: bound, slot: 0)]
             : [

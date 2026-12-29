@@ -21,6 +21,10 @@ sealed class DartType(final Model model, final TypeId id) {
   /// Whether this stands for a type that code does not know.
   bool get isSome => identical(this, model.someType);
 
+  /// Whether this is a type parameter that can stand for any type, one with
+  /// code of its own included, or the mark for that in a shape.
+  bool get isAny => false;
+
   /// Whether this names a type parameter that no function type in it binds.
   late final bool isOpen = _isOpen(id);
 
@@ -28,7 +32,9 @@ sealed class DartType(final Model model, final TypeId id) {
     final types = model.types;
     if (!types.isOpen(type)) return false;
     if (types.kind(type) == .variable) {
-      return type != model.someType.id && type != model.otherType.id;
+      return type != model.someType.id &&
+          type != model.otherType.id &&
+          type != model.anyType.id;
     }
     if (types.kind(type) == .promoted) return true;
     var result = false;
@@ -237,6 +243,12 @@ final class RecordType(
   super.id, {
   @override final bool isNullable = false,
 }) extends DartType {
+  /// How many values it has where those of the records in it count for these.
+  late final int width = fields.fold(
+    0,
+    (n, t) => n + (t is RecordType ? t.width : 1),
+  );
+
   @override
   late final RecordType plain = isNullable
       ? model.type(model.types.partOf(id)) as RecordType
@@ -344,6 +356,9 @@ final class TypeParameterType(
   final DartType? narrowed,
   @override final bool isNullable = false,
 }) extends DartType {
+  @override
+  bool get isAny => element.isAny;
+
   @override
   late final TypeParameterType plain = isNullable
       ? model.type(model.types.partOf(id)) as TypeParameterType

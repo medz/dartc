@@ -59,7 +59,7 @@ extension on _Builder {
           checks: checks,
         );
         if (own.isEmpty && general.isNotEmpty) return callGeneral();
-        final byTag = [for (final t in own) (t.tag, t)];
+        final byTag = f._byTag(own, args, types, dynamicCall: dynamicCall);
         _Typed callOwn() => _needsTable(byTag)
             ? f._callSelected(
                 byTag,
@@ -81,6 +81,29 @@ extension on _Builder {
       },
     );
   }
+
+  /// The [targets] of a call by tag. A program can have thousands of functions,
+  /// of which few take what a [dynamicCall] gives. The call fails alike in all
+  /// others, so the first of them stands for those.
+  List<(int, _Target)> _byTag(
+    List<_Target> targets,
+    List<_Argument> args,
+    List<DartType> types, {
+    required bool dynamicCall,
+  }) {
+    _Target? unfit;
+    return [
+      for (final t in targets)
+        (t.tag, dynamicCall && !_isFit(t, args, types) ? unfit ??= t : t),
+    ];
+  }
+
+  /// Whether [target] takes as many of [args] and [types] as there are. That is
+  /// asked before what they are.
+  /// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13332-L13371)
+  bool _isFit(_Target target, List<_Argument> args, List<DartType> types) =>
+      (types.isEmpty || types.length == target.routine.ownParameters.length) &&
+      _takenKinds(target, args) != null;
 
   /// Whether a value of [kind] takes several words, though one general word
   /// can hold it.

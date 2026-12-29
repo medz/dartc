@@ -309,9 +309,10 @@ extension on _Builder {
     required bool isOpen,
   }) {
     return _selectByTag(
-      [for (final t in targets) (t.tag, t)],
+      _byTag(targets, args, types, dynamicCall: dynamicCall),
       () => _define(ClassTag(function)),
       (t, _, _) => _entering(t, function, () {
+        if (dynamicCall && !_isFit(t, args, types)) _absentMember();
         final own = _routineOf(t);
         final code = dynamicCall
             ? _dynamicTarget(own, types)
@@ -341,14 +342,12 @@ extension on _Builder {
     _ => null,
   };
 
-  /// [routine] with the [types] of a call that no static type checked.
+  /// [routine] with the [types] of a call that no static type checked, if it
+  /// has as many.
   /// [Actual type arguments](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13319-L13351)
-  _Routine _dynamicTarget(_Routine routine, List<DartType> types) {
-    final parameters = routine.ownParameters;
-    if (types.isEmpty) return _bounding(_withBounds(routine));
-    if (parameters.length != types.length) _absentMember();
-    return _bounding(routine.instantiate(types));
-  }
+  _Routine _dynamicTarget(_Routine routine, List<DartType> types) => _bounding(
+    types.isEmpty ? _withBounds(routine) : routine.instantiate(types),
+  );
 
   /// [routine], whose own type arguments have to be within the bounds. A
   /// receiver can have narrower ones than its static type says.
@@ -459,6 +458,13 @@ extension on _Builder {
 
   /// Calls [target] with one value for each of its parameters.
   _Typed _staticCall(_Routine target, List<_Typed> args) {
+    if (_unknownAmong(target.types) case final v?
+        when !model.sharing.canShare(target.element)) {
+      return _perType(v, target.types, target.returnType, (types) {
+        final own = target.of(types);
+        return _staticCall(own, _argumentsFor(own, args));
+      });
+    }
     _connect(target.element);
     final result = sources._resultOf(target.canonical);
     final id = request(target, [for (final a in args) a.kind]);

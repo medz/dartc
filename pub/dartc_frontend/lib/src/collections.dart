@@ -31,6 +31,11 @@ extension on _Builder {
     final type = scope.resolve(source.type(node)) as InterfaceType;
     final element = type.typeArguments.single;
     final elements = source.all(source.tree.rightPlace(node));
+    if (element.isAny) {
+      final list = _callOwn('_emptyList', [element], const []);
+      _addElements(list, type, elements);
+      return list;
+    }
     // The frame keeps each value that is no constant until the list is made,
     // and every call in between tells the collector of all of them. So a long
     // list is made before most of its elements.

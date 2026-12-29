@@ -1,0 +1,80 @@
+int double bool String [7, 1.5, true, text] [7, 7] double: 1.5 (7, 1.5)
+[List<int>, _Held<double>, false]
+[false, false, false, true, false]
+[true, text, null]
+[(7, true), 7]
+4
+2
+[true, true, 1]
+double bool String int? [1.5, true, text, null] [1.5, 1.5] bool: true (1.5, true)
+[List<double>, _Held<bool>, false]
+[false, false, false, false, true]
+[true, null, null]
+[(1.5, text), 1.5]
+4
+2
+[true, true, 1]
+bool String int? Null [true, text, null, null] [true, true] String: text (true, text)
+[List<bool>, _Held<String>, false]
+[false, false, false, false, true]
+[true, null, null]
+[(true, null), true]
+4
+2
+[true, true, 1]
+String int? Null int [text, null, null, 7] [text, text] int?: null (text, null)
+[List<String>, _Held<int?>, false]
+[false, false, false, false, false]
+[true, 7, null]
+[(text, null), text]
+4
+2
+[true, true, 1]
+int? Null int double [null, null, 7, 1.5] [null, null] Null: null (null, null)
+[List<int?>, _Held<Null>, false]
+[true, false, true, false, false]
+[true, 1.5, null]
+[(null, 7), null]
+4
+2
+[true, true, 1]
+Null int double bool [null, 7, 1.5, true] [null, null] int: 7 (null, 7)
+[List<Null>, _Held<int>, false]
+[false, true, true, false, false]
+[true, true, null]
+[(null, 1.5), null]
+4
+2
+[true, true, 1]
+12
+{Pointer<_Small>, Pointer<_Large>}
+true
+false
+false
+[1, 283, 232, false]
+[true, 20476, 28668]
+true
+[7, 1.5, [true, true], List<bool>, null]
+Future<Null>
+7
+1.5
+[1.5, true, [text, text], List<String>, 7]
+Future<int>
+1.5
+true
+[true, text, [null, null], List<int?>, 1.5]
+Future<double>
+true
+text
+[text, null, [null, null], List<Null>, true]
+Future<bool>
+text
+null
+[null, null, [7, 7], List<int>, text]
+Future<String>
+null
+null
+[null, 7, [1.5, 1.5], List<double>, null]
+Future<int?>
+null
+7

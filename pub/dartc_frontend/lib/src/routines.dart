@@ -83,7 +83,8 @@ final class _Routine(
   late final List<DartType> shape = shapesOf(parameters, types);
 
   /// This as its shared code sees it.
-  late final _Routine canonical = shape.contains(model.someType)
+  late final _Routine canonical =
+      shape.contains(model.someType) || shape.contains(model.anyType)
       ? of(ownTypes(parameters, shape))
       : this;
 

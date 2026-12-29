@@ -89,7 +89,14 @@ extension on LibraryMir {
     TypeParameterElement Function(TypeParameterElement) name,
   ) => [
     for (final (i, t) in r.arguments.indexed)
-      if (t.isOpen) (r._known?[i]) ?? name(r.parameters[i]).type else t,
+      if (t.isOpen)
+        switch (r._known?[i]) {
+          final known? => known,
+          null when t.isAny => name(r.parameters[i]).any.type,
+          null => name(r.parameters[i]).type,
+        }
+      else
+        t,
   ];
 
   /// What holds for the types of all instances of [c].
@@ -108,6 +115,9 @@ extension on LibraryMir {
   void _note(_Reified r, List<DartType> types) {
     if (!r.isShared) return;
     _arguments.share(types);
+    if (r is _Target && model.sharing.isAsked) {
+      _meet(r.parameters, r.routine.shape, types);
+    }
     final given = knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;
@@ -269,6 +279,7 @@ extension on _Builder {
 
   /// The type that [v] stands for.
   ValueId _variableWord(TypeParameterElement v) {
+    v = v.some ?? v;
     if (_viewed[v] case final read?) return read();
     final place = _unit.demand.variables.indexOf(v), e = element;
     if (place < 0) throw const _OutsideSlice();
@@ -412,7 +423,9 @@ extension on _Builder {
   _Typed _enteringWith(
     List<(TypeParameterElement, ValueId Function())> words,
     _Typed Function() run,
-  ) => _naming(words, run).outside({for (final (p, _) in words) p});
+  ) => _naming(words, run).outside({
+    for (final (p, _) in words) ...[p, p.any],
+  });
 
   T _naming<T>(
     List<(TypeParameterElement, ValueId Function())> words,

@@ -17,18 +17,21 @@ import 'src/model/elements.dart';
 import 'src/model/functions.dart';
 import 'src/model/model.dart';
 import 'src/model/shapes.dart';
+import 'src/model/sharing.dart';
 import 'src/model/source.dart';
 import 'src/model/type_text.dart';
 import 'src/model/types.dart';
 
 export 'src/model/elements.dart';
 export 'src/model/model.dart' show Model;
+export 'src/model/sharing.dart' show readShared;
 export 'src/model/types.dart';
 export 'src/native_exports.dart';
 export 'src/native_header.dart';
 export 'src/native_signatures.dart' show lookupSignature;
 export 'src/native_types.dart';
 
+part 'src/combinations.dart';
 part 'src/instances.dart';
 part 'src/lanes.dart';
 part 'src/libraries.dart';
@@ -169,6 +172,13 @@ final class LibraryMir(
 
   /// The functions that are asked for.
   final _instances = <Declaration, _Instance>{};
+
+  /// The types that each function and each class is asked for with.
+  final _copies = <ExecutableElement, Set<_Routine>>{};
+  final _classShapes = <InterfaceElement, List<List<DartType>>>{};
+
+  /// What stands for the type parameters whose code all types share.
+  final _reached = <TypeParameterElement, _Reached>{};
 
   /// The functions that print to standard output without asking the library,
   /// which holds until the program changes where `print` sends its lines.
@@ -339,6 +349,7 @@ final class LibraryMir(
       }
       // Whoever gets them decides how long they last.
       _instances.clear();
+      _copies.clear();
       _deferred.clear();
       _tableBodies.clear();
       _settleTags();
@@ -409,17 +420,6 @@ final class LibraryMir(
 
   /// How many classes there were when [_idle] was last looked through.
   int _classesSeen = 0;
-
-  /// The functions among [reached] that calls have widened since, so
-  /// that they are built again.
-  List<Declaration> _widenedAmong(Set<Declaration> reached) {
-    final widened = [
-      for (final i in _waiting)
-        if (reached.contains(i.id)) i.id,
-    ];
-    _waiting.clear();
-    return widened;
-  }
 
   BuiltFunction? _bodyAt(Declaration id) =>
       _instances[id]?.body ?? _deferred[id]?.body ?? _tableBodies[id];

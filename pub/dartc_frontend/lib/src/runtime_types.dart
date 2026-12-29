@@ -264,7 +264,8 @@ extension on _Builder {
     final named = type.variables;
     final held = [
       for (final (i, p) in c.parameters.take(c.arguments.length).indexed)
-        if (named.contains(p.held)) (i, p.held),
+        for (final v in [p.held, if (c.arguments[i].isAny) p.held.any])
+          if (named.contains(v)) (i, v),
     ];
     return substitute(
       type,
@@ -454,7 +455,8 @@ extension on _Builder {
 
 extension on LibraryMir {
   DartType _targetType(_Target t) => substitute(t.type, [
-    for (final p in t.parameters.take(t.arguments.length)) p.own,
+    for (final (i, a) in t.arguments.indexed)
+      a.isAny ? t.parameters[i].own.any : t.parameters[i].own,
   ], _argumentsOf(t));
 
   /// The type of every value of [kind]. Until dispatch is [settled], an open
