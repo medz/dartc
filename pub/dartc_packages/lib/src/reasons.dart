@@ -35,6 +35,18 @@ String _tell(_Conflict<Object?> conflict, Object root) {
   }
 
   tell(conflict);
+  // What the user asks for is known, so the reason is enough if it is alone.
+  if (lines.length == 1) {
+    if (conflict.reason case _Derived(:final one, :final other)) {
+      for (final (reason, need) in [(one, other), (other, one)]) {
+        if (reason.reason case _External() || _NoVersions()
+            when need.reason is _Needs && need.terms.containsKey(root)) {
+          final text = _say(reason, root);
+          return '${text.replaceFirst('there', 'There')}.';
+        }
+      }
+    }
+  }
   return lines.isEmpty ? '${_say(conflict, root)}.' : lines.join('\n');
 }
 

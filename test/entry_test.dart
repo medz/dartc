@@ -96,6 +96,8 @@ void main() {
     test('does not take a slip for a package', _mistaken);
     test('works on a project without the name of a file', _project);
     test('checks all of a project', _whole);
+    test('tells what is wrong and what to write', _told);
+    test('runs the tests of a workspace', _tests);
     test(
       'keeps a program until something changes',
       _kept,
@@ -257,7 +259,11 @@ resolution: workspace
   _write('app/pub/member/build/a.dart', 'int a = "built";');
   _write('app/example/pubspec.yaml', 'name: example');
   _write('app/example/a.dart', 'int a = "of another package";');
-  expect(await _dartc(['check']), (0, '', '1 package is installed.\n'));
+  expect(await _dartc(['check']), (
+    0,
+    'No errors.\n',
+    '1 package is installed.\n',
+  ));
   _write(r'app/tool/build/$a.dart', 'int a = "tool";');
   _write('app/pub/member/lib/member.dart', 'int a = "member";');
   final (code, _, errors) = await _dartc(['check']);
@@ -265,6 +271,97 @@ resolution: workspace
   expect(errors, contains(r'tool/build/$a.dart:1:9: '));
   expect(errors, contains('pub/member/lib/member.dart:1:9: '));
   expect(errors, isNot(contains('hidden')));
+}
+
+Future<void> _told() async {
+  _offer('app', '1.0.0', ['app']);
+  _server.add(
+    'phone',
+    '1.0.0',
+    dependencies: {
+      'flutter': {'sdk': 'flutter'},
+    },
+  );
+  _write('none/app.dart', 'void main() => print("file");');
+  expect(await _dartc(['app'], directory: 'none'), (
+    64,
+    '',
+    'There is no command or package "app" here.\n'
+        'To run the file, run "dartc app.dart".\n'
+        'To run a package from the server, run "dartc run app".\n',
+  ));
+  expect(
+    (await _dartc(['run', 'app'], directory: 'none')).$2,
+    'app 1.0.0 []\n',
+  );
+  final (_, help, _) = await _dartc(['build', '--help'], directory: 'none');
+  expect(await _dartc(['help', 'build'], directory: 'none'), (0, help, ''));
+  _write('app/pubspec.yaml', _app);
+  _write('app/bin/app.dart', 'void main(List<String> a) => print(a);');
+  // Others take what follows `run` for an argument.
+  expect(await _dartc(['run', 'phone']), (
+    64,
+    '',
+    'phone from $_url needs Flutter, which dartc does not support yet.\n'
+        'To give "phone" to the program of this project, '
+        'run "dartc run app phone".\n',
+  ));
+  expect((await _dartc(['run', 'app', 'phone'])).$2, '[phone]\n');
+  expect(await _dartc(['test']), (
+    64,
+    '',
+    'There are no tests. They belong into test/, in files whose names end in '
+        '_test.dart.\n',
+  ));
+}
+
+Future<void> _tests() async {
+  _write('app/pubspec.yaml', '$_app\nworkspace: [one, two, none]\n');
+  for (final name in ['one', 'two', 'none']) {
+    _write(
+      'app/$name/pubspec.yaml',
+      'name: $name\nresolution: workspace\n$_environment',
+    );
+  }
+  _write('app/one/test/a_test.dart', 'void main() => print("one");');
+  _write('app/two/test/b_test.dart', 'void main() => print("two");');
+  _write('app/two/lib/two.dart', '');
+  expect(await _dartc(['test']), (
+    64,
+    '',
+    'The tests need package:test. Run "dartc add -d test".\n',
+  ));
+  _server
+    ..add(
+      'test',
+      '1.0.0',
+      archive: archiveOf({
+        'pubspec.yaml': 'name: test\nversion: 1.0.0\n$_environment',
+        'lib/test.dart': '''
+class Timeout {}
+void group(String name, void Function() body, {Timeout? timeout}) => body();
+''',
+      }),
+    )
+    ..add(
+      'test_core',
+      '1.0.0',
+      archive: archiveOf({
+        'pubspec.yaml': 'name: test_core\nversion: 1.0.0\n$_environment',
+        'lib/src/direct_run.dart': '''
+Future<bool> directRunTests(Future<void> Function() run) =>
+    run().then((_) => true);
+''',
+      }),
+    );
+  await _dartc(['add', '-d', 'test', 'test_core']);
+  final (code, output, _) = await _dartc(['test']);
+  expect(code, 0);
+  expect(output, contains('one/test/a_test.dart: one\n'));
+  expect(output, contains('two/test/b_test.dart: two\n'));
+  expect(output, contains('All 2 files passed.\n'));
+  final (_, inner, _) = await _dartc(['test'], directory: 'app/two/lib');
+  expect(inner, contains('two/test/b_test.dart: two\n1 file passed.\n'));
 }
 
 Future<void> _kept() async {

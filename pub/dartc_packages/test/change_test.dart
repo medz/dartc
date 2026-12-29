@@ -82,7 +82,7 @@ dev_dependencies:
     expect(await _add(['two']), ['two 1.0.0 -> 2.0.0', '3']);
     expect(_packages, isNot(contains('dev_dependencies')));
     // It tells of what is added, even if that changes nothing.
-    expect(await _add(['two']), ['+ two 2.0.0', '3']);
+    expect(await _add(['two']), ['two 2.0.0 is there already', '3']);
   });
 }
 

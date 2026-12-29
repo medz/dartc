@@ -45,6 +45,13 @@ Future<int> runCommand(
     case '--version':
       output.writeln('dartc $_version');
       return 0;
+    case 'help' when arguments.length < 3:
+      return runCommand(
+        [...arguments.skip(1), '--help'],
+        libraries,
+        output: output,
+        errors: errors,
+      );
   }
   var writesJson = false, forProgram = 0;
   try {
@@ -62,7 +69,7 @@ Future<int> runCommand(
     // Tools read the errors as JSON, and what a program writes is its own.
     final tells = writesJson ? StringBuffer() : errors;
     final options = CommandOptions(given, await Entry.of(given, tells));
-    return await _do(options, libraries, output, errors);
+    return await _do(options, libraries, output, errors, writesJson);
   } on Mistaken catch (mistaken) {
     // Options can stand in front of the name.
     final at = arguments.length - forProgram;
@@ -91,11 +98,13 @@ Future<int> _do(
   StandardLibraries libraries,
   StringSink output,
   StringSink errors,
+  bool writesJson,
 ) async {
   switch (options.command) {
     case .check:
       final declared = options.compile.define;
       Program.load(options.source, libraries, declared: declared);
+      if (!writesJson) output.writeln('No errors.');
       return 0;
     case .run:
       return _run(options, libraries, output);
@@ -188,6 +197,9 @@ Future<int> _run(
       listen();
     } else {
       final isKept = kept?.clear() ?? false, files = <String>[];
+      if (isKept && options.entry.package != null && stderr.hasTerminal) {
+        stderr.writeln('Compiling ${options.entry.name} once.');
+      }
       // An interrupt while dartc compiles ends it, as there is nothing to delete.
       program = await _writeExecutable(options, libraries, hooks, output, () {
         listen();

@@ -236,7 +236,7 @@ void main(List<String> arguments) {
     _source('int a = 1;');
     expect(await _command(['check', source]), (
       code: 0,
-      output: '',
+      output: 'No errors.\n',
       errors: '',
     ));
   });
@@ -292,10 +292,14 @@ void main() => print(near);
   final link = Link('${_work.path}/links/app.dart')..createSync(source);
   expect(await _command(['check', link.path]), (
     code: 0,
-    output: '',
+    output: 'No errors.\n',
     errors: '1 package is installed.\n',
   ));
-  expect(await _command(['check', source]), (code: 0, output: '', errors: ''));
+  expect(await _command(['check', source]), (
+    code: 0,
+    output: 'No errors.\n',
+    errors: '',
+  ));
   expect(await _command(['install']), (
     code: 0,
     output: '1 package is installed.\n',

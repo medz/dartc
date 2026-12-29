@@ -32,7 +32,7 @@ final class Entry(
   }
 
   /// The program that [Command.test] makes of all tests.
-  static const tests = '.dart_tool/dartc/test.dart';
+  static const _tests = '.dart_tool/dartc/test.dart';
 
   /// The one that [given] names or else that of the project here. What it needs
   /// is installed, which [tells] says.
@@ -43,8 +43,11 @@ final class Entry(
     final Arguments(:command, :sources) = given;
     final first = sources.firstOrNull;
     if (command == .test) {
-      await installFor(tests, tells);
-      return Entry(tests);
+      final own = projectHere;
+      final isHere = own == null || own == Directory.current.path;
+      final source = isHere ? _tests : '$own/$_tests';
+      await installFor(source, tells);
+      return Entry(source);
     }
     if (first == null) {
       final own =
@@ -103,8 +106,29 @@ final class Entry(
       }
     }
     // Who asks for a package or a program of it does not mean a command.
-    if (!given.isNamed && match[0] == name) heedMistake(name);
-    final directory = await fetch(name, versions, near);
+    if (!given.isNamed && match[0] == name) {
+      if (File('$name.dart').existsSync()) {
+        throw UsageError(
+          'There is no command or package "$name" here.\n'
+          'To run the file, run "dartc $name.dart".\n'
+          'To run a package from the server, run "dartc run $name".',
+        );
+      }
+      heedMistake(name);
+    }
+    final String directory;
+    try {
+      directory = await fetch(name, versions, near);
+    } on Exception catch (failure) {
+      // Other tools take what follows `run` for the program of the project.
+      if (!given.isNamed || project == null || match[0] != name) rethrow;
+      final text = File('$project/pubspec.yaml').readAsStringSync();
+      throw UsageError(
+        '${failure is UsageError ? failure.message : failure}\n'
+        'To give "$name" to the program of this project, '
+        'run "dartc run ${valueInYaml(text, 'name')} $name".',
+      );
+    }
     final configuration = '$directory/.dart_tool/package_config.json';
     final root = Packages.read(configuration)[name]!.root.toFilePath();
     final entry = _programOf(name, root, program, configuration);

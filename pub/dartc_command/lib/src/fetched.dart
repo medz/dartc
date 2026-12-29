@@ -64,7 +64,7 @@ Future<String> fetch(String name, String? versions, List<String> near) async {
     Directory(place).deleteSync(recursive: true);
     // The first reason, as nothing else is needed.
     // It names the server if that is not the usual one.
-    final isMissing = RegExp('^Because $name( from \\S+)? cannot be found');
+    final isMissing = RegExp('^$name( from \\S+)? cannot be found');
     if (!isMissing.hasMatch('$failure')) rethrow;
     throw UsageError(
       'There is no command, file or package "$name".'

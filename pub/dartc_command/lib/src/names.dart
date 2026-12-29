@@ -14,7 +14,6 @@ String? _insteadOf(String name) => switch (name) {
   'analyze' => 'To find errors, run "dartc check".',
   'compile' => 'To compile a program, run "dartc build".',
   'get' || 'pub' => 'To install packages, run "dartc install".',
-  'help' => 'For the commands, run "dartc --help".',
   'upgrade' => 'To update packages, run "dartc update".',
   'version' => 'For the version, run "dartc --version".',
   'create' ||

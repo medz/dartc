@@ -4,6 +4,8 @@ import 'dart:io';
 import '../yaml.dart';
 import 'versions.dart';
 
+const _needsFlutter = 'needs Flutter, which dartc does not support yet';
+
 /// What keeps a command about packages from its end, in words for the user.
 final class PackageFailure(final String message) implements Exception {
   @override
@@ -124,7 +126,7 @@ final class Pubspec._(
       },
       sdk == null ? null : _extended(.parse('$sdk')),
       environment is Map && environment['flutter'] != null
-          ? 'needs Flutter'
+          ? _needsFlutter
           : reader.problem,
       needs,
       devNeeds,
@@ -234,7 +236,10 @@ final class _Reader(final Source _holder) {
     } else if (value['git'] case final Object git?) {
       source = _git(git);
     } else if (value['sdk'] != null) {
-      problem = 'needs $name of the ${value['sdk']} SDK';
+      final sdk = value['sdk'];
+      problem = sdk == 'flutter'
+          ? _needsFlutter
+          : 'needs $name of the $sdk SDK';
       return null;
     } else {
       source = Hosted(switch (value['hosted']) {
