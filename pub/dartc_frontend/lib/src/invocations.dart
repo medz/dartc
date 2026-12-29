@@ -121,13 +121,9 @@ extension on _Builder {
 extension on _Builder {
   Never _absentMember() => _fail(.missingMethod);
 
-  /// Whether [method] takes as many type arguments as it got, and [args].
-  bool _applies(_Routine method, List<_Argument> args) {
-    final e = method.element, owner = e.enclosingElement;
-    final outer = owner is InstanceElement ? owner.typeParameters.length : 0;
-    return method.types.length == outer + e.typeParameters.length &&
-        _argumentSlots(e, args.map((a) => a.name)) != null;
-  }
+  /// Whether [method] takes as many of [args], of their names.
+  bool _applies(_Routine method, List<_Argument> args) =>
+      _argumentSlots(method.element, args.map((a) => a.name)) != null;
 
   /// Evaluates the arguments before looking up the method.
   _Typed _dynamicMethod(_Typed receiver, Node node, String name) {
