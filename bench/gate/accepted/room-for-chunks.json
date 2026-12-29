@@ -1,0 +1,4 @@
+{
+  "why": "Only the chunks of new objects may use the pages that the program already had. Large arrays took new pages instead of collecting first, so a run of image peaked at 11.8 MiB, and does at 9.2 now. That is worked out where the chunks are taken, which holds it across a few calls.",
+  "bytes": {"dartc": 64, "dart_style": 16}
+}

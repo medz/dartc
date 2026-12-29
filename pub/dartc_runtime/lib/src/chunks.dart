@@ -1,12 +1,13 @@
 part of '../dartc_runtime.dart';
 
-/// How large the chunks are together, and whether it is better to have none.
-(ValueId, ValueId) _chunkBytes(WordBlock b, ValueId heap) {
+/// How large the chunks are together if new objects may take [budget] in them,
+/// and whether it is better to have none.
+(ValueId, ValueId) _chunkBytes(WordBlock b, ValueId heap, ValueId budget) {
   if (stressesCollector) {
     final count = min(_stressChunks, _mostNooks);
     return (b.number(count * _nook), b.number(0));
   }
-  final budget = b.read(heap, _budget), again = b.read(heap, _reread);
+  final again = b.read(heap, _reread);
   final near = b.smaller(
     b.shiftedRight(budget, 1),
     b.number(_nearNooks * _nook),
@@ -15,6 +16,21 @@ part of '../dartc_runtime.dart';
   final most = b.smaller(budget, b.number(_mostNooks * _nook));
   final all = b.both(b.smaller(far, most), b.number(-_nook));
   return (all, b.vain(again, all));
+}
+
+/// How much new objects may take in chunks. The pages that the program had
+/// before in the arena cost nothing more, so they may use those too. A part is
+/// for what lies too far apart, or the arena would grow for the chunks each
+/// time. A small arena cannot spare much. What is too large for a chunk gets no
+/// more than the budget, as it often finds no span and takes new pages.
+ValueId _chunkBudget(WordBlock b, ValueId heap) {
+  final bytes = b.distance(b.read(heap, _start), b.read(heap, _end));
+  final used = b.distance(b.read(heap, _idle), bytes);
+  final part = b.shiftedRight(used, 3);
+  final small = b.less(used, b.number(_nearNooks * _nook));
+  final apart = b.choose(small, part, b.scaled(part, 2));
+  final paid = b.distance(b.sum(b.read(heap, _old), apart), used);
+  return b.larger(b.read(heap, _budget), paid);
 }
 
 /// The arena may grow by one part of so many for chunks that would find a place
@@ -37,7 +53,8 @@ LirFunction _armNooks() {
   final start = b.read(heap, _start);
   // No chunk lies in the upper half of the reservation.
   final late = b.shiftedRight(b.distance(start, b.read(heap, _end)), 32);
-  final (wanted, vain) = _chunkBytes(b, heap);
+  final budget = _chunkBudget(b, heap);
+  final (wanted, vain) = _chunkBytes(b, heap, budget);
   final never = b.either(b.read(heap, _still), late);
   final rests = b.either(b.read(heap, _rests), vain);
   b.branch(b.either(never, rests), leave, begin);
@@ -54,7 +71,7 @@ LirFunction _armNooks() {
   none.fork(half, find.edge([left, half, count]), last.edge());
   // The chunks may come on top of what the program may use. Beyond that the
   // arena grows for them only by a small part of it, all in all.
-  final usable = last.sum(last.read(heap, _old), last.read(heap, _budget));
+  final usable = last.sum(last.read(heap, _old), budget);
   final arena = last.distance(start, last.read(heap, _end));
   final near = last.sum(usable, last.shiftedRight(usable, _narrow));
   final apart = last.less(last.sum(near, last.distance(left, wanted)), arena);
