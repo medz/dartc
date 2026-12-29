@@ -1,3 +1,11 @@
+## [0.9.4](https://github.com/medz/dartc/compare/v0.9.3...v0.9.4) — 2026-12-29
+
+Fixes a crash of the compiler that 0.9.2 and 0.9.3 have. Version 0.9.1 does not have it.
+
+### 🐛 Fixes
+
+- **A comparison of `text[i]` within a `try` no longer stops the compiler** with a `TypeError` in `numberValues`. It did in 0.9.2 and 0.9.3 if the program also throws an object whose text reads a unit of another text ([#980](https://github.com/medz/dartc/issues/980)).
+
 ## [0.9.3](https://github.com/medz/dartc/compare/v0.9.2...v0.9.3) — 2026-12-28
 
 Fixes calls of C with a `String` or another specific type as a `Handle` and `for` loops with a comma after the last update, neither of which compiled, gives functions their names in text again and prints the stack traces of uncaught errors. Vectors with the same bits are now equal, so a set merges them.
