@@ -14,6 +14,9 @@ final class Kept._(
   /// The file of the program.
   final String program,
 
+  /// The file that says where its packages are.
+  final String _configuration,
+
   /// What decides about it, apart from the files that it is read from.
   final String _made,
 
@@ -69,7 +72,7 @@ final class Kept._(
       final end = hostTarget?.system == .windows ? '.exe' : '';
       // Apart, as it can have any name.
       final program = '${directory.path}/program/${entry.name}$end';
-      return Kept._(directory, program, made, lock);
+      return Kept._(directory, program, configuration, made, lock);
     } on FileSystemException {
       // Not everyone can write to a project.
       return null;
@@ -103,9 +106,13 @@ final class Kept._(
   /// Notes that the program is there and was read from [files].
   void keep(Iterable<String> files) {
     final record = StringBuffer(_made);
+    // What is older than the configuration was there before this began, as new
+    // as both may be: the packages that dartc just got.
+    final got = FileStat.statSync(_configuration).modified;
     for (final file in files) {
       // One that changed meanwhile may have been read before or after.
-      if (!FileStat.statSync(file).modified.isBefore(_start)) return;
+      final changed = FileStat.statSync(file).modified;
+      if (!changed.isBefore(_start) && !changed.isBefore(got)) return;
       record.write('\n${_stateOf(file)} $file');
     }
     _record.writeAsStringSync('$record');

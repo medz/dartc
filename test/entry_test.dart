@@ -141,6 +141,16 @@ Future<void> _fetched() async {
   const hint =
       'tool 1.5.0 is not in this project. To keep it: dartc add -d tool\n';
   expect(await _dartc(['tool', 'a']), (0, 'tool 1.5.0 [a]\n', hint));
+  if (_built != null) {
+    // Its files are new too, but the next time runs the same program.
+    final program = File(
+      '${_work.path}/cache/packages/tool/.dart_tool/dartc/run/@tool/tool/'
+      'program/tool',
+    );
+    final made = program.lastModifiedSync();
+    expect(await _dartc(['tool', 'b']), (0, 'tool 1.5.0 [b]\n', hint));
+    expect(program.lastModifiedSync(), made);
+  }
   expect(
     File('${_work.path}/app/pubspec.yaml').readAsStringSync(),
     _app,
