@@ -1,3 +1,18 @@
+## [0.9.5](https://github.com/medz/dartc/compare/v0.9.4...v0.9.5) — 2026-12-29
+
+Fixes three wrong results that programs could get without an error, and builds more packages.
+
+### 🐛 Fixes
+
+- **A `switch` over the values of an enum takes no other object for one of them.** If a parameter got a value of an enum in one place and an object of a generic class in another, such an object could match `Color.red` ([#1013](https://github.com/medz/dartc/pull/1013)).
+- **A method of a generic mixin used as a value equals itself again.** `List.remove` could miss a function that was added before, so a `removeListener` did nothing and memory grew without limit ([#1001](https://github.com/medz/dartc/issues/1001)). Found and fixed with [@kartikey321](https://github.com/kartikey321).
+- **Generic code can make a `Pointer` whose type argument it does not know.** The program ended without an error where the result was used. The same went for each class with a type parameter that has a function type or a type of `dart:ffi` as its bound ([#994](https://github.com/medz/dartc/pull/994)).
+- **Text written to a `StringSink` builds** if the sink is a `StringBuffer` in one place and an `IOSink` or a generic class in another. The compiler said that the operation is not supported yet, as on the official `pub` ([#1013](https://github.com/medz/dartc/pull/1013)).
+- **A call through `dynamic` with type arguments builds** also if several classes inherit a method of that name that takes another number of them. The compiler ended with a `RangeError`, as on `jaspr_cli` ([#1011](https://github.com/medz/dartc/pull/1011)).
+- **Constant constructors of more packages compile.** The initializers can use a generic function with a type parameter of the class, and read a parameter with `super.` whose default value is the one of the constructor above ([#979](https://github.com/medz/dartc/pull/979)).
+- **`bool.fromEnvironment` and the like work without `const`** if their arguments are constants ([#979](https://github.com/medz/dartc/pull/979)).
+- **A `switch` with a case for every value of an enum needs nothing behind it in files with a language version below 3.0**, as in `cli_completion` ([#982](https://github.com/medz/dartc/pull/982)).
+
 ## [0.9.4](https://github.com/medz/dartc/compare/v0.9.3...v0.9.4) — 2026-12-29
 
 Fixes a crash of the compiler that 0.9.2 and 0.9.3 have. Version 0.9.1 does not have it.
