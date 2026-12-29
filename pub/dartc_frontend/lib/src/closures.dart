@@ -35,8 +35,7 @@ final class _Target(
   bool get comparesBound =>
       bound != null && (bound is _Functions || !_isExtension(element));
 
-  /// Whether the types that an object holds tell it from others, since all
-  /// types share its code.
+  /// Whether the types that an object holds tell it from others.
   /// [Instantiation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13852-L13881)
   bool get comparesTypes =>
       arguments.any((type) => type.isAny) &&
