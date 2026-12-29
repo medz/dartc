@@ -50,9 +50,14 @@ extension on _Codegen {
       ? .darwin
       : target.kernel == .windows
       ? .windows
-      : bodies.any((f) => f.callees.contains(openLibrary))
+      : bodies.any(_entersC)
       ? .linuxHost
       : .linuxKernel;
+
+  /// Whether [body] looks up a function of C, so that the C library starts the
+  /// program and has to know its threads.
+  bool _entersC(MirFunction body) =>
+      body.callees.any((id) => id == openLibrary || _assets.owns(id));
 
   /// Where an executable of Linux has its only word for each thread, from the
   /// thread pointer on. The ABI puts the words of an executable right after the
@@ -66,12 +71,16 @@ extension on _Codegen {
         }
       : null;
 
-  IsolateLayout _isolateLayout(_Bindings bindings, CallbackThread thread) =>
-      IsolateLayout(
-        bindings.length,
-        hasTemplate: bindings.template != null,
-        host: thread,
-      );
+  IsolateLayout _isolateLayout(
+    _Bindings bindings,
+    CallbackThread thread,
+    int? threadWord,
+  ) => IsolateLayout(
+    bindings.length,
+    hasTemplate: bindings.template != null,
+    host: thread,
+    threadWord: threadWord,
+  );
 
   _AssetImage _emitAssets(_CompiledCode code, AssetDemands? demands) =>
       _assets.emit(
@@ -109,7 +118,9 @@ extension on _Codegen {
     final bindings = _bindingLayout(bodies.values);
     final thread = _callbackThread(bodies.values);
     final threadWord = _threadWord(bodies.values);
-    final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
+    final isolates = hasIsolates
+        ? _isolateLayout(bindings, thread, threadWord)
+        : null;
     final lineBytes = _lineBytes(bodies.values);
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
     final grants = simplifies && !collectsAlways && isolates == null;

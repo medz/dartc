@@ -35,6 +35,7 @@ void main() {
       (['quiet', 'open'], '23\n'),
     ],
     'test/callbacks/systems.dart': [([], 'true\n')],
+    'test/callbacks/joined.dart': [([], '5\ntrue\n')],
   };
   for (final (kind, source) in [
     for (final source in programs.keys) ('exe', source),

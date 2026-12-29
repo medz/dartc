@@ -1,0 +1,7 @@
+{
+  "why": "The entry of a Linux program without a C library sets up the word of its thread, and so does the start of each isolate. An isolate of a program that uses only @Native starts through the C library. Programs crashed or corrupted memory without these. The programs that the gate measures are the same.",
+  "fixes": "#1015",
+  "bytes": {
+    "dartc": 1464
+  }
+}

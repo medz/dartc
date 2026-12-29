@@ -27,7 +27,7 @@ final class LinuxPlatform(final ElfMachine machine, final CLibrary library)
     machine,
     main: entry,
     namesFunctions: namesFunctions,
-    threadBytes: hasThreadWord ? 8 : 0,
+    hasThreadWord: hasThreadWord,
     overlays: overlays,
   );
 

@@ -45,6 +45,14 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/waking.dart'));
   });
 
+  // Windows has no `malloc` that a program finds by its name.
+  test('the C library knows the threads of isolates', () async {
+    await expectRuns(
+      await buildByCommand('test/isolates/native_memory.dart'),
+      output: '[0, 0, 0, 0]\n',
+    );
+  }, testOn: '!windows');
+
   test('a heap without room says so and ends the process', () async {
     final program = await buildByCommand('test/isolates/exhausted.dart');
     final result = await runTestProgram(program);

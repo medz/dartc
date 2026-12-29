@@ -52,7 +52,8 @@ List<Fragment> _ownFunctions(
   final bodies = system.bodies(
     symbol: symbol,
     isCommand: isCommand,
-    foreign: imports.contains(openLibrary.name),
+    foreign:
+        imports.contains(openLibrary.name) || imports.contains(findSymbol.name),
     workers: workers,
     resources: resources,
   );
