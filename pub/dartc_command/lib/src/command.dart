@@ -40,27 +40,24 @@ Future<int> runCommand(
   }
   switch (arguments.first) {
     case '-h' || '--help':
+    case 'help' when arguments.length == 1:
       output.writeln(usage);
       return 0;
     case '--version':
       output.writeln('dartc $_version');
       return 0;
-    case 'help' when arguments.length < 3:
-      // Another name would be that of a program, which runs.
-      if (arguments case [_, final name]
-          when !name.startsWith('-') &&
-              !Command.values.any((command) => command.name == name)) {
-        errors.writeln(
-          'There is no command "$name".\nRun "dartc --help" for the commands.',
-        );
-        return 64;
+    case 'help' when arguments.length == 2:
+      for (final command in Command.values) {
+        if (command.name == arguments[1]) {
+          output.writeln(usageOf(command));
+          return 0;
+        }
       }
-      return runCommand(
-        [...arguments.skip(1), '--help'],
-        libraries,
-        output: output,
-        errors: errors,
+      errors.writeln(
+        'There is no command "${arguments[1]}".\n'
+        'Run "dartc --help" for the commands.',
       );
+      return 64;
   }
   var writesJson = false, forProgram = 0;
   try {
