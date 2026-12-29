@@ -1,0 +1,8 @@
+[Call<String Function()> 1, Call<int Function()> 2, Call<List<int> Function()> 3]
+[Call<int Function()> 4, Call<void Function(int)> 5]
+[true, false]
+[true, false]
+[Pointer: address=0x10, 32]
+[Pointer: address=0x30, 64]
+Pointer: address=0x50
+true
