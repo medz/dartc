@@ -330,10 +330,11 @@ final class _Objects(final LibraryMir sources) {
           : (throw const _OutsideSlice());
     }
     if (!elements.contains(type.element)) throw const _OutsideSlice();
-    return _generic[type.objectShape] ??= _Class(
+    final shape = type.objectShape;
+    return _generic[shape] ??= _Class(
       withArguments(
         type,
-        ownTypes(type.element.typeParameters, type.typeArguments),
+        ownTypes(type.element.typeParameters, shape.typeArguments),
       ),
       _tagFor(type),
       this,
