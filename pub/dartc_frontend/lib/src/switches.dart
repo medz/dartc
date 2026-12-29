@@ -43,26 +43,6 @@ final class _Body(final Source source, final Node member) {
   }
 }
 
-/// Whether the cases of a switch on [type] must cover all of its values.
-/// [Exhaustive types](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2503-L2516)
-bool _alwaysExhaustive(DartType type) => switch (type.erased) {
-  NeverType() => true,
-  RecordType(:final positionalFields, :final namedFields) => [
-    ...positionalFields,
-    ...namedFields,
-  ].every((f) => _alwaysExhaustive(f.type)),
-  final InterfaceType t when t.isDartAsyncFutureOr => _alwaysExhaustive(
-    t.typeArguments.single,
-  ),
-  final InterfaceType t =>
-    t.isDartCoreBool ||
-        t.isDartCoreNull ||
-        t.element is EnumElement ||
-        t.model.declarations.modifiers(t.element.id).has(.sealed),
-  TypeParameterType(:final element) => _alwaysExhaustive(element.bound),
-  _ => false,
-};
-
 extension on _Builder {
   /// Tests [condition], or matches its value, and goes on if that holds. The function given goes on where it does not. Each says whether
   /// control can get there.
@@ -184,7 +164,7 @@ extension on _Builder {
       final other = bodies.where((b) => b.isDefault).firstOrNull;
       if (other != null) {
         other.entries.add((_current, _values(variables), const {}));
-      } else if (_covers(node, bodies)) {
+      } else if (_covers(node)) {
         _normal(_unreachable);
       } else {
         left.exits.add((_current, _values(variables)));
@@ -198,12 +178,8 @@ extension on _Builder {
     return false;
   }
 
-  /// Whether one of the cases matches any value. Before patterns a value could
-  /// match none.
-  bool _covers(Node node, List<_Body> bodies) =>
-      source.tree.version.hasPatterns &&
-      bodies.every((b) => !b.isDefault) &&
-      _alwaysExhaustive(source.type(source.left(node)));
+  /// Whether one of the cases matches any value, though none is the default.
+  bool _covers(Node node) => source.body.type(node) == TypeId.never;
 
   /// Tries the cases one after the other. Gives whether a value can match
   /// none, and then goes on there.
@@ -220,7 +196,7 @@ extension on _Builder {
       }
     }
     final m = _Matching(variables, repeated: reads.repeated);
-    final last = _covers(node, bodies) ? bodies.last.cases.last : Node.none;
+    final last = _covers(node) ? bodies.last.cases.last : Node.none;
     for (final body in bodies) {
       for (final c in body.cases) {
         if (c == last && source.guarded(c).$2.isNone) m.refuted = .never;
