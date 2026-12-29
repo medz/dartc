@@ -235,6 +235,10 @@ Reviews of generated code have most often found these:
   `fix(linker): …`, `perf(optimize): …`, `docs(bench): …`. The scope is the
   package or area. Pull requests are squashed, so the title becomes the
   commit.
+- The author and the committer of a commit are people. Tools are not named in
+  its trailers either.
+- The [Conventions](.github/workflows/conventions.yml) workflow checks the
+  title, the branch and the commits of a pull request.
 - Keep a pull request to one change. Say which program or caller needs it,
   what it replaces and how you checked it.
 - `dart analyze --fatal-infos` and `dart test` pass before review. CI runs
