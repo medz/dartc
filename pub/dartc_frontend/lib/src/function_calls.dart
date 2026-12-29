@@ -184,9 +184,7 @@ extension on _Builder {
   }
 
   /// The constant a missing optional parameter takes. That of a redirecting
-  /// factory comes from the constructor it leads to, and one for a constructor
-  /// above can have it from there.
-  /// [Super parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/super-parameters/feature-specification.md#L85-L87)
+  /// factory comes from the constructor it leads to.
   _Typed _default(FormalParameterElement p) {
     if (p.enclosingElement case ConstructorElement(
       isFactory: true,
@@ -200,11 +198,8 @@ extension on _Builder {
             : parameters[formalParameters.indexOf(p)],
       );
     }
-    if (p.byDefault.isNone) {
-      final above = p.above;
-      return above == null || above.isRequired ? _null : _default(above);
-    }
-    return _constant(p.owner.source.constant(p.byDefault));
+    final value = p.defaultValue;
+    return value == null ? _null : _constant(value);
   }
 
   /// A [function object](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22490-L22494)

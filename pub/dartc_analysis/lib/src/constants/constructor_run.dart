@@ -37,14 +37,27 @@ final class ConstructorRun(
     for (var i = 0; i < _tree.count(list); i++) _tree.itemNode(list, i),
   ];
 
+  late final _initializers = [
+    ..._all(_parts.initializers(_tree)),
+    if (_parts.modifiers(_tree).has(.primary))
+      for (final other in _bodies) ..._all(_tree.leftPlace(other)),
+  ];
+
+  /// The constructor that this one calls for the class above, if any does.
+  late final DeclarationId _constructorAbove = () {
+    for (final node in _initializers) {
+      if (_tree.kind(node) == .superInitializer) {
+        return _body.meaning(node).declaration;
+      }
+    }
+    return _values.hasAbove(_type)
+        ? _values.unnamedAbove(_type)
+        : DeclarationId.none;
+  }();
+
   void run(Given given) {
     _bind(given);
-    final initializers = [
-      ..._all(_parts.initializers(_tree)),
-      if (_parts.modifiers(_tree).has(.primary))
-        for (final other in _bodies) ..._all(_tree.leftPlace(other)),
-    ];
-    for (final node in initializers) {
+    for (final node in _initializers) {
       if (_tree.kind(node) != .thisInitializer) continue;
       return _values.run(
         _type,
@@ -54,11 +67,8 @@ final class ConstructorRun(
       );
     }
     _values.initialize(_type, _fields, _parameters);
-    var above = _values.hasAbove(_type)
-        ? _values.unnamedAbove(_type)
-        : DeclarationId.none;
     var toAbove = _above;
-    for (final node in initializers) {
+    for (final node in _initializers) {
       switch (_tree.kind(node)) {
         case .fieldInitializer:
           _setField(
@@ -68,7 +78,6 @@ final class ConstructorRun(
         case .asserting:
           _expressions.assertion(node);
         case .superInitializer:
-          above = _body.meaning(node).declaration;
           final written = _givenBy(node);
           toAbove = (
             positional: [..._above.positional, ...written.positional],
@@ -79,7 +88,7 @@ final class ConstructorRun(
       }
     }
     if (_values.hasAbove(_type)) {
-      _values.run(_values.above(_type), above, toAbove, _fields);
+      _values.run(_values.above(_type), _constructorAbove, toAbove, _fields);
     }
   }
 
@@ -96,9 +105,7 @@ final class ConstructorRun(
     final reader = _values.program.headers.readerOf(_id);
     var position = 0;
     for (final node in _all(_parts.parameters(_tree))) {
-      final parts = ParameterParts(_tree.rightPlace(node));
-      final modifiers = parts.modifiers(_tree),
-          byDefault = parts.byDefault(_tree);
+      final modifiers = _modifiersOf(node);
       final name = reader.argumentName(_tree.leftName(node), modifiers);
       final isNamed = modifiers.has(.named);
       final own = isNamed
@@ -107,14 +114,8 @@ final class ConstructorRun(
           ? given.positional[position]
           : null;
       if (!isNamed) position++;
-      // Where nothing is given, the constructor above knows its own default.
       final isAbove = modifiers.has(.isSuper);
-      if (own == null && isAbove && byDefault.isNone) continue;
-      final value =
-          own ??
-          (byDefault.isNone
-              ? ConstantId.nullValue
-              : _expressions.inContext(byDefault));
+      final value = own ?? _defaultOf(node);
       _parameters[node] = value;
       _expressions.locals[_body.meaning(node).local] = value;
       if (isAbove) {
@@ -125,6 +126,62 @@ final class ConstructorRun(
         _setDeclared(node, value);
       }
     }
+  }
+
+  Modifiers _modifiersOf(Node parameter) =>
+      ParameterParts(_tree.rightPlace(parameter)).modifiers(_tree);
+
+  /// Checks the values that parameters have from the constructor above.
+  void checkDefaults() {
+    for (final node in _all(_parts.parameters(_tree))) {
+      final modifiers = _modifiersOf(node);
+      if (modifiers.has(.isSuper) && _isOptional(modifiers)) _defaultOf(node);
+    }
+  }
+
+  static bool _isOptional(Modifiers modifiers) =>
+      modifiers.has(Modifiers.named | .optional) && !modifiers.has(.isRequired);
+
+  /// The value of the [parameter] where nothing is given for it. One with
+  /// `super.` can have it from the constructor above.
+  ConstantId _defaultOf(Node parameter) {
+    final byDefault = ParameterParts(_tree.rightPlace(parameter))
+        .byDefault(_tree);
+    if (!byDefault.isNone) return _expressions.inContext(byDefault);
+    final above = _constructorAbove;
+    if (!_modifiersOf(parameter).has(.isSuper) || above == .none) {
+      return .nullValue;
+    }
+    var type = _values.above(_type);
+    // A class that applies mixins has the constructors of the one above.
+    final owner = _values.program.declarations.ownerOf(above);
+    while (_values.program.types.classOf(type) != owner) {
+      type = _values.above(type);
+    }
+    final run = ConstructorRun(_values, type, above, const {});
+    final isNamed = _modifiersOf(parameter).has(.named);
+    final name = _tree.leftName(parameter);
+    final reader = _values.program.headers.readerOf(above);
+    var position = [
+      for (final node in _all(_parts.parameters(_tree)))
+        if (_modifiersOf(node) case final other
+            when other.has(.isSuper) && !other.has(.named))
+          node,
+    ].indexOf(parameter);
+    for (final node in run._all(run._parts.parameters(run._tree))) {
+      final other = run._modifiersOf(node);
+      final isIt = other.has(.named)
+          ? isNamed &&
+                reader.argumentName(run._tree.leftName(node), other) == name
+          : !isNamed && position-- == 0;
+      if (isIt) {
+        final value = _isOptional(other)
+            ? run._defaultOf(node)
+            : ConstantId.nullValue;
+        return _expressions.inherited(parameter, value);
+      }
+    }
+    return .nullValue;
   }
 
   void _setField(NameId name, ConstantId value) {

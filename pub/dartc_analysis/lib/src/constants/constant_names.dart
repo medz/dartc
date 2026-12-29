@@ -44,6 +44,10 @@ extension ConstantNames on ConstantExpressions {
   /// The function [value] with the type arguments [types], or null if it is
   /// none that takes some.
   ConstantId? _withTypes(Node node, ConstantId value, List<TypeId> types) {
+    // In a constructor, a type parameter of the class is known at its call.
+    if (_isOpen && !_isContext && types.any((t) => _types.isOpen(_inside(t)))) {
+      return .unknown;
+    }
     final arguments = [for (final type in types) _constantType(node, type)];
     switch (_constants.kind(value)) {
       case .function when _constants.argumentsOf(value).isEmpty:
