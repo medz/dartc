@@ -3,8 +3,7 @@ part of '../dartc_driver.dart';
 /// Each isolate has a heap of its own, so more of them take more memory.
 const _mostIsolates = 8;
 
-/// Whether others can help. The library of the compiler starts none, since the
-/// threads of C share what a library has.
+/// Whether others can help. A library starts none.
 const _hasOthers = bool.fromEnvironment('dartc.isolates', defaultValue: true);
 
 /// What an isolate does for this one. It gets a copy, so it holds only what it

@@ -104,7 +104,9 @@ Future<(ObjectPlan, String header)> _readLibrary(
   CompileOptions options,
   Times? times,
 ) async {
-  final program = Program.load(path, libraries, declared: options.define);
+  // The threads of C share what a library has, so it starts no isolates.
+  final declared = {'dartc.isolates': 'false', ...options.define};
+  final program = Program.load(path, libraries, declared: declared);
   times?.end('read and check');
   final plan = _plan(options), header = await plan.readLibrary(program);
   times?.end('translate');

@@ -22,6 +22,10 @@ typedef Release = ({
   Map<String, Object?> pubspec,
 });
 
+/// Whether isolates can ask. A library starts none and waits for one answer at a
+/// time.
+const _hasOthers = bool.fromEnvironment('dartc.isolates', defaultValue: true);
+
 /// Asks servers of packages, and keeps the packages that it gets.
 /// [Protocol](https://github.com/dart-lang/pub/blob/master/doc/repository-spec-v2.md)
 final class Servers(
@@ -41,6 +45,7 @@ final class Servers(
   void close() {
     _isClosed = true;
     _idle.forEach(_end);
+    if (!_hasOthers) _client.close();
   }
 
   void _end(SendPort worker) {
@@ -92,7 +97,13 @@ final class Servers(
         as String;
   }
 
+  /// What asks without isolates. It holds one connection to a server, so the next
+  /// question waits for the answer [_before] it.
+  late final _client = Client(Platform.environment);
+  Future<void> _before = Future.value();
+
   Future<Object?> _ask(_Question question) {
+    if (!_hasOthers) return _askHere(question);
     final answer = Completer<Object?>();
     _waiting.add((question, answer));
     if (_idle.isNotEmpty) {
@@ -101,6 +112,22 @@ final class Servers(
       _start();
     }
     return answer.future;
+  }
+
+  Future<Object?> _askHere(_Question question) async {
+    final before = _before, answered = Completer<void>();
+    _before = answered.future;
+    await before;
+    try {
+      if (_isClosed) throw PackageFailure('Nobody waits for this.');
+      return await _resultOf(_client, question);
+    } on Object catch (failure) {
+      throw PackageFailure('$failure');
+    } finally {
+      // Another question can have failed in the meantime.
+      if (_isClosed) _client.close();
+      answered.complete();
+    }
   }
 
   final _asked = <SendPort, Completer<Object?>>{};
@@ -150,14 +177,7 @@ Future<void> _answer(SendPort home) async {
   await for (final question in port) {
     if (question == null) break;
     try {
-      final all = question as _Question;
-      home.send((
-        switch (all.version) {
-          null => await _releases(client, all),
-          final version => await _fetch(client, all, version),
-        },
-        null,
-      ));
+      home.send((await _resultOf(client, question as _Question), null));
     } on Object catch (failure) {
       // Who asked waits for an answer, whatever goes wrong.
       home.send((null, '$failure'));
@@ -166,6 +186,12 @@ Future<void> _answer(SendPort home) async {
   port.close();
   client.close();
 }
+
+Future<Object?> _resultOf(Client client, _Question question) =>
+    switch (question.version) {
+      null => _releases(client, question),
+      final version => _fetch(client, question, version),
+    };
 
 Future<List<Release>> _releases(Client client, _Question question) async {
   final _Question(:url, :name) = question;
