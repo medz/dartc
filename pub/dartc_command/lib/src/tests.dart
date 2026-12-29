@@ -8,8 +8,8 @@ import 'options.dart';
 import 'test_files.dart';
 
 /// Runs each file with tests that [options] name in a process of its own, so
-/// that no file finds what another one left, in the directory of its package. [build] makes the one program that
-/// has all their tests.
+/// that no file finds what another one left, in the directory of its package.
+/// [build] makes the one program that has all their tests.
 Future<int> runTests(
   CommandOptions options,
   StringSink output,

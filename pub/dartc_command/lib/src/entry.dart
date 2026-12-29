@@ -121,13 +121,7 @@ final class Entry(
       directory = await fetch(name, versions, near);
     } on Exception catch (failure) {
       // Other tools take what follows `run` for the program of the project.
-      // That is for people, and not for who reads the failure as JSON.
-      if (!given.isNamed ||
-          given.writesJson ||
-          project == null ||
-          match[0] != name) {
-        rethrow;
-      }
+      if (!given.isNamed || project == null || match[0] != name) rethrow;
       final text = File('$project/pubspec.yaml').readAsStringSync();
       throw UsageError(
         '${failure is UsageError ? failure.message : failure}\n'

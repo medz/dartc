@@ -312,7 +312,7 @@ Future<void> _told() async {
         'run "dartc run app phone".\n',
   ));
   final (code, _, data) = await _dartc(['run', '--diagnostics=json', 'phone']);
-  expect(code, 1);
+  expect(code, 64);
   expect(data, startsWith('{"message":"phone from'));
   expect((await _dartc(['run', 'app', 'phone'])).$2, '[phone]\n');
   expect(await _dartc(['test']), (
@@ -338,6 +338,11 @@ Future<void> _tests() async {
     64,
     '',
     'The tests need package:test. Run "dartc add -d test".\n',
+  ));
+  expect(await _dartc(['test', '--diagnostics=json']), (
+    64,
+    '',
+    '{"message":"The tests need package:test. Run \\"dartc add -d test\\"."}\n',
   ));
   _server
     ..add(

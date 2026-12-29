@@ -86,7 +86,8 @@ Future<int> runCommand(
       errors: errors,
     );
   } on UsageError catch (error) {
-    errors.writeln(error.message);
+    final message = error.message;
+    errors.writeln(writesJson ? _messageOf(message) : message);
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
@@ -143,10 +144,13 @@ Future<int> _do(
   }
 }
 
+/// What tools read of what has no place, told by [text].
+String _messageOf(String text) => '{"message":${jsonEncode(text)}}';
+
 /// What tools read of [failure]: an object of JSON on each line.
 String _dataOf(Exception failure) {
   if (failure is! CompileFailure) {
-    return '{"message":${jsonEncode('$failure')}}';
+    return _messageOf('$failure');
   }
   final lines = StringBuffer();
   for (final problem in failure.problems) {
