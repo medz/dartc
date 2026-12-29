@@ -69,8 +69,8 @@ extension MirLowering on MirFunction {
   /// With [returnsErrors] a command error comes back to its callers, and else
   /// it ends the program. [threadWord] is where the program has its word for
   /// each thread, from the thread pointer on. Without one it asks the system.
-  /// Without [heapCalls] the program allocates nothing, and so no store has a
-  /// collector to tell.
+  /// Without [heapCalls] the program allocates nothing, and so there is no
+  /// collector to tell of anything.
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
