@@ -151,6 +151,36 @@ void _records() {
     print('NSM');
   }
   print(d.hashCode == r.hashCode);
+  _otherTypeArguments();
+}
+
+class _Plain() {
+  String m() => 'plain';
+}
+
+class _First() extends _Plain;
+
+class _Second() extends _Plain;
+
+class _Generic() {
+  String m<T, U>() => '$T $U';
+}
+
+class _Handling() extends _Plain {
+  @override
+  Object? noSuchMethod(Invocation i) => '${i.memberName} ${i.typeArguments}';
+}
+
+/// Classes that inherit one method, which takes no type arguments.
+void _otherTypeArguments() {
+  final all = <dynamic>[_First(), _Second(), _Generic(), _Handling()];
+  for (final o in all) {
+    try {
+      print(o.m<int, String>());
+    } on NoSuchMethodError {
+      print('NSM');
+    }
+  }
 }
 
 void _maybeNumbers(int? some, int? none) {

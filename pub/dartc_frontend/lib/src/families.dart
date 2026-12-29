@@ -194,15 +194,19 @@ extension on _Builder {
     );
   }
 
-  /// What [c] has for a [message] that no static type checked. The libraries
-  /// never let a hidden value out, so a member that takes or gives one is not
-  /// there.
+  /// What [c] has for a [message] that no static type checked. One that takes
+  /// another number of type arguments than it gives does not answer it. The
+  /// libraries never let a hidden value out, so a member that takes or gives one
+  /// is not there.
+  /// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13332-L13371)
   _Member? _openMember(_Class c, _Message message) {
-    final member = c.member(message, own: sources._enteredArguments(c)),
-        element = member?.routine.element;
+    final member = c.member(message, own: sources._enteredArguments(c));
+    if (member == null) return null;
+    final element = member.routine.element, given = message.types.length;
+    if (given != 0 && given != element.typeParameters.length) return null;
     final types = [
-      ?element?.returnType,
-      ...?element?.formalParameters.map((p) => p.type),
+      element.returnType,
+      ...element.formalParameters.map((p) => p.type),
     ];
     return types.any((t) => t is InterfaceType && _isPrimitive(t.element))
         ? null
