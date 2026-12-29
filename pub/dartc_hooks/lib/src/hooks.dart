@@ -58,11 +58,12 @@ Future<HookAssets> runBuildHooks(
       if (File.fromUri(_hookOf(packages, package)).existsSync()) package,
   ];
   if (order.isEmpty) return HookAssets(given, []);
-  final version = packages.versions['hooks']!;
-  if (int.parse(version.split('.').first) != protocolVersion) {
+  final version = packages.hooksVersion;
+  if (version == null || !version.startsWith('$protocolVersion.')) {
     throw AssetFailure(
-      '${order.first} uses hooks $version; this dartc runs '
-      'hooks $protocolVersion.x.',
+      '${order.first} has a build hook and uses '
+      '${version == null ? 'no known version of hooks' : 'hooks $version'}; '
+      'this dartc runs hooks $protocolVersion.x.',
     );
   }
   final hooks = await _Hooks(packages, order, threads).compiled(compile);

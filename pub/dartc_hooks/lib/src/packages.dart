@@ -16,8 +16,9 @@ final class Packages(
   /// those of [app], and only for its tests.
   final Map<String, List<String>> dependencies,
 
-  /// The version of each package.
-  final Map<String, String> versions,
+  /// The version of `package:hooks`, or null if the graph tells none. No other
+  /// package needs one.
+  final String? hooksVersion,
 
   /// What the configuration tells of each package.
   final Map<String, Object> configured,
@@ -107,9 +108,11 @@ Packages? _read(File config, Uri program, bool isTest) {
             ...?package['devDependencies'] as List?,
         ].cast<String>(),
     },
-    {
-      for (final package in packages)
-        package['name'] as String: package['version'] as String,
+    switch (packages
+        .where((package) => package['name'] == 'hooks')
+        .firstOrNull) {
+      {'version': final String version} => version,
+      _ => null,
     },
     configured,
     app,
