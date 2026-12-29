@@ -74,6 +74,22 @@ void main() {
 
 late Directory work;
 
+/// Gives each package of the graph the version that [choose] makes of its name
+/// and version, or none.
+void _setVersions(String? Function(String name, String? known) choose) {
+  final graph = File('${work.path}/.dart_tool/package_graph.json');
+  final contents = jsonDecode(graph.readAsStringSync()) as Map<String, Object?>;
+  for (final package
+      in (contents['packages'] as List).cast<Map<String, Object?>>()) {
+    final version = choose(
+      package['name'] as String,
+      package.remove('version') as String?,
+    );
+    if (version != null) package['version'] = version;
+  }
+  graph.writeAsStringSync(jsonEncode(contents));
+}
+
 /// Writes a workspace whose `app` depends on [hooks], by package name, each
 /// on the packages before it, as pub would resolve it. With [forTests], it is a
 /// dev dependency.
@@ -501,25 +517,44 @@ void _refusals() {
     }
   });
 
-  test('a protocol of another version is refused', () async {
+  for (final (version, uses) in [
+    ('3.1.0', 'hooks 3.1.0'),
+    (null, 'no known version of hooks'),
+  ]) {
+    test('a hook with $uses is refused', () async {
+      await _workspace({'fails': _fails});
+      _setVersions((name, known) => name == 'hooks' ? version : known);
+      await expectLater(
+        _run(),
+        throwsA(
+          isA<AssetFailure>().having(
+            (failure) => failure.message,
+            'message',
+            'fails has a build hook and uses $uses; '
+                'this dartc runs hooks 2.x.',
+          ),
+        ),
+      );
+      expect(_compiled, isEmpty);
+    });
+  }
+
+  test('packages without a version are fine', () async {
     await _workspace({'fails': _fails});
-    final graph = File('${work.path}/.dart_tool/package_graph.json');
-    final contents = jsonDecode(graph.readAsStringSync()) as Map;
-    for (final package in contents['packages'] as List) {
-      if (package case {'name': 'hooks'}) package['version'] = '3.1.0';
-    }
-    graph.writeAsStringSync(jsonEncode(contents));
+    _setVersions((name, known) => name == 'hooks' ? known : null);
     await expectLater(
       _run(),
       throwsA(
         isA<AssetFailure>().having(
           (failure) => failure.message,
           'message',
-          'fails uses hooks 3.1.0; this dartc runs hooks 2.x.',
+          startsWith('The build hook of fails failed with exit code 1:'),
         ),
       ),
     );
-    expect(_compiled, isEmpty);
+    File('${work.path}/fails/hook/build.dart').deleteSync();
+    _setVersions((_, _) => null);
+    expect((await _run()).supplies, isEmpty);
   });
 
   test('a failing hook is reported with what it wrote', () async {
