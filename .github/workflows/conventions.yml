@@ -37,7 +37,7 @@ jobs:
           # A fork names its branches as it likes. Maintained versions have
           # their own, and so have the fixes that Maintenance takes to them.
           if [ "$OWN" = true ]; then
-            [[ "$BRANCH" =~ ^($types|release|forward)/[a-z0-9._-]+$ || "$BRANCH" =~ ^v[0-9]+\.[0-9]+$ ]] ||
+            [[ "$BRANCH" =~ ^($types|release|forward|backport)/[a-z0-9._-]+$ || "$BRANCH" =~ ^v[0-9]+\.[0-9]+$ ]] ||
               tell 'The branch is not named like "fix/linux-stack-guard".'
           fi
           # People make the commits, whatever they use for that. A person can be
