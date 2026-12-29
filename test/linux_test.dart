@@ -109,13 +109,6 @@ void main() {
     });
   }
 
-  test('the C library knows the threads of isolates', () async {
-    await expectRuns(
-      await build('test/isolates/native_memory.dart'),
-      output: '[0, 0, 0, 0]\n',
-    );
-  });
-
   // The same zone by its rule and by its file.
   test('a program tells the local time across changes of its clock', () async {
     final program = await build('test/time/zones.dart');

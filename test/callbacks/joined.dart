@@ -27,17 +27,37 @@ int current() {
   throw StateError('$wanted is missing');
 }
 
-Future<(int, int)> twice() async {
-  final first = current();
-  await Future<void>.delayed(const Duration(milliseconds: 20));
-  return (first, current());
+/// Tells [parent] where C is, before and after all isolates have done so.
+Future<void> report(SendPort parent) async {
+  final all = ReceivePort();
+  parent.send((current(), all.sendPort));
+  await all.first;
+  parent.send(current());
 }
 
 void main() async {
   final main = current();
-  final others = await Future.wait([
-    for (var i = 0; i < 4; i++) Isolate.run(twice),
-  ]);
-  print({main, for (final (first, _) in others) first}.length);
-  print(others.every((seen) => seen.$1 == seen.$2) && current() == main);
+  final told = ReceivePort();
+  for (var i = 0; i < 4; i++) {
+    await Isolate.spawn(report, told.sendPort);
+  }
+  final before = {main}, after = {main};
+  final waiting = <SendPort>[];
+  await for (final message in told) {
+    switch (message) {
+      case (final int isolate, final SendPort goOn):
+        before.add(isolate);
+        waiting.add(goOn);
+        if (waiting.length == 4) {
+          for (final port in waiting) {
+            port.send(null);
+          }
+        }
+      case final int isolate:
+        after.add(isolate);
+        if (after.length == 5) told.close();
+    }
+  }
+  print(before.length);
+  print(before.containsAll(after) && current() == main);
 }
