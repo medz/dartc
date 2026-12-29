@@ -44,13 +44,21 @@ int _entry(String table, int at) => switch (int.parse(table)) {
 };
 
 final ProgramData _program = (
-  bodyOf: (_) => _endless,
+  bodyOf: (id) => id == _same ? _given : _endless,
   fieldOf: (symbol, field) => field < 0
       ? throw RangeError.value(field)
       : field < 2 || field > 257
       ? null
       : (bits: _entry(symbol, field - 2), reference: null, text: null),
 );
+
+const _same = Declaration(library: 'test', name: 'same');
+
+/// Gives what it gets.
+final _given = () {
+  final w = _Writer(1);
+  return w.function(w.parameters);
+}();
 
 /// Calls itself for one number less while the lowest bit of that is one.
 final _endless = () {

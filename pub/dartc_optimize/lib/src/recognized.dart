@@ -305,15 +305,7 @@ final class _Recognizer(
     final unused = _calls.difference(used);
     if (unused.isEmpty) return pruned;
     _calls.removeAll(unused);
-    return _withoutUnused([
-      for (final block in pruned)
-        block.changed(
-          definitions: [
-            for (final definition in block.definitions)
-              if (!unused.contains(definition.$1)) definition,
-          ],
-        ),
-    ]);
+    return _withoutUnused(_withoutCalls(pruned, unused));
   }
 
   /// Takes what [maker] made if it gives the same bits as what it replaces.

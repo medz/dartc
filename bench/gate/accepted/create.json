@@ -1,0 +1,7 @@
+{
+  "why": "`dartc create` starts a project: it writes the files of a small program with a test and adds `package:test`. After the 19,056 bytes that TLS lost since packages.json, dependency management takes about 283,000 of the 300,000 bytes that the maintainer granted it.",
+  "fixes": "dependency management, granted 300,000 bytes",
+  "bytes": {
+    "dartc": 4400
+  }
+}
