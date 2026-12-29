@@ -258,8 +258,8 @@ Reviews of generated code have most often found these:
 
 ## Releases
 
-A release is a tag on a commit of `main`, or of a maintenance branch for an
-earlier minor version. A patch release never gets a branch of its own.
+A release is a tag on a commit of `main`, which always holds the next version,
+or of a maintenance branch. No other branch lasts.
 
 1. A patch release may carry fixes and improvements. Read what `main` has had
    since the last release: a breaking change needs a minor or major release.
@@ -275,8 +275,9 @@ earlier minor version. A patch release never gets a branch of its own.
 
 ### Earlier versions
 
-Fixes for security problems, crashes and wrong results also go to the minor
-version before the latest one:
+The latest minor version gets every fix until the next one is released. After
+that, a version gets only fixes for security problems, crashes and wrong
+results, for this long:
 
 | Versions | Maintained after the first release of the next minor version |
 | --- | --- |
@@ -284,19 +285,27 @@ version before the latest one:
 | From 1.0 | 8 weeks |
 | The last minor version of a major one, from 1.0 | 6 months |
 
-Its patch releases come from the branch `v<major>.<minor>`, made from its last
-tag when there is something to fix there. The branch takes commits without a
-pull request:
+Features, breaking changes and improvements of speed or size go only to `main`.
+Making good a loss of speed is a fix.
 
-- A fix goes to `main` first. Then `git cherry-pick -x` it onto the branch of
-  each maintained version that needs it, which keeps its author. Solve conflicts
-  while picking, run the tests that concern it and push.
+A version is released from `main` until `main` has a breaking change. If it
+needs a fix after that, it gets the branch `v<major>.<minor>`, made from its
+last tag:
+
+- A fix goes to `main` first, by pull request. Once it is merged,
+  `git cherry-pick -x` it onto each branch that has the problem, the newest
+  first, with its file in `changes/`. That keeps its author. Run the tests that
+  concern it and push, without a pull request. Branches are never merged into
+  each other.
 - A problem that only an earlier version has is fixed on its branch.
-- A push there starts nothing. Run CI by hand on the branch, and fix what fails
-  on it.
-- Release from the branch as from `main`, on a commit of the branch where the
-  same runs have passed. Then add the section of the release to CHANGELOG.md on
-  `main`.
-- Delete the branch once its version is no longer maintained. The tags stay.
+- A push to the branch starts no checks. Run CI by hand on it, and fix there
+  what fails.
+- Before a release, list the fixes that `main` has and the branch does not, and
+  decide on each. Push the commit that sets the version to the branch, then go
+  on as for `main` from step 3.
+- After the release, the next pull request to `main` adds its section to
+  CHANGELOG.md there and removes the files in `changes/` that it covers.
+- When a version is no longer maintained, release or drop what its branch has
+  since the last tag, then delete the branch. The tags stay.
 
 Contributions are under the [MIT license](LICENSE).
