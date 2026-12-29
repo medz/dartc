@@ -19,8 +19,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # The title and the names are of anyone, so they are only values here.
-      - env:
+      # The title and the names are of anyone, so they are only values here. A
+      # named shell is one that also fails for what is before a pipe.
+      - shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
