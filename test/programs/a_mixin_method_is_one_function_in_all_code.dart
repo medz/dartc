@@ -7,6 +7,7 @@ mixin _Listens<T> {
   void changed() {}
   void other() {}
   U typed<U>(U value) => value;
+  void pair<U, V>() {}
 
   void listen() => _listeners.add(changed);
 
@@ -53,7 +54,36 @@ void main() {
   print([_kept['a open'] == a.typed<_A>, _kept['b open'] == b.typed<_B>]);
   print([_kept['a open'] == a.typed<_B>, _kept['a open'] == _kept['a int']]);
   _compareFunctions(a, b);
+  _compareGeneric(a);
+  print([_Twice().sees, _Once().sees]);
 }
+
+/// A generic method is another function than what it gives for some types.
+void _compareGeneric(_OfA a) {
+  final Object generic = a.pair, other = a.other;
+  final void Function() ints = a.pair<int, int>;
+  print([generic == a.pair, generic == ints, ints == generic]);
+  print([ints == a.pair<int, int>, ints == a.pair<int, num>]);
+  print([ints == other, other == ints, generic == other, other == generic]);
+  final Object texts = a.pair<String, _A>;
+  print([texts == a.pair<String, _A>, texts == a.pair<_A, String>]);
+  print([texts == generic, texts == ints]);
+}
+
+/// A mixin that a class has twice has two of each method.
+mixin _Calls<T> on _Base {
+  @override
+  void call() => super.call();
+  List<bool> get sees => [call == call, call == super.call];
+}
+
+class _Base() {
+  void call() {}
+}
+
+class _Once() extends _Base with _Calls<_A>;
+
+class _Twice() extends _Once with _Calls<_A>;
 
 /// The same where the static types say that both sides are functions.
 void _compareFunctions(_OfA a, _OfB b) {

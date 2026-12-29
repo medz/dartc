@@ -203,43 +203,44 @@ final class _Closures(final LibraryMir sources) {
     return _Routine(f, outer.types.sublist(0, count), nth: nth);
   }
 
-  _Target target(_Routine routine, [_Kind? bound]) =>
-      _targets[(routine, bound?.key)] ??= () {
-        // Two targets for one function would not be equal.
-        final e = routine.element, model = sources.model;
-        if (routine.shape.contains(model.anyType) && sources._hasOwnTypes(e)) {
-          model.sharing.share([e]);
-        }
-        final held = bound != null
-            ? [(kind: bound, slot: 0)]
-            : [
-                if (routine.element is LocalFunctionElement)
-                  for (final c in captures(routine))
-                    (kind: c.kind, slot: c.slot),
-              ];
-        final InstanceEdges edges = (
-          strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
-          weak: null,
-        );
-        final borrowed = held.fold(
-          0,
-          (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
-        );
-        final type = _typeOf(routine.canonical);
-        return _Target(
-          routine.canonical,
-          bound,
-          sources._traced(
-            edges,
-            borrowed: borrowed,
-            tag: sources._tags.take(type, .function),
-          ),
-          held.fold(0, (n, c) => n + c.kind.lanes.length),
+  _Target target(_Routine routine, [_Kind? bound]) {
+    if (bound != null && bound is! _Functions) routine = routine.closurized;
+    return _targets[(routine, bound?.key)] ??= () {
+      // Two targets for one function would not be equal.
+      final e = routine.element, model = sources.model;
+      if (routine.shape.contains(model.anyType) && sources._hasOwnTypes(e)) {
+        model.sharing.share([e]);
+      }
+      final held = bound != null
+          ? [(kind: bound, slot: 0)]
+          : [
+              if (routine.element is LocalFunctionElement)
+                for (final c in captures(routine)) (kind: c.kind, slot: c.slot),
+            ];
+      final InstanceEdges edges = (
+        strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
+        weak: null,
+      );
+      final borrowed = held.fold(
+        0,
+        (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
+      );
+      final type = _typeOf(routine.canonical);
+      return _Target(
+        routine.canonical,
+        bound,
+        sources._traced(
           edges,
-          borrowed,
-          type: type,
-        );
-      }();
+          borrowed: borrowed,
+          tag: sources._tags.take(type, .function),
+        ),
+        held.fold(0, (n, c) => n + c.kind.lanes.length),
+        edges,
+        borrowed,
+        type: type,
+      );
+    }();
+  }
 
   /// The type of a function object made from [routine].
   DartType _typeOf(_Routine routine) {

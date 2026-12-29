@@ -401,7 +401,7 @@ extension on _Builder {
     final a = left.kind as _Functions, b = right.kind as _Functions;
     ValueId same() => _define(WordEquals(left.word, right.word));
     if (!a.isOpen && !b.isOpen) {
-      final common = _alike(a.targets, b.targets);
+      final common = a.targets.where(b.targets.contains);
       if (common.isEmpty && !(a.nullable && b.nullable)) return _literal(0);
       if (common.every((t) => !t.comparesFields)) return same();
     }
@@ -410,7 +410,10 @@ extension on _Builder {
       [left, right],
       _Value.boolean,
       (f, words) {
-        final targets = f._alike(f._targetsOf(a), f._targetsOf(b));
+        final targets = f
+            ._targetsOf(a)
+            .toSet()
+            .intersection(f._targetsOf(b).toSet());
         return f._boundEquals(words.first.word, words.last.word, targets);
       },
     ).word;
@@ -478,9 +481,9 @@ extension on _Builder {
       _define(IntOr(_define(IsNull(a)), _define(IsNull(b)))),
       same,
       () {
-        final tag = _define(ClassTag(a)), other = _define(ValueTag(b, _tags));
+        final tag = _define(ClassTag(a));
         return _choose(
-          _define(WordEquals(tag, other)),
+          _define(WordEquals(tag, _define(ValueTag(b, _tags)))),
           () => first.values.fold(same, (rest, t) {
             final kind = t.bindsAddress ? null : t.bound;
             final tags = t.comparesTypes ? [t.tag] : alike[kind]!;
@@ -490,7 +493,7 @@ extension on _Builder {
               rest,
             );
           })(),
-          () => _equalsAcross(targets, a, b, tag, other),
+          same,
         );
       },
     );
@@ -498,7 +501,17 @@ extension on _Builder {
 
   /// Whether [a] and [b], two objects of [target], hold the same.
   ValueId _holdSame(_Target target, ValueId a, ValueId b) {
-    var all = _holdSameBound(target, a, b);
+    ValueId? all;
+    if (target.bindsAddress) {
+      all = _define(
+        WordEquals(
+          _define(ReadField(a, 0, reference: true)),
+          _define(ReadField(b, 0, reference: true)),
+        ),
+      );
+    } else if (target.bound case final kind?) {
+      all = _identical(_inFields(a, kind, 0), _inFields(b, kind, 0));
+    }
     for (final i in target.told) {
       _Typed held(ValueId object) =>
           .of(sources._typeKind, _heldType(object, target, i));
@@ -506,23 +519,6 @@ extension on _Builder {
       all = all == null ? one : _define(IntAnd(all, one));
     }
     return all!;
-  }
-
-  /// Whether [a] and [b] of [target] bind the same object, or null if it binds
-  /// none.
-  ValueId? _holdSameBound(_Target target, ValueId a, ValueId b) {
-    if (target.bindsAddress) {
-      return _define(
-        WordEquals(
-          _define(ReadField(a, 0, reference: true)),
-          _define(ReadField(b, 0, reference: true)),
-        ),
-      );
-    }
-    if (target.bound case final kind?) {
-      return _identical(_inFields(a, kind, 0), _inFields(b, kind, 0));
-    }
-    return null;
   }
 }
 
@@ -545,15 +541,4 @@ extension on _Target {
 
   /// Whether two of its objects can be equal.
   bool get comparesFields => comparesBound || comparesTypes;
-
-  /// The method that its objects close over, with how they hold the receiver.
-  (ExecutableElement, _Kind?)? get method =>
-      comparesBound ? (element, bindsAddress ? null : bound) : null;
-
-  /// The places of the type arguments that are the method's own, and not those
-  /// of the declaration around it.
-  List<int> get ownPlaces => [
-    for (var i = 0; i < arguments.length; i++)
-      if (parameters[i].owner is! InterfaceElement) i,
-  ];
 }
