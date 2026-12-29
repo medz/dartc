@@ -231,6 +231,8 @@ Reviews of generated code have most often found these:
 ## Commits and pull requests
 
 - Branch from `main` as `<type>/<name>`, for example `fix/linux-stack-guard`.
+  A branch that is only for a measurement or a trial is `probe/<name>`. It is
+  deleted a day after its last push, unless it has an open pull request.
 - Write [Conventional Commits](https://www.conventionalcommits.org/):
   `fix(linker): …`, `perf(optimize): …`, `docs(bench): …`. The scope is the
   package or area. Pull requests are squashed, so the title becomes the
