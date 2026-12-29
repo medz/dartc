@@ -341,24 +341,17 @@ jobs:
             echo "$1=$name" >> "$GITHUB_OUTPUT"
           }
           echo "own=$(named HEAD)" >> "$GITHUB_OUTPUT"
-          line="${GITHUB_BASE_REF#v}"
-          if [[ "$GITHUB_EVENT_NAME/$GITHUB_REF_NAME" =~ \
-            ^workflow_dispatch/(backport|forward)/([0-9]+\.[0-9]+|main)- ]]; then
-            # The Maintenance workflow runs a port by hand, as the pull
-            # request that its token opens starts no run.
-            line="${BASH_REMATCH[2]}"
-            # Where it left the branch, which may have moved on since.
-            target="v$line"
-            [ "$line" != main ] || target=main
-            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$target...$GITHUB_SHA" \
-              --jq .merge_base_commit.sha)"
-            git fetch --depth 1 origin "$base"
-          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            base=HEAD^1
-          else
-            exit 0
-          fi
-          measure base "$base"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              line="${GITHUB_BASE_REF#v}" base=base
+              measure base HEAD^1 ;;
+            # A maintenance branch takes commits without a pull request, so a
+            # run by hand compares it with the last release of its line.
+            workflow_dispatch)
+              line="${GITHUB_REF_NAME#v}" base=release
+              [[ "$line" =~ ^[0-9]+\.[0-9]+$ ]] || exit 0 ;;
+            *) exit 0 ;;
+          esac
           # Small rises that each pass add up, so what is measured is also held
           # to the latest release.
           if [[ "$line" =~ ^[0-9]+\.[0-9]+$ ]]; then
@@ -371,7 +364,7 @@ jobs:
           fi
           git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
           measure release "$tag"
-          echo 'compare=--base=gate-base.json --release=gate-release.json' >> "$GITHUB_OUTPUT"
+          echo "compare=--base=gate-$base.json --release=gate-release.json" >> "$GITHUB_OUTPUT"
       - if: steps.measures.outputs.base
         uses: actions/upload-artifact@v7
         with:

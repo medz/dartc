@@ -258,8 +258,8 @@ Reviews of generated code have most often found these:
 
 ## Releases
 
-A release is a tag on a commit of `main`, or of a maintenance branch for an
-earlier minor version. A patch release never gets a branch of its own.
+A release is a tag on a commit of `main`, which always holds the next version,
+or of a maintenance branch. No other branch lasts.
 
 1. A patch release may carry fixes and improvements. Read what `main` has had
    since the last release: a breaking change needs a minor or major release.
@@ -275,8 +275,9 @@ earlier minor version. A patch release never gets a branch of its own.
 
 ### Earlier versions
 
-Fixes for security problems, crashes and wrong results also go to the minor
-version before the latest one:
+The latest minor version gets every fix until the next one is released. After
+that, a version gets only fixes for security problems, crashes and wrong
+results, for this long:
 
 | Versions | Maintained after the first release of the next minor version |
 | --- | --- |
@@ -284,26 +285,27 @@ version before the latest one:
 | From 1.0 | 8 weeks |
 | The last minor version of a major one, from 1.0 | 6 months |
 
-Its patch releases come from the branch `v<major>.<minor>`, made only when
-there is something to fix there.
+Features, breaking changes and improvements of speed or size go only to `main`.
+Making good a loss of speed is a fix.
 
-- A fix that `main` needs too goes to `main` first. Label the merged pull
-  request `backport <major>.<minor>`, once for each version that takes it.
-- A fix that starts on a maintenance branch goes up without being asked: to the
-  next maintained version, and from there to `main`. Where it does not belong,
-  label the pull request `skip <major>.<minor>` or `skip main` and write a line
-  `skip <major>.<minor>: <reason>` or `skip main: <reason>` in it or in a
-  comment. Closing a pull request that was opened for it does the same.
-- The [Maintenance](.github/workflows/maintenance.yml) workflow picks the fix,
-  making a branch from the last release of its version if there is none, and
-  opens the pull request. Where it cannot, it says so on the pull request. It
-  runs on each push to `main`, every four hours and by hand.
-- A release fails while it lacks a fix of an earlier version that no label skips
-  with a reason.
-- Release from the branch as from `main`, on a commit of the branch. Then add
-  the section of the release to CHANGELOG.md on `main`.
-- Once the version is no longer maintained, the same workflow deletes the
-  branch. The tags stay. A branch with commits in no release stays too and gets
-  an issue.
+A version is released from `main` until `main` has a breaking change. If it
+needs a fix after that, it gets the branch `v<major>.<minor>`, made from its
+last tag:
+
+- A fix goes to `main` first, by pull request. Once it is merged,
+  `git cherry-pick -x` it onto each branch that has the problem, the newest
+  first, with its file in `changes/`. That keeps its author. Run the tests that
+  concern it and push, without a pull request. Branches are never merged into
+  each other.
+- A problem that only an earlier version has is fixed on its branch.
+- A push to the branch starts no checks. Run CI by hand on it, and fix there
+  what fails.
+- Before a release, list the fixes that `main` has and the branch does not, and
+  decide on each. Push the commit that sets the version to the branch, then go
+  on as for `main` from step 3.
+- After the release, the next pull request to `main` adds its section to
+  CHANGELOG.md there and removes the files in `changes/` that it covers.
+- When a version is no longer maintained, release or drop what its branch has
+  since the last tag, then delete the branch. The tags stay.
 
 Contributions are under the [MIT license](LICENSE).
