@@ -6,7 +6,8 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
   final body = switch (name) {
     'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
     'linux.exchange' => _atomic(machine, tryLock: false),
-    'linux.clone' => _clone(machine),
+    'linux.clone' => _clone(machine, setsPointer: false),
+    'linux.cloneWithPointer' => _clone(machine, setsPointer: true),
     'linux.endThread' => _endThread(machine),
     'linux.enter' => _enter(machine),
     'linux.startSteps' => _startSteps(machine),
@@ -90,17 +91,18 @@ TextSection _enter(ElfMachine machine) {
 /// The child has a new stack, so it cannot return through its parent.
 /// The second argument is both its initial SP and the worker record. Keep
 /// the indirect entry in a register preserved across the system call.
-TextSection _clone(ElfMachine machine) {
+TextSection _clone(ElfMachine machine, {required bool setsPointer}) {
   // linux/sched.h: VM, FS, FILES, SIGHAND, THREAD, SYSVSEM, PARENT_SETTID
-  // and CHILD_CLEARTID. The exit signal is zero for a thread.
-  const flags = 0x350f00;
+  // and CHILD_CLEARTID, and SETTLS. The exit signal is zero for a thread.
+  final flags = setsPointer ? 0x3d0f00 : 0x350f00;
   if (machine == .arm64) {
     final a = Arm64Assembler();
     final parent = CodeLabel();
     a
       ..mov(5, 0)
-      ..constant(0, flags)
-      ..constant(3, 0) // TLS
+      ..constant(0, flags);
+    if (!setsPointer) a.constant(3, 0); // TLS
+    a
       ..mov(4, 2) // child_tid
       ..constant(8, 220)
       ..supervisorCall()
@@ -118,12 +120,17 @@ TextSection _clone(ElfMachine machine) {
   }
   const ax = X64Assembler.rax, di = X64Assembler.rdi, bp = X64Assembler.rbp;
   final a = X64Assembler();
+  const tls = X64Assembler.r8;
   final parent = CodeLabel();
+  if (setsPointer) {
+    a.mov(tls, X64Assembler.rcx);
+  } else {
+    a.constant(tls, 0);
+  }
   a
     ..mov(X64Assembler.r9, di)
     ..constant(di, flags)
     ..mov(X64Assembler.r10, X64Assembler.rdx) // child_tid
-    ..constant(X64Assembler.r8, 0) // TLS
     ..constant(ax, 56)
     ..syscall()
     ..test(ax, ax)

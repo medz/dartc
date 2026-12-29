@@ -29,9 +29,39 @@ List<int> _addressPlaces(Iterable<int> offsets) {
   return words;
 }
 
+/// Gives the first thread its word in [bytes] of the stack. The ABI puts it
+/// after the two words of the system that the thread pointer points to.
+void _armThreadWord(Arm64Assembler a, int bytes) {
+  const sp = Arm64Assembler.stack;
+  a
+    ..addSigned(sp, sp, -bytes)
+    ..constant(0, 0)
+    ..store(0, sp, 16)
+    ..addSigned(0, sp, 0)
+    ..writeThreadPointer(0);
+}
+
+/// Pushes the word of the first thread. The ABI puts it before what the thread
+/// pointer points to, which is the thread pointer itself.
+void _x64ThreadWord(X64Assembler a) {
+  const ax = X64Assembler.rax, di = X64Assembler.rdi, si = X64Assembler.rsi;
+  a
+    ..lea(si, const Memory(X64Assembler.rsp, offset: -8))
+    ..push(si)
+    ..constant(ax, 0)
+    ..push(ax)
+    ..constant(di, 0x1002) // ARCH_SET_FS
+    ..constant(ax, 158) // arch_prctl
+    ..syscall();
+}
+
 // An object can define any of the linker's preferred labels. Pick names
 // independently from disjoint suffix sequences, before adding the entry.
-final class _Entry(final NativeObject code, final String target) {
+final class _Entry(
+  final NativeObject code,
+  final String target, {
+  required final bool hasThreadWord,
+}) {
   /// How many words tell the entry of a command without imports where the
   /// image holds addresses. A loader takes them wherever they are.
   late final int count =
@@ -128,9 +158,11 @@ final class _Entry(final NativeObject code, final String target) {
         ..bind(ready);
     }
     a.constant(Arm64Assembler.frame, 0);
+    final below = hasThreadWord ? 32 : 0;
+    if (hasThreadWord) _armThreadWord(a, below);
     a
-      ..load(0, sp, 0)
-      ..addSigned(1, sp, 8)
+      ..load(0, sp, below)
+      ..addSigned(1, sp, below + 8)
       ..call(target);
     if (finalizer != null) {
       // There is no loader to run DT_FINI. x19 survives the final call.
@@ -202,9 +234,11 @@ final class _Entry(final NativeObject code, final String target) {
         ..bind(ready);
     }
     a.binary(.xor, fp, fp);
+    final below = hasThreadWord ? 16 : 0;
+    if (hasThreadWord) _x64ThreadWord(a);
     a
-      ..load(di, Memory(sp))
-      ..lea(si, Memory(sp, offset: 8))
+      ..load(di, Memory(sp, offset: below))
+      ..lea(si, Memory(sp, offset: below + 8))
       ..call(target);
     if (finalizer != null) {
       // Preserve the status in a System V callee-saved register.

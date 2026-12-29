@@ -66,6 +66,9 @@ final class _ElfImage(
   bool get _standalone => entry != null && _imported.isEmpty;
   bool get _interpreted => entry != null && !_standalone;
 
+  /// Without a loader the entry sets up the words of the thread.
+  bool get _hasThreadSegment => threadBytes != 0 && !_standalone;
+
   /// A separate zero-fill section costs its header and name. RELA
   /// supplies the pointer values, even for slots outside the file. Without a
   /// loader the file has them.
@@ -250,7 +253,7 @@ final class _ElfImage(
       (entry != null ? 1 : 0) +
       (_interpreted ? 1 : 0) +
       (_standalone ? 0 : 1) +
-      (threadBytes == 0 ? 0 : 1) +
+      (_hasThreadSegment ? 1 : 0) +
       (_hasConstant ? 2 : 0) +
       (_dataSegment ? 1 : 0);
 

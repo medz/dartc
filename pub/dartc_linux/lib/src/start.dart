@@ -4,17 +4,19 @@ part of '../dartc_linux.dart';
 ///
 /// The entry passes the kernel's argc and argv to [main]. Only a command with
 /// imports takes a finalizer from the dynamic loader. With [namesFunctions],
-/// profilers find the name of every function. Each thread has [threadBytes] of
-/// its own, which start with zero, if the command has imports.
+/// profilers find the name of every function. With [hasThreadWord], each thread
+/// has a word of its own, which starts with zero. The loader gives it to every
+/// thread of a command with imports. The entry of any other gives it to the
+/// first thread, and whoever starts another thread sets it up there.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
-  int threadBytes = 0,
+  bool hasThreadWord = false,
   OverlayOutput? overlays,
 }) {
-  final init = _Entry(code, main);
+  final init = _Entry(code, main, hasThreadWord: hasThreadWord);
   final image = code
       .including([
         Fragment.assembled(init.start, init.assemble(machine)),
@@ -27,7 +29,7 @@ ByteImage linkLinuxCommand(
     entry: init.start,
     initialization: init.hosted ? null : init,
     namesFunctions: namesFunctions,
-    threadBytes: threadBytes,
+    threadBytes: hasThreadWord ? 8 : 0,
   );
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();

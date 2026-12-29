@@ -35,6 +35,7 @@ void main() {
       (['quiet', 'open'], '23\n'),
     ],
     'test/callbacks/systems.dart': [([], 'true\n')],
+    'test/callbacks/joined.dart': [([], '5\ntrue\n')],
   };
   for (final (kind, source) in [
     for (final source in programs.keys) ('exe', source),
@@ -107,6 +108,13 @@ void main() {
       );
     });
   }
+
+  test('the C library knows the threads of isolates', () async {
+    await expectRuns(
+      await build('test/isolates/native_memory.dart'),
+      output: '[0, 0, 0, 0]\n',
+    );
+  });
 
   // The same zone by its rule and by its file.
   test('a program tells the local time across changes of its clock', () async {
