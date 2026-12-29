@@ -337,7 +337,7 @@ final class _Objects(final LibraryMir sources) {
     return _generic[shape] = _Class(
       withArguments(
         type,
-        ownTypes(type.element.typeParameters, type.typeArguments),
+        ownTypes(type.element.typeParameters, shape.typeArguments),
       ),
       _tagFor(type),
       this,

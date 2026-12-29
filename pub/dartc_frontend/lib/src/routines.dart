@@ -11,7 +11,7 @@ sealed class _Scope(
   late final _own = model.bindings.of(parameters, types);
   late final _shared = model.bindings.of(
     parameters,
-    ownTypes(parameters, types),
+    ownTypes(parameters, shapesOf(parameters, types)),
   );
 
   /// The run-time type that [type] stands for here. A narrowed type parameter
@@ -85,7 +85,7 @@ final class _Routine(
   /// This as its shared code sees it.
   late final _Routine canonical =
       shape.contains(model.someType) || shape.contains(model.anyType)
-      ? of(ownTypes(parameters, types))
+      ? of(ownTypes(parameters, shape))
       : this;
 
   /// The same code for other [types] of the same shape.
