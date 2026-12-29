@@ -306,6 +306,8 @@ Future<void> _told() async {
         'To give "phone" to the program of this project, '
         'run "dartc run app phone".\n',
   ));
+  final (code, _, data) = await _dartc(['run', '--diagnostics=json', 'phone']);
+  expect((code, data), (1, startsWith('{')));
   expect((await _dartc(['run', 'app', 'phone'])).$2, '[phone]\n');
   expect(await _dartc(['test']), (
     64,
