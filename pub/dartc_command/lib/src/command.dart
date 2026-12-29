@@ -9,6 +9,7 @@ import 'package:dartc_driver/dartc_driver.dart'
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
+import 'create.dart';
 import 'entry.dart';
 import 'kept.dart';
 import 'names.dart';
@@ -40,11 +41,24 @@ Future<int> runCommand(
   }
   switch (arguments.first) {
     case '-h' || '--help':
+    case 'help' when arguments.length == 1:
       output.writeln(usage);
       return 0;
     case '--version':
       output.writeln('dartc $_version');
       return 0;
+    case 'help' when arguments.length == 2:
+      for (final command in Command.values) {
+        if (command.name == arguments[1]) {
+          output.writeln(usageOf(command));
+          return 0;
+        }
+      }
+      errors.writeln(
+        'There is no command "${arguments[1]}".\n'
+        'Run "dartc --help" for the commands.',
+      );
+      return 64;
   }
   var writesJson = false, forProgram = 0;
   try {
@@ -55,14 +69,17 @@ Future<int> runCommand(
       return 0;
     }
     if (given.command.isForPackages) {
-      await changePackages(given, output);
+      await (given.command == .create ? createProject : changePackages)(
+        given,
+        output,
+      );
       return 0;
     }
     writesJson = given.writesJson;
     // Tools read the errors as JSON, and what a program writes is its own.
     final tells = writesJson ? StringBuffer() : errors;
     final options = CommandOptions(given, await Entry.of(given, tells));
-    return await _do(options, libraries, output, errors);
+    return await _do(options, libraries, output, errors, writesJson);
   } on Mistaken catch (mistaken) {
     // Options can stand in front of the name.
     final at = arguments.length - forProgram;
@@ -73,7 +90,8 @@ Future<int> runCommand(
       errors: errors,
     );
   } on UsageError catch (error) {
-    errors.writeln(error.message);
+    final message = error.message;
+    errors.writeln(writesJson ? _messageOf(message) : message);
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
@@ -91,11 +109,13 @@ Future<int> _do(
   StandardLibraries libraries,
   StringSink output,
   StringSink errors,
+  bool writesJson,
 ) async {
   switch (options.command) {
     case .check:
       final declared = options.compile.define;
       Program.load(options.source, libraries, declared: declared);
+      if (!writesJson) output.writeln('No errors.');
       return 0;
     case .run:
       return _run(options, libraries, output);
@@ -123,15 +143,18 @@ Future<int> _do(
       }
       if (times != null) errors.write(times.finish());
       return 0;
-    case .install || .add || .remove || .update:
+    case .create || .install || .add || .remove || .update:
       throw StateError('These have no program');
   }
 }
 
+/// What tools read of what has no place, told by [text].
+String _messageOf(String text) => '{"message":${jsonEncode(text)}}';
+
 /// What tools read of [failure]: an object of JSON on each line.
 String _dataOf(Exception failure) {
   if (failure is! CompileFailure) {
-    return '{"message":${jsonEncode('$failure')}}';
+    return _messageOf('$failure');
   }
   final lines = StringBuffer();
   for (final problem in failure.problems) {
@@ -188,6 +211,9 @@ Future<int> _run(
       listen();
     } else {
       final isKept = kept?.clear() ?? false, files = <String>[];
+      if (isKept && options.entry.package != null && stderr.hasTerminal) {
+        stderr.writeln('Compiling ${options.entry.name} once.');
+      }
       // An interrupt while dartc compiles ends it, as there is nothing to delete.
       program = await _writeExecutable(options, libraries, hooks, output, () {
         listen();

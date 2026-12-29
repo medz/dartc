@@ -16,7 +16,7 @@ MirFunction _compareUnits(MirFunction body) {
     _ => null,
   };
   final names = _Fresh(body), compared = <ValueId>{};
-  var blocks = <BasicBlock<MirOp>>[
+  final blocks = <BasicBlock<MirOp>>[
     for (final b in body.blocks)
       b.changed(
         definitions: [
@@ -55,17 +55,27 @@ MirFunction _compareUnits(MirFunction body) {
       ...b.end.inputs,
     ],
   };
-  blocks = [
-    for (final b in blocks)
-      b.changed(
-        definitions: [
-          for (final (id, op) in b.definitions)
-            if (!compared.contains(id) || used.contains(id)) (id, op),
-        ],
-      ),
-  ];
-  return body.withBlocks(blocks);
+  return body.withBlocks(_withoutCalls(blocks, compared.difference(used)));
 }
+
+/// [blocks] without the calls [gone]. What waits for an exception of one of them
+/// goes on at once.
+List<BasicBlock<MirOp>> _withoutCalls(
+  List<BasicBlock<MirOp>> blocks,
+  Set<ValueId> gone,
+) => _reachable([
+  for (final b in blocks)
+    b.changed(
+      definitions: [
+        for (final definition in b.definitions)
+          if (!gone.contains(definition.$1)) definition,
+      ],
+      end: switch (b.end) {
+        Catch(:final call, :final next) when gone.contains(call) => Jump(next),
+        final end => end,
+      },
+    ),
+]);
 
 bool _comparesTexts(MirFunction body) {
   for (final b in body.blocks) {

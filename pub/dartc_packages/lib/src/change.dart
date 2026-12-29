@@ -142,6 +142,10 @@ final class const Change({
     return made.text;
   }
 
+  /// The packages that the [text] of a `pubspec.yaml` names where this adds.
+  Map<Object?, Object?> namedIn(String text) =>
+      PubspecText(text).packagesIn(isDev ? _dev : _main);
+
   static PubspecText _without(PubspecText text, String section, String name) =>
       text.packagesIn(section).containsKey(name)
       ? text.without(section, name)
