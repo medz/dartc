@@ -345,7 +345,15 @@ Future<void> _created() async {
   ));
   final pubspec = File('${_work.path}/near/by/pubspec.yaml').readAsStringSync();
   expect(pubspec, contains('dev_dependencies:\n  test: ^1.0.0\n'));
+  final (_, spaced, _) = await _dartc(['create', 'My Own'], directory: '.');
+  expect(spaced, contains('\n  cd "My Own"\n'));
   // Next to code, there is no example.
+  _write('tools/tool/main.dart', 'void main() {}');
+  expect(await _dartc(['create'], directory: 'tools'), (
+    0,
+    'Created tools.\n',
+    '',
+  ));
   _write('app/app.dart', 'void main() => print("mine");');
   _write('app/.gitignore', 'mine');
   expect(await _dartc(['create']), (0, 'Created app.\n', ''));

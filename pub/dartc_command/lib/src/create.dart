@@ -30,7 +30,7 @@ Future<void> createProject(Arguments given, StringSink output) async {
   if (at('pubspec.yaml').existsSync()) {
     throw UsageError('There is a pubspec.yaml in $place already.');
   }
-  final code = RegExp(r'^(?:bin|lib|test|.*\.dart)$'),
+  final code = RegExp(r'^(?:bin|example|lib|test|tool|web|.*\.dart)$'),
       here = Directory.fromUri(root);
   final hasCode =
       here.existsSync() &&
@@ -69,7 +69,10 @@ environment:
     output.writeln('package:test is missing. $failure');
   }
   output.writeln();
-  if (place != '.') output.writeln('  cd $place');
+  if (place != '.') {
+    // A shell takes a space for the end of the name.
+    output.writeln(place.contains(' ') ? '  cd "$place"' : '  cd $place');
+  }
   if (!isReady) output.writeln('  dartc add -d test');
   output.writeln('  dartc run\n  dartc test');
 }
