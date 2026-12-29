@@ -1,0 +1,4 @@
+{
+  "why": "New objects may use the pages that the program already had, rather than only as many bytes as the heap may grow by. A server of shelf takes 5.6% fewer instructions, and formatting Dart code 4.6% fewer over twelve orders of the files. The peak of the first goes from 5.1 to 6.3 MiB, and that of the second stays. To find out how many pages those are takes these bytes in each program whose new objects move.",
+  "bytes": {"dartc": 704, "dart_style": 48}
+}
