@@ -1,0 +1,7 @@
+{
+  "why": "An object of a class like Pointer has the same class whether the code that makes it knows its type argument or not. Before, a program ended without an error where it used one that generic code had made. sass, which has such classes, grows by 1.9 kB, since its pointers now hold their type. The same change is 264 bytes on main; the code around it differs in 0.9.",
+  "fixes": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12406-L12420",
+  "bytes": {
+    "dartc": 384
+  }
+}

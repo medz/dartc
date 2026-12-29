@@ -26,16 +26,18 @@ bool isExact(DartType type) => switch (type) {
   _ => false,
 };
 
-/// Whether every type that has the argument [type] of [parameter] tells so.
-bool isKept(TypeParameterElement parameter, DartType type) =>
-    isExact(type) || _isLayout(parameter) && !type.isOpen;
-
 /// What the code for the argument [type] of [parameter] depends on. A class
 /// that applies a mixin has its members, each as if it were declared there. So
 /// their code keeps what the source says of the arguments.
 /// [Mixin application](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6114-L6132)
 DartType shapeOf(TypeParameterElement parameter, DartType type) =>
-    isKept(parameter, type) || parameter.owner is MixinElement && !type.isOpen
+    _isLayout(parameter) && !type.isOpen ? type : _heldShapeOf(parameter, type);
+
+/// The same for a class, whose objects are held alike whatever layout of memory
+/// an argument tells. Shared code that makes one does not know that.
+/// [New](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12406-L12420)
+DartType _heldShapeOf(TypeParameterElement parameter, DartType type) =>
+    isExact(type) || parameter.owner is MixinElement && !type.isOpen
     ? type
     : type.model.someType;
 
@@ -44,30 +46,28 @@ List<DartType> shapesOf(
   List<DartType> types,
 ) => [for (final (i, t) in types.indexed) shapeOf(parameters[i], t)];
 
-/// [types] as shared code sees them. One without code of its own goes by the
-/// name of its parameter.
+/// The types of a [shape] as shared code sees them. One without code of its own
+/// goes by the name of its parameter.
 List<DartType> ownTypes(
   List<TypeParameterElement> parameters,
-  List<DartType> types,
+  List<DartType> shape,
 ) => [
-  for (final (i, t) in types.indexed)
-    shapeOf(parameters[i], t).isSome ? parameters[i].own.type : t,
+  for (final (i, t) in shape.indexed) t.isSome ? parameters[i].own.type : t,
 ];
 
 InterfaceType withArguments(InterfaceType type, List<DartType> arguments) =>
     type.element.instantiate(arguments);
 
 /// The type of the objects of a class, whose arguments have shapes.
-InterfaceType objectShapeOf(InterfaceType type) => withArguments(
-  type,
-  shapesOf(type.element.typeParameters, type.typeArguments),
-);
+InterfaceType objectShapeOf(InterfaceType type) => withArguments(type, [
+  for (final (i, t) in type.typeArguments.indexed)
+    _heldShapeOf(type.element.typeParameters[i], t),
+]);
 
 /// The shape that the objects whose class has the members of [type] have as
 /// one. The code of a mixin knows more than those tell.
 InterfaceType receiverShapeOf(InterfaceType type) => withArguments(type, [
-  for (final (i, t) in type.typeArguments.indexed)
-    isKept(type.element.typeParameters[i], t) ? t : t.model.someType,
+  for (final t in type.typeArguments) isExact(t) ? t : t.model.someType,
 ]);
 
 /// What [types] tell of the arguments of shared code: each closed type, unless
@@ -85,8 +85,8 @@ DartType _optionalAs(DartType type, DartType other) =>
 InterfaceType staticShapeOf(InterfaceType type) {
   final model = type.model;
   return type.withArguments([
-    for (final (i, t) in type.typeArguments.indexed)
-      if (isKept(type.element.typeParameters[i], t))
+    for (final t in type.typeArguments)
+      if (isExact(t))
         t
       else if (t is RecordType)
         _staticFields(t)
@@ -152,8 +152,7 @@ bool _fits(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {
       null => false,
       final base => _isCovered(base, [
-        for (final (i, t) in base.typeArguments.indexed)
-          isKept(base.element.typeParameters[i], t) ? t : t.model.otherType,
+        for (final t in base.typeArguments) isExact(t) ? t : t.model.otherType,
       ], wide),
     };
 
