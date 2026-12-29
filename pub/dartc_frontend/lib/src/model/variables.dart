@@ -187,7 +187,9 @@ final class FormalParameterElement(
   /// value. One for a constructor above can have it from there.
   late final Constant? defaultValue = () {
     if (!byDefault.isNone) return owner.source.constant(byDefault);
-    final value = above?.defaultValue;
+    final above = this.above;
+    if (above == null || above.isRequired) return null;
+    final value = above.defaultValue;
     if (value == null || node.isNone) return value;
     return owner.source.inherited(node, value);
   }();

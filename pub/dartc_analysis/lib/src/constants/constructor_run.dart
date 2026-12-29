@@ -135,13 +135,12 @@ final class ConstructorRun(
   void checkDefaults() {
     for (final node in _all(_parts.parameters(_tree))) {
       final modifiers = _modifiersOf(node);
-      if (modifiers.has(.isSuper) &&
-          modifiers.has(Modifiers.named | .optional) &&
-          !modifiers.has(.isRequired)) {
-        _defaultOf(node);
-      }
+      if (modifiers.has(.isSuper) && _isOptional(modifiers)) _defaultOf(node);
     }
   }
+
+  static bool _isOptional(Modifiers modifiers) =>
+      modifiers.has(Modifiers.named | .optional) && !modifiers.has(.isRequired);
 
   /// The value of the [parameter] where nothing is given for it. One with
   /// `super.` can have it from the constructor above.
@@ -176,7 +175,10 @@ final class ConstructorRun(
                 reader.argumentName(run._tree.leftName(node), other) == name
           : !isNamed && position-- == 0;
       if (isIt) {
-        return _expressions.inherited(parameter, run._defaultOf(node));
+        final value = _isOptional(other)
+            ? run._defaultOf(node)
+            : ConstantId.nullValue;
+        return _expressions.inherited(parameter, value);
       }
     }
     return .nullValue;

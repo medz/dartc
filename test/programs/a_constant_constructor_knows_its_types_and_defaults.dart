@@ -53,6 +53,28 @@ class Narrow extends Wide {
   const Narrow([int? super.x]) : y = x;
 }
 
+// A parameter that needs a value has none for the one below.
+class Required extends A {
+  const Required({required super.x}) : super.named();
+}
+
+class BelowRequired extends Required {
+  final int? y;
+  const BelowRequired({super.x}) : y = x;
+}
+
+extension type const E(int value) {}
+
+class OfE {
+  final E e;
+  const OfE({this.e = const E(7)});
+}
+
+class BelowOfE extends OfE {
+  final E? f;
+  const BelowOfE({super.e}) : f = e;
+}
+
 mixin M {}
 
 class Mixed extends A with M {
@@ -73,5 +95,8 @@ void main() {
   print([const Named().y, const Named().t, const Named(x: null).y, Named().t]);
   print([const OfPrivate().y, const OfPrivate()._x, OfPrivate().y]);
   print([const Narrow().y, const Narrow().x, Narrow().y, Narrow().x]);
+  print([const BelowRequired().y, const BelowRequired().x]);
+  print([BelowRequired().y, BelowRequired().x]);
+  print([const BelowOfE().e, const BelowOfE().f, BelowOfE().e, BelowOfE().f]);
   print([const D().y, const D().x, const D(6).y, D().y]);
 }
