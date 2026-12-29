@@ -284,26 +284,19 @@ version before the latest one:
 | From 1.0 | 8 weeks |
 | The last minor version of a major one, from 1.0 | 6 months |
 
-Its patch releases come from the branch `v<major>.<minor>`, made only when
-there is something to fix there.
+Its patch releases come from the branch `v<major>.<minor>`, made from its last
+tag when there is something to fix there. The branch takes commits without a
+pull request:
 
-- A fix that `main` needs too goes to `main` first. Label the merged pull
-  request `backport <major>.<minor>`, once for each version that takes it.
-- A fix that starts on a maintenance branch goes up without being asked: to the
-  next maintained version, and from there to `main`. Where it does not belong,
-  label the pull request `skip <major>.<minor>` or `skip main` and write a line
-  `skip <major>.<minor>: <reason>` or `skip main: <reason>` in it or in a
-  comment. Closing a pull request that was opened for it does the same.
-- The [Maintenance](.github/workflows/maintenance.yml) workflow picks the fix,
-  making a branch from the last release of its version if there is none, and
-  opens the pull request. Where it cannot, it says so on the pull request. It
-  runs on each push to `main`, every four hours and by hand.
-- A release fails while it lacks a fix of an earlier version that no label skips
-  with a reason.
-- Release from the branch as from `main`, on a commit of the branch. Then add
-  the section of the release to CHANGELOG.md on `main`.
-- Once the version is no longer maintained, the same workflow deletes the
-  branch. The tags stay. A branch with commits in no release stays too and gets
-  an issue.
+- A fix goes to `main` first. Then `git cherry-pick -x` it onto the branch of
+  each maintained version that needs it, which keeps its author. Solve conflicts
+  while picking, run the tests that concern it and push.
+- A problem that only an earlier version has is fixed on its branch.
+- A push there starts nothing. Run CI by hand on the branch, and fix what fails
+  on it.
+- Release from the branch as from `main`, on a commit of the branch where the
+  same runs have passed. Then add the section of the release to CHANGELOG.md on
+  `main`.
+- Delete the branch once its version is no longer maintained. The tags stay.
 
 Contributions are under the [MIT license](LICENSE).
