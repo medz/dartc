@@ -96,7 +96,8 @@ extension on _Builder {
   /// A function without a context. Naming it twice gives the same object.
   _Typed _code(_Routine routine) {
     final target = closures.target(routine), types = routine.types;
-    for (final (i, type) in types.indexed) {
+    for (var i = 0; i < types.length; i++) {
+      final type = types[i];
       if (type is! TypeParameterType || !type.isAny) continue;
       if (routine.parameters[i].isShared) continue;
       return _perType(

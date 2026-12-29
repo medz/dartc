@@ -115,7 +115,9 @@ extension on LibraryMir {
   void _note(_Reified r, List<DartType> types) {
     if (!r.isShared) return;
     _arguments.share(types);
-    if (r is _Target && model.sharing.isAsked) _meet(r.parameters, types);
+    if (r is _Target && model.sharing.isAsked) {
+      _meet(r.parameters, r.routine.shape, types);
+    }
     final given = knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;

@@ -72,13 +72,18 @@ extension on LibraryMir {
     return all.length > Sharing.limit;
   }
 
-  /// Takes note that [types] stand for [parameters], as far as code that all
-  /// types share has to tell those apart that have code of their own.
-  void _meet(List<TypeParameterElement> parameters, List<DartType> types) {
-    for (final (i, type) in types.indexed) {
-      if (!shapeOf(parameters[i], type).isAny) continue;
+  /// Takes note that [types] stand for [parameters], as far as code of this
+  /// [shape], which all types share, has to tell those apart that have code of
+  /// their own.
+  void _meet(
+    List<TypeParameterElement> parameters,
+    List<DartType> shape,
+    List<DartType> types,
+  ) {
+    for (var i = 0; i < types.length; i++) {
+      if (!shape[i].isAny) continue;
       final reached = _reachedBy(parameters[i]), count = reached.types.length;
-      _reachedAs(type).forEach(reached.types.add);
+      reached.types.addAll(_reachedAs(types[i]));
       if (reached.types.length != count) _rebuild(reached.readers);
     }
   }
@@ -124,13 +129,15 @@ extension on _Builder {
   }
 
   /// What [each] gives for [types] with each type for [v] that has code of its
-  /// own, or with one that has none. It has the type [result].
+  /// own, or with one that has none. It has the type [result]. Without [v] the
+  /// types are known.
   _Typed _perType(
-    TypeParameterElement v,
+    TypeParameterElement? v,
     List<DartType> types,
     DartType result,
     _Typed Function(List<DartType> types) each,
   ) {
+    if (v == null) return each(types);
     final reached = sources._reachedAs(v.type), some = model.someType;
     final own = [
       for (final t in reached)
@@ -180,19 +187,16 @@ extension on _Builder {
     DartType type,
     DartType result,
     _Typed Function(_Class cls) use,
-  ) => switch (_unknownAmong([type])) {
-    null => use(objects.own(name, [type])),
-    final v => _perType(
-      v,
-      [type],
-      result,
-      (types) => use(objects.own(name, types)),
-    ),
-  };
+  ) => _perType(
+    _unknownAmong([type]),
+    [type],
+    result,
+    (types) => use(objects.own(name, types)),
+  );
 
   /// [args] as the parameters of [target] take them.
   List<_Typed> _argumentsFor(_Routine target, List<_Typed> args) => [
-    for (final (i, p) in target.element.formalParameters.indexed)
-      _refined(args[i], target.typeOf(p)),
+    for (var i = 0; i < args.length; i++)
+      _refined(args[i], target.typeOf(target.element.formalParameters[i])),
   ];
 }
