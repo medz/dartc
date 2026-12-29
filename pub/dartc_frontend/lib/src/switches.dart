@@ -407,6 +407,7 @@ extension on _Builder {
     }
     if (kind case _Instances(
       classes: [_Class(:final EnumElement element)],
+      types: [],
       nullable: false,
     )) {
       return constant?.type == element.thisType ? constant?.enumIndex : null;
