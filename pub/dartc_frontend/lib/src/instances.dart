@@ -69,8 +69,10 @@ extension on LibraryMir {
     List<_Kind?> limits,
     Declaration? origin,
   ) {
+    if (model.sharing.isAsked) _meet(routine.parameters, routine.types);
     final known = _instances[id];
     if (known == null) {
+      _count(routine);
       declarations[id] = routine.element;
       _represent(id, routine, kinds);
       _wait(

@@ -459,6 +459,13 @@ extension on _Builder {
 
   /// Calls [target] with one value for each of its parameters.
   _Typed _staticCall(_Routine target, List<_Typed> args) {
+    if (_unknownAmong(target.types) case final v?
+        when !model.sharing.canShare(target.element)) {
+      return _perType(v, target.types, target.returnType, (types) {
+        final own = target.of(types);
+        return _staticCall(own, _argumentsFor(own, args));
+      });
+    }
     _connect(target.element);
     final result = sources._resultOf(target.canonical);
     final id = request(target, [for (final a in args) a.kind]);

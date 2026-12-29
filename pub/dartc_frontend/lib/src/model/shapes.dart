@@ -7,11 +7,15 @@ import 'types.dart';
 // and what the arguments really are is known at run time, where code asks.
 
 /// Foreign types tell the layout of memory, and only a compiler knows it.
-bool _isLayout(TypeParameterElement parameter) => switch (parameter.bound) {
+bool isLayout(TypeParameterElement parameter) => switch (parameter.bound) {
   final InterfaceType own => own.isDartCoreFunction || own.element.isForeign,
   FunctionType() => true,
   _ => false,
 };
+
+/// How many values a record has at most that has code of its own. A function that
+/// calls itself with a record of its argument would have no end of them.
+const _widest = 32;
 
 /// Whether [type] as a type argument has code of its own.
 bool isExact(DartType type) => switch (type) {
@@ -22,13 +26,17 @@ bool isExact(DartType type) => switch (type) {
         type.isDartCoreBool ||
         type.isDartCoreNum ||
         type.isDartCoreNull,
-  RecordType() => type.fields.every(isExact),
+  RecordType() =>
+    type.model.sharing.keepsRecords &&
+        type.width <= _widest &&
+        type.fields.every(isExact),
   _ => false,
 };
 
 /// Whether every type that has the argument [type] of [parameter] tells so.
 bool isKept(TypeParameterElement parameter, DartType type) =>
-    isExact(type) || _isLayout(parameter) && !type.isOpen;
+    !parameter.isShared &&
+    (isExact(type) || isLayout(parameter) && !type.isOpen);
 
 /// What the code for the argument [type] of [parameter] depends on. A class
 /// that applies a mixin has its members, each as if it were declared there. So
@@ -37,7 +45,19 @@ bool isKept(TypeParameterElement parameter, DartType type) =>
 DartType shapeOf(TypeParameterElement parameter, DartType type) =>
     isKept(parameter, type) || parameter.owner is MixinElement && !type.isOpen
     ? type
-    : type.model.someType;
+    : _sharedShapeOf(parameter, type);
+
+/// A record can only be one of the values that share code if none has code of
+/// its own.
+DartType _sharedShapeOf(TypeParameterElement parameter, DartType type) {
+  final model = type.model;
+  if (type is RecordType &&
+      (parameter.isShared && isExact(type) ||
+          type.variables.any((v) => v.isAny))) {
+    model.sharing.shareRecords();
+  }
+  return parameter.isShared || type.isAny ? model.anyType : model.someType;
+}
 
 List<DartType> shapesOf(
   List<TypeParameterElement> parameters,
@@ -51,7 +71,11 @@ List<DartType> ownTypes(
   List<DartType> types,
 ) => [
   for (final (i, t) in types.indexed)
-    shapeOf(parameters[i], t).isSome ? parameters[i].own.type : t,
+    switch (shapeOf(parameters[i], t)) {
+      DartType(isSome: true) => parameters[i].own.type,
+      DartType(isAny: true) => parameters[i].own.any.type,
+      _ => t,
+    },
 ];
 
 InterfaceType withArguments(InterfaceType type, List<DartType> arguments) =>
@@ -207,7 +231,7 @@ bool Function(DartType own) instancesOf(DartType type) {
       returnType: TypeParameterType(:final element),
       :final typeParameters,
     ) =>
-      !typeParameters.contains(element),
+      !element.isAny && !typeParameters.contains(element),
     _ => false,
   };
   return (own) =>

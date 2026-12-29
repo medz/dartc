@@ -381,6 +381,15 @@ void main() {
           'external void f(Object o);',
       'main.dart:1:35: error: not supported yet: ',
     ),
+    (
+      'a class with too many combinations of numbers',
+      'class C<A, B, D>(final Object? value); '
+          'void each(void Function<T>() f) { '
+          'f<int>(); f<double>(); f<bool>(); f<num>(); f<Null>(); f<String>(); } '
+          'void main() => each(<A>() => each(<B>() => each(<D>() => '
+          'print(C<A, B, D>(null).value))));',
+      'main.dart:1:7: error: not supported yet: a class with more than ',
+    ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {
       final program = '${work.path}/program';

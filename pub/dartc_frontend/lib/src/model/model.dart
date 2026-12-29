@@ -4,12 +4,15 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 import 'binding.dart';
 import 'constant.dart';
 import 'elements.dart';
+import 'sharing.dart';
 import 'source.dart';
 import 'types.dart';
 
 /// A program as objects that keep the answers to what is asked more than once.
 /// Only what the translation reaches is made.
-final class Model(final Program program) {
+final class Model(final Program program, [Sharing? sharing]) {
+  final Sharing sharing = sharing ?? Sharing();
+
   Types get types => program.types;
   Declarations get declarations => program.declarations;
   Headers get headers => program.headers;
@@ -125,6 +128,9 @@ final class Model(final Program program) {
 
   /// What static types say in its place where the values are no lanes.
   late final DartType otherType = freshVariable('*', someType).type;
+
+  /// What stands for a type argument that can be one with code of its own too.
+  late final anyType = freshVariable('+').type as TypeParameterType;
 
   late final DartType dynamicType = type(.dynamicType);
   late final DartType voidType = type(.voidType);
