@@ -1,0 +1,54 @@
+# What CONTRIBUTING.md asks of a pull request beside its files: its title, which
+# becomes the commit, the name of its branch and who made its commits. This is
+# not a job of CI, where a new title would start the tests again.
+name: Conventions
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: conventions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The title and the names are of anyone, so they are only values here. A
+      # named shell is one that also fails for what is before a pipe.
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          OWN: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          types='(bench|build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)'
+          failed=0
+          tell() { echo "::error::$1"; failed=1; }
+          [[ "$TITLE" =~ ^$types(\([a-z0-9_-]+\))?!?:\ [^\ ] ]] ||
+            tell 'The title is not like "fix(linker): …". See "Commits and pull requests" in CONTRIBUTING.md.'
+          # A fork names its branches as it likes. Maintained versions have
+          # their own, and so have the fixes that Maintenance takes to them.
+          if [ "$OWN" = true ]; then
+            [[ "$BRANCH" =~ ^($types|release|forward|backport)/[a-z0-9._-]+$ || "$BRANCH" =~ ^v[0-9]+\.[0-9]+$ ]] ||
+              tell 'The branch is not named like "fix/linux-stack-guard".'
+          fi
+          # People make the commits, whatever they use for that. A person can be
+          # called Claude too.
+          commits="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/commits?per_page=100" \
+            --jq '.[] | select(
+                (.commit.author, .commit.committer |
+                  (.email | test("@anthropic\\.com$"; "i")) or
+                  (.name | test("^claude( code)?$"; "i"))),
+                (.commit.message | test("^(claude-session:|co-authored-by:.*(@anthropic\\.com|claude code)|.{0,4}generated (with|by).*claude)"; "im"))
+              ) | .sha[0:8]' | sort -u)"
+          test -z "$commits" ||
+            tell "Claude is an author, the committer or in a trailer of $(echo $commits)."
+          exit $failed
