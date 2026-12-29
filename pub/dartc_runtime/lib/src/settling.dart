@@ -173,17 +173,7 @@ abstract base class _Settling(
     if (reuse) {
       (sized, bytes, given) = _share(sized, wanted, current, youngOnly!);
     }
-    // New objects may use the pages that the program had before, as those cost
-    // nothing more. A part is for what lies too far apart, or the arena would
-    // grow for the chunks each time. A small arena cannot spare much.
-    if (moves) {
-      final used = sized.distance(sized.read(heap, _idle), bytes);
-      final part = sized.shiftedRight(used, 3);
-      final small = sized.less(used, sized.number(_nearNooks * _nook));
-      final apart = sized.choose(small, part, sized.scaled(part, 2));
-      final paid = sized.distance(sized.sum(marked, apart), used);
-      sized.write(heap, _budget, sized.larger(budget, paid));
-    }
+    if (moves) _lend(sized, marked, budget, bytes);
     var finish = reuse ? f.block() : sized;
     if (reuse) {
       _clear(
@@ -211,6 +201,19 @@ abstract base class _Settling(
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
+  }
+
+  /// Lets new objects use the pages that the program had before in the arena of
+  /// so many [bytes], if those are more than its [budget]. They cost nothing
+  /// more. A part is for what lies too far apart, or the arena would grow for the
+  /// chunks each time. A small arena cannot spare much.
+  void _lend(WordBlock b, ValueId marked, ValueId budget, ValueId bytes) {
+    final used = b.distance(b.read(heap, _idle), bytes);
+    final part = b.shiftedRight(used, 3);
+    final small = b.less(used, b.number(_nearNooks * _nook));
+    final apart = b.choose(small, part, b.scaled(part, 2));
+    final paid = b.distance(b.sum(marked, apart), used);
+    b.write(heap, _budget, b.larger(budget, paid));
   }
 
   /// Has the system use large pages for an arena of so many [bytes] from now on,
