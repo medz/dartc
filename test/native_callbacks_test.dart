@@ -33,6 +33,7 @@ void main() {
     'values',
     'resources',
     'shared',
+    'joined',
     'zones',
   ]) {
     test('C calls $name back', () async {

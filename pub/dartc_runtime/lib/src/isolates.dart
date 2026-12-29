@@ -71,6 +71,10 @@ final class IsolateLayout(
 
   /// Who starts its threads.
   required final CallbackThread host,
+
+  /// Where each thread of an executable of Linux has a word of its own, from
+  /// its thread pointer on, if the program needs one.
+  final int? threadWord,
 }) {
   static const _heapStart = 64;
   late final Map<String, int> offsets = {
@@ -361,7 +365,8 @@ final class _IsolateThreads(
   }
 
   /// The top of the new stack has the word that the kernel clears at the end,
-  /// when the stack may be gone.
+  /// when the stack may be gone. What a C library would set up for the word of
+  /// the thread lies right below: the thread pointer of x64 points to itself.
   void _launch(
     WordBuilder f,
     WordBlock open,
@@ -382,13 +387,22 @@ final class _IsolateThreads(
       return (free, spare);
     });
     b.write(block, _stack, stack);
-    final top = b.offset(stack, _isolateStackBytes - 16);
-    b.write(top, 0, block);
-    final thread = b.call(cloneThread, [
-      b.data(symbol(_isolateMain)),
-      top,
-      b.offset(top, 8),
-    ]);
+    final word = b.offset(stack, _isolateStackBytes - 8);
+    final main = b.data(symbol(_isolateMain));
+    final ValueId thread;
+    if (layout.threadWord case final at?) {
+      final top = b.offset(stack, _isolateStackBytes - 48);
+      final pointer = b.offset(top, 16);
+      b
+        ..write(top, 0, block)
+        ..write(pointer, 0, pointer)
+        ..write(pointer, at, b.number(0));
+      thread = b.call(cloneWithPointer, [main, top, word, pointer]);
+    } else {
+      final top = b.offset(stack, _isolateStackBytes - 16);
+      b.write(top, 0, block);
+      thread = b.call(cloneThread, [main, top, word]);
+    }
     b.fork(
       b.less(thread, b.number(0)),
       _freeStack(f, stack, release).edge(),

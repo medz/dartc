@@ -53,7 +53,7 @@ extension on _ElfImage {
     if (!_standalone) {
       segment(dynamic, read | write, layout['dynamic'], align: 8);
     }
-    if (threadBytes != 0) {
+    if (_hasThreadSegment) {
       // The words start with zero, so the file has none.
       segment(thread, read, ElfPart(0, 0, 0), memory: threadBytes, align: 8);
     }

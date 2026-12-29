@@ -243,6 +243,7 @@ final _serviceCalls = {
   protectPages: 3,
   _signalMask: 4,
   cloneThread: 3,
+  cloneWithPointer: 4,
   _findClock: 0,
 };
 

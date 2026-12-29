@@ -30,6 +30,12 @@ const protectPages = Declaration(library: 'system', name: 'protect');
 /// Takes back on Windows what [protectPages] gave. The addresses stay reserved.
 const retirePages = Declaration(library: 'system', name: 'retire');
 const cloneThread = Declaration(library: 'linux', name: 'clone');
+
+/// As [cloneThread], with the thread pointer of the new thread.
+const cloneWithPointer = Declaration(
+  library: 'linux',
+  name: 'cloneWithPointer',
+);
 const mapWorker = Declaration(library: 'linux', name: 'mapWorker');
 const unmapWorker = Declaration(library: 'linux', name: 'unmapWorker');
 const startWorker = Declaration(library: 'linux', name: 'startWorker');
