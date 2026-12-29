@@ -35,6 +35,16 @@ final class _Target(
   bool get comparesBound =>
       bound != null && (bound is _Functions || !_isExtension(element));
 
+  /// Whether the types that an object holds tell it from others, since all
+  /// types share its code.
+  /// [Instantiation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13852-L13881)
+  bool get comparesTypes =>
+      arguments.any((type) => type.isAny) &&
+      (bound == null ? element is! LocalFunctionElement : comparesBound);
+
+  /// Whether two of its objects can be equal.
+  bool get comparesFields => comparesBound || comparesTypes;
+
   /// Whether this holds the address of the object that it is bound to, which
   /// tells it from every other object.
   bool get bindsAddress => switch (bound) {
@@ -205,6 +215,11 @@ final class _Closures(final LibraryMir sources) {
 
   _Target target(_Routine routine, [_Kind? bound]) =>
       _targets[(routine, bound?.key)] ??= () {
+        // Two targets for one function would not be equal.
+        final e = routine.element, model = sources.model;
+        if (routine.shape.contains(model.anyType) && sources._hasOwnTypes(e)) {
+          model.sharing.share([e]);
+        }
         final held = bound != null
             ? [(kind: bound, slot: 0)]
             : [

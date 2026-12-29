@@ -34,18 +34,34 @@ Null int double bool [null, 7, 1.5, true] [null, null] int: 7 (null, 7)
 [true, true, null]
 [(null, 1.5), null]
 [true, true, 1]
+12
+true
+false
+false
 [1, 283, 232, false]
 [true, 20476, 28668]
 true
 [7, 1.5, [true, true], List<bool>, null]
 Future<Null>
+7
+1.5
 [1.5, true, [text, text], List<String>, 7]
 Future<int>
+1.5
+true
 [true, text, [null, null], List<int?>, 1.5]
 Future<double>
+true
+text
 [text, null, [null, null], List<Null>, true]
 Future<bool>
+text
+null
 [null, null, [7, 7], List<int>, text]
 Future<String>
+null
+null
 [null, 7, [1.5, 1.5], List<double>, null]
 Future<int?>
+null
+7

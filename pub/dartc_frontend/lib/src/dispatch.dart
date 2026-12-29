@@ -262,13 +262,13 @@ extension on _Builder {
         : _staticCall(equals, [receiver, other]);
   }
 
-  /// The function values that compare the object they are bound to.
+  /// The function values that compare what they hold.
   List<_Target> get _boundWithEquals {
     final opened = closures.opened;
     return sources._ask(
       () => [
         for (final t in opened.values)
-          if (t.comparesBound) t,
+          if (t.comparesFields) t,
       ],
     );
   }

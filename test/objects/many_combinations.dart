@@ -3,6 +3,7 @@ import 'dart:async';
 /// The nested functions below are called for six types each. That makes more
 /// than a thousand combinations, so they share their code.
 void main() {
+  final kinds = _Kinds(), functions = <Function>{};
   for (var i = 0; i < 6; i++) {
     _pick(i, <A>(A a) {
       _pick(i + 1, <B>(B b) {
@@ -17,6 +18,10 @@ void main() {
             print([a is B, b is int, c is num, own is List<int>, null is D]);
             print([record == (a, b), later(true, d), later(false, d)]);
             print([own.map((x) => (x, c)).last, _give<A>(own).first]);
+            functions
+              ..add(kinds.name<A, B, C, D>)
+              ..add(kinds.name<A, B, C, D>)
+              ..add(kinds.name<A, B, C, A>);
             own[0] = a;
             held.value = b;
             print([
@@ -29,6 +34,10 @@ void main() {
       });
     });
   }
+  print(functions.length);
+  print(functions.contains(kinds.name<int, double, bool, String>));
+  print(functions.contains(kinds.name<num, double, bool, String>));
+  print(functions.contains(_Kinds().name<int, double, bool, String>));
   // Each call has another type, without end.
   _nest<int>(40, 1);
   _double<int>(12, 1);
@@ -44,6 +53,10 @@ void _pick(int i, void Function<T>(T value) use) => switch (i % 6) {
   4 => use<int?>(null),
   _ => use<Null>(null),
 };
+
+class _Kinds() {
+  String name<A, B, C, D>() => '$A $B $C $D';
+}
 
 Iterable<T> _give<T>(List<T> values) sync* {
   yield values.last;
@@ -83,12 +96,23 @@ Future<void> _wait() async {
               yield other;
             }
 
+            Future<T?> last<T>(Stream<T> events, bool Function(T) ends) async {
+              T? last;
+              await for (final e in events) {
+                last = e;
+                if (ends(e)) break;
+              }
+              return last;
+            }
+
             done.add(() async {
               final a2 = await after(a), b2 = await after<B>(b);
               final both = await events(c, c).toList();
               final Future<D> future = after(d);
               print([a2, b2, both, both.runtimeType, await future]);
               print(future.runtimeType);
+              print(await last<A>(events(a, a), (e) => e == a));
+              print(await last<B>(events(b, b), (e) => false));
             }());
           });
         });
