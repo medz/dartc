@@ -72,11 +72,15 @@ final class ConstantExpressions(
     return _isPotential ? .unknown : _failFor(node);
   }
 
-  ConstantId inContext(Node node) {
+  /// The value of [node], where a constant has to be. If it [isMade], it is of
+  /// a constructor that gives a constant also with `new`.
+  ConstantId inContext(Node node, {bool isMade = false}) {
     final around = _isContext;
     _isContext = true;
     try {
-      return valueOf(node);
+      return isMade && _tree.kind(node) == .create
+          ? create(node, Arguments(_tree.rightPlace(node)).values(_tree))
+          : valueOf(node);
     } finally {
       _isContext = around;
     }
@@ -87,8 +91,11 @@ final class ConstantExpressions(
   void _potentially(Node node) {
     final around = _isPotential;
     _isPotential = true;
-    valueOf(node);
-    _isPotential = around;
+    try {
+      valueOf(node);
+    } finally {
+      _isPotential = around;
+    }
   }
 
   ConstantId valueOf(Node node) {
@@ -113,6 +120,19 @@ final class ConstantExpressions(
     final own = _program.members.erased(_inside(type));
     if (value == .unknown || _types.isOpen(own)) return null;
     return _program.algebra.subtypes.isSubtype(_values.typeOf(value), own);
+  }
+
+  /// The default [value] of the parameter above [parameter], which has it too if
+  /// its own type admits that.
+  /// [Super parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/super-parameters/feature-specification.md#L85-L88)
+  ConstantId inherited(Node parameter, ConstantId value) {
+    final type = _body.type(parameter), subtypes = _program.algebra.subtypes;
+    if (subtypes.isSubtype(_values.typeOf(value), type)) return value;
+    if (!subtypes.isSubtype(.nullType, type)) {
+      final text = _program.texts.of(type);
+      _fail(parameter, 'type $text needs a default value');
+    }
+    return .nullValue;
   }
 
   /// A [type] in the body with the type arguments of the instance.

@@ -54,6 +54,15 @@ class Named extends Point<int> {
   final String name;
   const Named(super.x, this.name) : super(y: 0);
 }
+class Wide {
+  final Object? x;
+  const Wide([this.x = 'text']);
+}
+class Narrow extends Wide {
+  const Narrow([int? super.x]);
+  const Narrow.text([String super.x]);
+  Narrow.whole([int super.x]); //! type int needs a default value
+}
 enum Color(final int shade) {
   red(1), blue(2);
 }

@@ -257,11 +257,12 @@ extension on Inference {
     for (var i = 0; i < tree.count(list); i++) {
       final node = tree.itemNode(list, i);
       final own = ParameterParts(tree.rightPlace(node));
-      final isMeant = own.modifiers(tree).has(.named)
-          ? tree.leftName(node) == name
+      final modifiers = own.modifiers(tree);
+      final isMeant = modifiers.has(.named)
+          ? _reader.argumentName(tree.leftName(node), modifiers) == name
           : position++ == index && name == .none;
       if (!isMeant) continue;
-      return !own.byDefault(tree).isNone || own.modifiers(tree).has(.isSuper);
+      return !own.byDefault(tree).isNone || modifiers.has(.isSuper);
     }
     return false;
   }

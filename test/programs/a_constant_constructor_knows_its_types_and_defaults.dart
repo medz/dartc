@@ -31,6 +31,28 @@ class Named extends A {
   const Named({super.s, super.x}) : y = x, t = s, super.named();
 }
 
+// Callers know a parameter that sets a private field without the underscore.
+class Private {
+  final int? _x;
+  const Private({this._x = 8});
+}
+
+class OfPrivate extends Private {
+  final int? y;
+  const OfPrivate({super.x}) : y = x;
+}
+
+// A type that does not admit the value above has null.
+class Wide {
+  final Object? x;
+  const Wide([this.x = 'above']);
+}
+
+class Narrow extends Wide {
+  final int? y;
+  const Narrow([int? super.x]) : y = x;
+}
+
 mixin M {}
 
 class Mixed extends A with M {
@@ -49,5 +71,7 @@ void main() {
   print([const B().y, const B(3).y, const B(null).y, B().y]);
   print([const C().z, const C().y, const C(4).x, C().z]);
   print([const Named().y, const Named().t, const Named(x: null).y, Named().t]);
+  print([const OfPrivate().y, const OfPrivate()._x, OfPrivate().y]);
+  print([const Narrow().y, const Narrow().x, Narrow().y, Narrow().x]);
   print([const D().y, const D().x, const D(6).y, D().y]);
 }

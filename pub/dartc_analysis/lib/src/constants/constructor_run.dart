@@ -131,6 +131,18 @@ final class ConstructorRun(
   Modifiers _modifiersOf(Node parameter) =>
       ParameterParts(_tree.rightPlace(parameter)).modifiers(_tree);
 
+  /// Checks the values that parameters have from the constructor above.
+  void checkDefaults() {
+    for (final node in _all(_parts.parameters(_tree))) {
+      final modifiers = _modifiersOf(node);
+      if (modifiers.has(.isSuper) &&
+          modifiers.has(Modifiers.named | .optional) &&
+          !modifiers.has(.isRequired)) {
+        _defaultOf(node);
+      }
+    }
+  }
+
   /// The value of the [parameter] where nothing is given for it. One with
   /// `super.` can have it from the constructor above.
   ConstantId _defaultOf(Node parameter) {
@@ -150,6 +162,7 @@ final class ConstructorRun(
     final run = ConstructorRun(_values, type, above, const {});
     final isNamed = _modifiersOf(parameter).has(.named);
     final name = _tree.leftName(parameter);
+    final reader = _values.program.headers.readerOf(above);
     var position = [
       for (final node in _all(_parts.parameters(_tree)))
         if (_modifiersOf(node) case final other
@@ -157,10 +170,14 @@ final class ConstructorRun(
           node,
     ].indexOf(parameter);
     for (final node in run._all(run._parts.parameters(run._tree))) {
-      final isIt = run._modifiersOf(node).has(.named)
-          ? isNamed && run._tree.leftName(node) == name
+      final other = run._modifiersOf(node);
+      final isIt = other.has(.named)
+          ? isNamed &&
+                reader.argumentName(run._tree.leftName(node), other) == name
           : !isNamed && position-- == 0;
-      if (isIt) return run._defaultOf(node);
+      if (isIt) {
+        return _expressions.inherited(parameter, run._defaultOf(node));
+      }
     }
     return .nullValue;
   }

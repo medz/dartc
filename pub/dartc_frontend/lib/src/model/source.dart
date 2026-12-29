@@ -193,6 +193,14 @@ final class Source(
   /// The value of [node], where a constant has to be.
   Constant constant(Node node) => model.constant(_constants.inContext(node));
 
+  /// What the call [node] makes of a constructor that gives constants only.
+  Constant made(Node node) =>
+      model.constant(_constants.inContext(node, isMade: true));
+
+  /// The default [value] of the parameter above, if [parameter] has it too.
+  Constant inherited(Node parameter, Constant value) =>
+      model.constant(_constants.inherited(parameter, value.id));
+
   /// The value of [node] if it is one that is known.
   Constant? constantOr(Node node) {
     try {

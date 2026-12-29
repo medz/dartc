@@ -183,6 +183,15 @@ final class FormalParameterElement(
       : ParameterParts(owner.source.tree.rightPlace(node))
             .byDefault(owner.source.tree);
 
+  /// What this is where nothing is given for it, or null if it has no such
+  /// value. One for a constructor above can have it from there.
+  late final Constant? defaultValue = () {
+    if (!byDefault.isNone) return owner.source.constant(byDefault);
+    final value = above?.defaultValue;
+    if (value == null || node.isNone) return value;
+    return owner.source.inherited(node, value);
+  }();
+
   @override
   String toString() => 'parameter $name';
 }

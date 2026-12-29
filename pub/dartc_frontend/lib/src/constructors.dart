@@ -40,11 +40,12 @@ extension on _Builder {
     // The environment is that of the build, also without `const`. That would
     // make other objects of the arguments, so they are constants without it.
     if (c.isExternal &&
+        c.library.isInSdk &&
         c.name.endsWith('Environment') &&
         source
             .values(node)
             .every((a) => source.constantOr(source.named(a).$2) != null)) {
-      return _constant(source.constant(node));
+      return _constant(source.made(node));
     }
     final target = _Routine(c, [
       for (final t in type.typeArguments) scope.resolve(t),
