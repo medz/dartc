@@ -165,8 +165,7 @@ abstract base class _Settling(
     if (features.native) {
       final external = sized.read(heap, _external);
       final more = sized.larger(sized.shiftedRight(external, 1), budget);
-      final limit = sized.sum(external, more);
-      sized.write(heap, _externalLimit, limit);
+      sized.write(heap, _externalLimit, sized.sum(external, more));
     }
     ValueId? given;
     var bytes = sized.larger(current, wanted);
