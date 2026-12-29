@@ -136,6 +136,7 @@ MirFunction _recognized(MirFunction function, {bool asks = false}) {
       expect(defined.containsAll(op.inputs), isTrue, reason: '$v = $op');
     }
     expect(defined.containsAll(b.end.inputs), isTrue, reason: '${b.end}');
+    if (b.end case Catch(:final call)) expect(defined, contains(call));
   }
   return next;
 }
@@ -345,6 +346,8 @@ void main() {
 
   test('the order of bytes turns without any other sum', _expectOrdered);
 
+  test('a call goes away together with its handler', _expectCaught);
+
   test('unlike words are no round', () => _expectKept(_unlikeWords()));
 
   test('a call that may never return is left alone', _expectEndless);
@@ -369,4 +372,26 @@ void _expectOrdered() {
     expect(ops.where((d) => d.$2 is SwapBytes), hasLength(swaps));
     _expectSame(function);
   }
+}
+
+/// Expects that nothing waits for a call that a round does not need.
+void _expectCaught() {
+  final round = _tableRound(), first = round.blocks.single;
+  final word = round.parameters.first, call = ValueId(round.valueLimit);
+  ValueId use(ValueId v) => v == word ? call : v;
+  final next = _recognized(
+    round.withBlocks([
+      BasicBlock(first.id, first.parameters, [
+        (call, StaticCall(_same, [word])),
+      ], Catch(call, Edge(const BlockId(1)), Edge(const BlockId(2)))),
+      BasicBlock(const BlockId(1), const [], [
+        for (final (v, op) in first.definitions) (v, op.withInputs(use)),
+      ], mapTransfer(first.end, use)),
+      BasicBlock(const BlockId(2), const [], const [], Return(word, [word])),
+    ]),
+  );
+  expect(_found(round), {LaneArithmetic.aesRound, LaneArithmetic.takeBytes});
+  final ops = [for (final b in next.blocks) ...b.definitions.map((d) => d.$2)];
+  expect(ops.whereType<StaticCall>(), isEmpty);
+  expect(next.blocks.map((b) => b.end), isNot(contains(isA<Catch>())));
 }
