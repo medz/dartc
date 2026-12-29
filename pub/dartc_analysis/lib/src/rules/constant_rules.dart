@@ -1,6 +1,7 @@
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import '../constants/constant_expressions.dart';
+import '../constants/constructor_run.dart';
 import '../declarations.dart';
 import '../ids.dart';
 import '../program.dart';
@@ -25,6 +26,10 @@ final class ConstantRules(final Program _program) {
       return;
     }
     _Finder(tree, body, _expressionsOf(id, body)).see(_declarations.nodeOf(id));
+    if (kind == .constructor && !modifiers.has(.factory)) {
+      final type = _program.headers.thisType(_declarations.ownerOf(id));
+      ConstructorRun(_program.constants, type, id, const {}).checkDefaults();
+    }
     if (kind == .constructor && _program.members.isConstant(id)) {
       _checkConstructor(id, body);
     } else if (kind == .variable &&
