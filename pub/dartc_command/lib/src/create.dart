@@ -17,8 +17,10 @@ Future<void> createProject(Arguments given, StringSink output) async {
   final root = Directory(place).absolute.uri.normalizePath();
   final called = root.pathSegments.lastWhere((s) => s != '', orElse: () => '');
   final name = called.toLowerCase().replaceAll(RegExp('[^a-z0-9_]+'), '_');
-  // The project needs the package `test`, which cannot be itself.
-  if (!name.startsWith(RegExp('[a-z]')) || name == 'test') {
+  // The project needs the package `test`, which cannot be itself. The others
+  // are no text in YAML.
+  if (!name.startsWith(RegExp('[a-z]')) ||
+      const ['test', 'true', 'false', 'null'].contains(name)) {
     throw UsageError(
       'A project cannot be called "$called". Name another directory, such as '
       'hello.',
@@ -84,9 +86,9 @@ void main(List<String> arguments) {
   write('lib/$name.dart', r'''
 String greeting(String name) => 'Hello, $name!';
 ''');
+  // No line starts with an import of `test`, as if dartc needed it.
   write('test/${name}_test.dart', '''
-import 'package:$name/$name.dart';
-import 'package:test/test.dart';
+import 'package:$name/$name.dart';\nimport 'package:test/test.dart';
 
 void main() {
   test('greets by name', () {

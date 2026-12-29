@@ -354,7 +354,10 @@ Future<void> _created() async {
     for (final it in app.listSync()) it.path.substring(app.path.length + 1),
   ], unorderedEquals(['.gitignore', 'app.dart', 'pubspec.yaml']));
   expect(File('${app.path}/.gitignore').readAsStringSync(), 'mine');
-  expect((await _dartc(['create', 'test'])).$1, 64);
+  for (final name in ['test', 'True', 'null']) {
+    expect((await _dartc(['create', name])).$1, 64, reason: name);
+    expect(Directory('${app.path}/$name').existsSync(), isFalse);
+  }
 }
 
 /// Offers a `package:test` that runs `main` and nothing else.
