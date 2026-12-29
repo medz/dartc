@@ -9,6 +9,10 @@ dynamic
 String
 NSM
 true
+NSM
+NSM
+int String
+Symbol("m") [int, String]
 1
 2
 16
