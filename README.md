@@ -283,8 +283,9 @@ dart run call_math.dart
 
 The caller uses the Dart SDK; the addition runs in the library compiled by dartc.
 
-For a C caller that links a static library and reads an entire batch of results
-as soon as an isolate-backed export returns, see the [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch).
+A library cannot start isolates yet, so `Isolate.run` and `Isolate.spawn` do
+not compile in one. The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
+needs them; dartc 0.7.0 is the last that compiles it.
 
 </details>
 
