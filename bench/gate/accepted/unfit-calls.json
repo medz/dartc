@@ -1,0 +1,6 @@
+{
+  "why": "All functions that a call through dynamic does not fit share the code that throws. fvm builds in 15.0 s where it took 25.7 s, with half the memory, and is 7% smaller. The compiler asks which functions fit in two short functions of its own.",
+  "bytes": {
+    "dartc": 384
+  }
+}
