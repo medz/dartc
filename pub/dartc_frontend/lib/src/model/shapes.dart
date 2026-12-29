@@ -70,6 +70,22 @@ InterfaceType receiverShapeOf(InterfaceType type) => withArguments(type, [
   for (final t in type.typeArguments) isExact(t) ? t : t.model.someType,
 ]);
 
+/// The shape of a method that a function object binds. The code of a mixin for
+/// one argument and that for all would be two functions, but all closurizations
+/// of a method on one object are equal. A layout of memory has only the first.
+/// [Instance methods](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15315-L15326)
+List<DartType> boundShapesOf(
+  List<TypeParameterElement> parameters,
+  List<DartType> types,
+) => [
+  for (final (i, t) in types.indexed)
+    if (parameters[i] case final p
+        when p.owner is MixinElement && !_isLayout(p) && !isExact(t))
+      t.model.someType
+    else
+      shapeOf(parameters[i], t),
+];
+
 /// What [types] tell of the arguments of shared code: each closed type, unless
 /// a record of it has more words there than here.
 List<DartType?> knownOf(List<DartType> types) => [

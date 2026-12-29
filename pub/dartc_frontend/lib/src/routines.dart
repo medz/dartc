@@ -87,6 +87,12 @@ final class _Routine(
       ? of(ownTypes(parameters, shape))
       : this;
 
+  /// The code that a function object of this has, whatever is known of the
+  /// receiver.
+  _Routine get closurized => element.enclosingElement is MixinElement
+      ? of(ownTypes(parameters, boundShapesOf(parameters, types)))
+      : this;
+
   /// The same code for other [types] of the same shape.
   _Routine of(List<DartType> types) => _Routine(
     element,
