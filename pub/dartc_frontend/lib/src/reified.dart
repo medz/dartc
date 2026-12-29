@@ -442,3 +442,73 @@ extension on _Builder {
     }
   }
 }
+
+/// Function objects of one method that code of different kinds made. A mixin's
+/// code for one type argument and its code for all of them each have a target,
+/// and so a class tag, for the same method.
+/// [Instance methods](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15315-L15326)
+extension on _Builder {
+  /// The targets of either list that an object of the other one can equal.
+  Set<_Target> _alike(List<_Target> a, List<_Target> b) {
+    final methods = {for (final t in a) ?t.method}
+        .intersection({for (final t in b) ?t.method});
+    return {
+      ...a.where(b.contains),
+      ...a.followedBy(b).where((t) => methods.contains(t.method)),
+    };
+  }
+
+  /// Whether [a] and [b], objects whose tags [tag] and [other] differ, are the
+  /// same function. Both are then of one method with more than one target.
+  _Typed _equalsAcross(
+    Iterable<_Target> targets,
+    ValueId a,
+    ValueId b,
+    ValueId tag,
+    ValueId other,
+  ) {
+    _Typed same() => _boolean(_define(WordEquals(a, b)));
+    final methods = <(ExecutableElement, _Kind?), List<_Target>>{};
+    for (final t in targets) {
+      if (t.method case final method?) (methods[method] ??= []).add(t);
+    }
+    return methods.values.where((of) => of.length > 1).fold(same, (rest, of) {
+      // Selecting by tag takes them in the order of their tags.
+      of.sort((a, b) => a.tag.compareTo(b.tag));
+      final tags = [for (final t in of) t.tag];
+      return () => _choose(
+        _isAmong(tag, tags),
+        () => _choose(
+          _isAmong(other, tags),
+          () => _boolean(_holdSameAcross(of, (a, tag), (b, other))),
+          same,
+        ),
+        rest,
+      );
+    })();
+  }
+
+  /// Whether two objects of targets [of] one method bind the same receiver and
+  /// give the same types to the method's own parameters.
+  ValueId _holdSameAcross(
+    List<_Target> of,
+    (ValueId, ValueId) left,
+    (ValueId, ValueId) right,
+  ) {
+    var all = _holdSameBound(of.first, left.$1, right.$1)!;
+    for (final place in of.first.ownPlaces) {
+      _Typed type((ValueId, ValueId) object) => _selectByTag(
+        [for (final t in of) (t.tag, t)],
+        () => object.$2,
+        (t, _, _) => .of(
+          sources._typeKind,
+          t.told.contains(place)
+              ? _heldType(object.$1, t, place)
+              : _typeWord(t.arguments[place]),
+        ),
+      );
+      all = _define(IntAnd(all, _equality(type(left), type(right))));
+    }
+    return all;
+  }
+}
