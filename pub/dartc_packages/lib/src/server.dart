@@ -97,8 +97,10 @@ final class Servers(
         as String;
   }
 
-  /// What asks without isolates.
+  /// What asks without isolates. It holds one connection to a server, so the next
+  /// question waits for the answer [_before] it.
   late final _client = Client(Platform.environment);
+  Future<void> _before = Future.value();
 
   Future<Object?> _ask(_Question question) {
     if (!_hasOthers) return _askHere(question);
@@ -113,10 +115,18 @@ final class Servers(
   }
 
   Future<Object?> _askHere(_Question question) async {
+    final before = _before, answered = Completer<void>();
+    _before = answered.future;
+    await before;
     try {
+      if (_isClosed) throw PackageFailure('Nobody waits for this.');
       return await _resultOf(_client, question);
     } on Object catch (failure) {
       throw PackageFailure('$failure');
+    } finally {
+      // Another question can have failed in the meantime.
+      if (_isClosed) _client.close();
+      answered.complete();
     }
   }
 

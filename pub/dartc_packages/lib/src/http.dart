@@ -17,6 +17,7 @@ final class Client(final Map<String, String> _environment) {
     for (final connection in _open.values) {
       connection.close();
     }
+    _open.clear();
   }
 
   /// What a server answers about [uri], or about where that sends to.
