@@ -186,6 +186,18 @@ void main() {
     }
   });
 
+  test('a library for each system can use HTTPS', () async {
+    final work = Directory('.dart_tool').createTempSync('library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    for (final system in ['macos_arm64', 'linux_x64', 'windows_x64']) {
+      final result = await command([
+        ...['build', 'test/library/https.dart', '--emit=object'],
+        ...['--target=$system', '-o', '${work.path}/https.o'],
+      ]);
+      expect(result, (code: 0, output: '', errors: ''), reason: system);
+    }
+  });
+
   for (final kind in LibraryKind.values) {
     test(
       'the end of an export runs what it scheduled or threw, ${kind.name}',

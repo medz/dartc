@@ -20,6 +20,7 @@ void main() {
       ? false
       : 'Build the release libraries with tool/build.dart.';
   test('a build needs at least one thread', _checkThreads);
+  test('the CLI asks a server for packages', _askServer, skip: skip);
   test('the CLI and compiler API use the bundled compiler', () async {
     final directory = Directory.systemTemp.createTempSync('dartc-package-');
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -39,12 +40,8 @@ void main() {
       directory.uri.resolve(Platform.isWindows ? 'hello.exe' : 'hello'),
     );
     final cli = await Process.run(Platform.resolvedExecutable, [
-      'run',
-      'dartc',
-      source.path,
-      '-DCOLOR=green',
-      '-o',
-      executable.path,
+      ...['run', 'dartc', 'build', source.path, '-DCOLOR=green'],
+      ...['-o', executable.path],
     ]);
     expect(cli.exitCode, 0, reason: cli.stderr.toString());
     expect(executable.readAsBytesSync(), program);
@@ -87,6 +84,33 @@ void main() {
   );
 }
 
+/// A server without packages answers the library, which starts no isolates.
+Future<void> _askServer() async {
+  final server = await HttpServer.bind('localhost', 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((request) {
+    request.response
+      ..statusCode = HttpStatus.notFound
+      ..close();
+  });
+  final directory = Directory.systemTemp.createTempSync('dartc-package-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final at = directory.uri;
+  File.fromUri(at.resolve('pubspec.yaml')).writeAsStringSync("""
+name: app
+environment: {sdk: ^3.14.0}
+dependencies:
+  nowhere: {hosted: 'http://localhost:${server.port}', version: any}
+""");
+  final source = File.fromUri(at.resolve('app.dart'))
+    ..writeAsStringSync('void main() {}');
+  final run = await Process.run(Platform.resolvedExecutable, [
+    ...['run', 'dartc', 'build', source.path, '-o', '${source.path}.exe'],
+  ]);
+  expect(run.exitCode, 1);
+  expect(run.stderr, contains('nowhere from http://localhost'));
+}
+
 Future<void> _compareLibraries() async {
   final directory = Directory.systemTemp.createTempSync('dartc-package-');
   addTearDown(() => directory.deleteSync(recursive: true));
@@ -105,7 +129,7 @@ int answer() => 42;
   ]) {
     final file = File.fromUri(directory.uri.resolve('library'));
     final cli = await Process.run(Platform.resolvedExecutable, [
-      ...['run', 'dartc', source.path, '--emit', kind.name],
+      ...['run', 'dartc', 'build', source.path, '--emit', kind.name],
       ...['--target', target.label, '-o', file.path],
     ]);
     expect(cli.exitCode, 0, reason: '${cli.stderr}');

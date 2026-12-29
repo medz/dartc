@@ -9,11 +9,14 @@ import 'dart:typed_data';
 
 import 'failure.dart';
 
+/// Whether the program can start isolates. A library that dartc compiles cannot.
+const _hasOthers = bool.fromEnvironment('dartc.isolates', defaultValue: true);
+
 /// Asks the system whether [certificates], that of the server [host] first, or of
 /// a client if that is null, are to be trusted at the time [now].
 ///
 /// Windows loads a root only when somebody needs it. That can take long, so it
-/// happens in an isolate, and only if no root is there.
+/// happens in an isolate if there can be one, and only if no root is there.
 FutureOr<TlsFailure?> judgeByWindows(
   List<Uint8List> certificates,
   String? host,
@@ -21,9 +24,8 @@ FutureOr<TlsFailure?> judgeByWindows(
 ) {
   final (:failure, :lacksRoot) = _judge(certificates, host, now, loads: false);
   if (!lacksRoot) return failure;
-  return Isolate.run(
-    () => _judge(certificates, host, now, loads: true).failure,
-  );
+  TlsFailure? judge() => _judge(certificates, host, now, loads: true).failure;
+  return _hasOthers ? Isolate.run(judge) : judge();
 }
 
 /// Why the system does not trust the other side, if so, and whether it might after
