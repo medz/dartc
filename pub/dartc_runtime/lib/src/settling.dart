@@ -161,7 +161,19 @@ abstract base class _Settling(
     if (moves) _judge(due, before, marked);
     due.jump(sized);
 
-    sized.write(heap, _budget, budget);
+    // New objects may use the pages that the program had before, as those cost
+    // nothing more. A part is for what lies too far apart, or the arena would
+    // grow for the chunks each time. A small arena cannot spare much.
+    var usable = budget;
+    if (moves) {
+      final used = sized.distance(sized.read(heap, _idle), current);
+      final part = sized.shiftedRight(used, 3);
+      final small = sized.less(used, sized.number(_nearNooks * _nook));
+      final apart = sized.choose(small, part, sized.scaled(part, 2));
+      final paid = sized.distance(sized.sum(marked, apart), used);
+      usable = sized.larger(budget, paid);
+    }
+    sized.write(heap, _budget, usable);
     if (features.native) {
       final external = sized.read(heap, _external);
       final more = sized.larger(sized.shiftedRight(external, 1), budget);
