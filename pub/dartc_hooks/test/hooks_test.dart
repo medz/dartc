@@ -234,6 +234,7 @@ void main() {
   _configurations();
   _compilers();
   _outputs();
+  _versions();
   _refusals();
 }
 
@@ -489,34 +490,7 @@ void _outputs() {
   });
 }
 
-void _refusals() {
-  test('what dartc cannot place is refused', () async {
-    for (final (mode, told) in [
-      (
-        'StaticLinking',
-        '"package:other/b.dart" has a link mode "static", which',
-      ),
-      (
-        'LookupInExecutable',
-        'other: Not supported yet: LookupInExecutable for package:other/b.dart.',
-      ),
-    ]) {
-      await _workspace({
-        'other': _bundles.replaceFirst('DynamicLoadingBundled', mode),
-      });
-      await expectLater(
-        _run(),
-        throwsA(
-          isA<AssetFailure>().having(
-            (failure) => failure.message,
-            'message',
-            contains(told),
-          ),
-        ),
-      );
-    }
-  });
-
+void _versions() {
   for (final (version, uses) in [
     ('3.1.0', 'hooks 3.1.0'),
     (null, 'no known version of hooks'),
@@ -555,6 +529,35 @@ void _refusals() {
     File('${work.path}/fails/hook/build.dart').deleteSync();
     _setVersions((_, _) => null);
     expect((await _run()).supplies, isEmpty);
+  });
+}
+
+void _refusals() {
+  test('what dartc cannot place is refused', () async {
+    for (final (mode, told) in [
+      (
+        'StaticLinking',
+        '"package:other/b.dart" has a link mode "static", which',
+      ),
+      (
+        'LookupInExecutable',
+        'other: Not supported yet: LookupInExecutable for package:other/b.dart.',
+      ),
+    ]) {
+      await _workspace({
+        'other': _bundles.replaceFirst('DynamicLoadingBundled', mode),
+      });
+      await expectLater(
+        _run(),
+        throwsA(
+          isA<AssetFailure>().having(
+            (failure) => failure.message,
+            'message',
+            contains(told),
+          ),
+        ),
+      );
+    }
   });
 
   test('a failing hook is reported with what it wrote', () async {
