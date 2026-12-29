@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:ffi';
 
 /// The nested functions below are called for six types each. That makes more
 /// than a thousand combinations, so they share their code.
 void main() {
-  final kinds = _Kinds(), functions = <Function>{};
+  final kinds = _Kinds(), functions = <Function>{}, casts = <Type>{};
   for (var i = 0; i < 6; i++) {
     _pick(i, <A>(A a) {
       _pick(i + 1, <B>(B b) {
@@ -22,6 +23,11 @@ void main() {
               ..add(kinds.name<A, B, C, D>)
               ..add(kinds.name<A, B, C, D>)
               ..add(kinds.name<A, B, C, A>);
+            casts
+              ..add(_cast<_Small, A, B, C, D>(nullptr))
+              ..add(_cast<_Large, A, B, C, D>(nullptr));
+            print(_count<List<int>, A, B, C, D>([1, 2]));
+            print(_count<Set<int>, A, B, C, D>({3}));
             own[0] = a;
             held.value = b;
             print([
@@ -35,6 +41,7 @@ void main() {
     });
   }
   print(functions.length);
+  print(casts);
   print(functions.contains(kinds.name<int, double, bool, String>));
   print(functions.contains(kinds.name<num, double, bool, String>));
   print(functions.contains(_Kinds().name<int, double, bool, String>));
@@ -56,6 +63,27 @@ void _pick(int i, void Function<T>(T value) use) => switch (i % 6) {
 
 class _Kinds() {
   String name<A, B, C, D>() => '$A $B $C $D';
+}
+
+final class _Small extends Struct {
+  @Int8()
+  external int value;
+}
+
+final class _Large extends Struct {
+  @Int64()
+  external int value;
+}
+
+Type _cast<T extends Struct, A, B, C, D>(Pointer<Never> from) =>
+    from.cast<T>().runtimeType;
+
+int _count<T extends Iterable<int>, A, B, C, D>(T values) {
+  var count = 0;
+  for (final v in <T>[values, values]) {
+    count += v.length;
+  }
+  return count;
 }
 
 Iterable<T> _give<T>(List<T> values) sync* {

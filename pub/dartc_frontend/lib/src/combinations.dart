@@ -194,9 +194,15 @@ extension on _Builder {
     (types) => use(objects.own(name, types)),
   );
 
-  /// [args] as the parameters of [target] take them.
-  List<_Typed> _argumentsFor(_Routine target, List<_Typed> args) => [
-    for (var i = 0; i < args.length; i++)
-      _refined(args[i], target.typeOf(target.element.formalParameters[i])),
-  ];
+  /// [args] as the parameters of [target] take them. A receiver comes first.
+  List<_Typed> _argumentsFor(_Routine target, List<_Typed> args) {
+    final parameters = target.element.formalParameters;
+    final first = args.length - parameters.length;
+    return [
+      for (var i = 0; i < args.length; i++)
+        i < first
+            ? args[i]
+            : _refined(args[i], target.typeOf(parameters[i - first])),
+    ];
+  }
 }
