@@ -55,6 +55,27 @@ The native compiler is self-contained. Neither it nor the executables it produce
 
 </details>
 
+### In GitHub Actions
+
+This repository is also an action, which installs dartc on Linux, macOS and Windows runners and adds it to the `PATH`:
+
+```yaml
+steps:
+  - uses: actions/checkout@v6
+  - uses: medz/dartc@v0.10.0
+  - run: dartc build hello.dart -o hello
+```
+
+It installs the release that its tag names. At a branch or a commit it installs the latest release, unless `version` names one:
+
+```yaml
+  - uses: medz/dartc@main
+    with:
+      version: v0.9.4
+```
+
+Releases before 0.10.0 are not actions themselves; install them with `version`, as above.
+
 ### With the Dart SDK
 
 Run the latest release once, without installing it:

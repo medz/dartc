@@ -1,10 +1,11 @@
 name: Install
 
 # The install scripts are served from main to anyone who runs the line on a
-# release page, so a change of them installs the latest release on every system.
+# release page, and action.yml runs them in the workflows of others, so a change
+# of them installs the latest release on every system.
 on:
   pull_request:
-    paths: [install.sh, install.ps1, .github/workflows/install.yml]
+    paths: [action.yml, install.sh, install.ps1, .github/workflows/install.yml]
 
 permissions:
   contents: read
@@ -26,6 +27,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: ./
+      - run: dartc --help
+      - uses: ./
+        with:
+          version: v0.9.3
+      - shell: bash
+        run: test "$(dartc --version)" = 'dartc 0.9.3'
       - if: runner.os != 'Windows'
         run: |
           export HOME="$RUNNER_TEMP/home"
