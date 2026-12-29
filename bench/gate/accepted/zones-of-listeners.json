@@ -1,0 +1,7 @@
+{
+  "why": "The function of a native listener runs in the zone that made it, through a function that the zone binds. It ran in the root zone before. The programs that the gate measures are the same.",
+  "fixes": "#1016",
+  "bytes": {
+    "dartc": 72
+  }
+}

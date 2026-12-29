@@ -17,6 +17,7 @@ static int near(double actual, double expected) {
 static int invalid(double x) { return x != x; }
 
 int main(void) {
+  collectNothing();
   // Truncated and Euclidean residues differ for negative dividends
   // including exact multiples. Cover both ends of the exponent range.
   if (bits(residue(-4, 2)) != bits(-0.0) || bits(modulo(-4, 2)) != 0 ||

@@ -86,14 +86,13 @@ final _callbacks = Table<_Callback>();
 _Callback _callbackAt(int index) => _callbacks[index]!;
 
 final class _Listener(
-  /// Reads the arguments in a message.
-  final int _reader,
-  final Function _function,
+  /// Calls the function with the arguments in a message.
+  final void Function(int message) _onMessage,
 ) extends Receiver {
   Trampoline? _trampoline;
 
   @override
-  void receive(int message) => _deliver(_reader, _function, message);
+  void receive(int message) => _onMessage(message);
 
   @override
   void onClosed() => _trampoline!.close();
@@ -138,7 +137,12 @@ NativeCallable<T> _openListener<T extends Function>(
   int reader,
   int code,
 ) {
-  final listener = _Listener(reader, function);
+  // A message comes to the event loop, but the function belongs to this zone.
+  final listener = _Listener(
+    Zone.current.bindUnaryCallbackGuarded(
+      (message) => _deliver(reader, function, message),
+    ),
+  );
   final index = addReceiver(listener);
   final trampoline = Trampoline.open(code, index, mailboxForC());
   listener._trampoline = trampoline;
