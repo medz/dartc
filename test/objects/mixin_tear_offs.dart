@@ -7,7 +7,7 @@ mixin _Listens<T> {
   void changed() {}
   void other() {}
   U typed<U>(U value) => value;
-  void pair<U, V>() {}
+  List<Type> pair<U, V>() => [T, U, V];
 
   void listen() => _listeners.add(changed);
 
@@ -61,13 +61,15 @@ void main() {
 /// A generic method is another function than what it gives for some types.
 void _compareGeneric(_OfA a) {
   final Object generic = a.pair, other = a.other;
-  final void Function() ints = a.pair<int, int>;
+  final List<Type> Function() ints = a.pair<int, int>;
   print([generic == a.pair, generic == ints, ints == generic]);
   print([ints == a.pair<int, int>, ints == a.pair<int, num>]);
   print([ints == other, other == ints, generic == other, other == generic]);
-  final Object texts = a.pair<String, _A>;
+  final List<Type> Function() texts = a.pair<String, _A>;
   print([texts == a.pair<String, _A>, texts == a.pair<_A, String>]);
   print([texts == generic, texts == ints]);
+  final open = generic as List<Type> Function<U, V>();
+  print([open<int, _B>(), ints(), texts()]);
 }
 
 /// A mixin that a class has twice has two of each method.
@@ -93,4 +95,6 @@ void _compareFunctions(_OfA a, _OfB b) {
   print([number == a.typed<int>, number == b.typed<int>]);
   final open = _kept['a open']! as _A Function(_A);
   print([open == a.typed<_A>, open == b.typed<_A>]);
+  final own = _A();
+  print([number(3), open(own) == own]);
 }
