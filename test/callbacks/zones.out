@@ -1,0 +1,11 @@
+call 1 in called
+call 2 in called
+sent
+message 3 in created
+after 3 in created
+caught Bad state: 3
+message 4 in created
+after 4 in created
+message 5 in created
+after 5 in created
+caught Bad state: 5
