@@ -1,0 +1,7 @@
+{
+  "why": "Functions made from one generic function are equal exactly if their type arguments are. Where these are not numbers, the comparison now reads them. petitparser grows by 256 bytes for that and dartdoc by 264.",
+  "fixes": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13852-L13881",
+  "bytes": {
+    "dartc": 144
+  }
+}
