@@ -3,6 +3,13 @@ import 'dart:math';
 
 import 'package:dartc/interop.dart';
 
+import '../support/no_collector.dart'
+    if (dart.library.dartc.collector) 'dart:dartc.collector';
+
+/// This library has no heap that a collection could free.
+@Export<Void Function()>(symbol: 'collectNothing')
+void collectNothing() => collectNext();
+
 @Export<Double Function(Double)>(symbol: 'sine')
 double sine(double x) => sin(x);
 

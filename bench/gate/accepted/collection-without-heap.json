@@ -1,0 +1,7 @@
+{
+  "why": "A request for a collection becomes nothing in a program without a heap. The build failed without that, for want of a function of the collector. The programs that the gate measures are the same.",
+  "fixes": "#1025",
+  "bytes": {
+    "dartc": 584
+  }
+}
