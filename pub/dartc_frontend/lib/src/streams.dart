@@ -7,18 +7,15 @@ extension on _Builder {
     final element = [_elementOf(model.streamElement)];
     if (sources._parts[id] == null) {
       final values = _beginWithin(types);
-      final stream = objects.own('_GeneratedStream', element);
+      final stream = _classLike('_GeneratedStream', element.single);
       final kind = _fieldNamed(stream, '_body').kind as _Suspended;
       final call = _activate(.body, id, values, kind);
       _exit(_as(_createOwn('_GeneratedStream', element, [call]), _result));
       return _finish(id);
     }
     _last = types.last.lanes.length;
-    final generator = objects.own('_Generator', element);
-    _generator = _parameters(
-      types,
-      _Value.nullValue,
-    ).last.as(_Instances([generator]));
+    final generator = _kindOfOwn('_Generator', element.single);
+    _generator = _parameters(types, _Value.nullValue).last.as(generator);
     _body();
     return _finish(id);
   }
@@ -55,9 +52,10 @@ extension on _Builder {
 
   /// Returns if the listener of the `async*` function has canceled.
   void _goOnUnlessCanceled() {
-    final canceled = _readOwn(_generator!, '_isOver');
+    final element = _elementOf(model.streamElement);
+    final canceled = _isOver(_generator!, '_Generator', element);
     final leave = _block(), stay = _block();
-    _current.end = Branch(canceled.word, Edge(leave.id), Edge(stay.id));
+    _current.end = Branch(canceled, Edge(leave.id), Edge(stay.id));
     _current = leave;
     _exit(_null);
     _current = stay;
@@ -68,6 +66,15 @@ extension on _Builder {
     final cls = (object.kind as _Instances).classes.single;
     return _readField(object.word, _fieldNamed(cls, name));
   }
+
+  /// Whether no more events come to [subscription], an object of the libraries'
+  /// class [name] for events of [type].
+  ValueId _isOver(_Typed subscription, String name, DartType type) => _withOwn(
+    name,
+    type,
+    model.boolType,
+    (cls) => _readField(subscription.word, _fieldNamed(cls, '_isOver')),
+  ).word;
 
   /// [Asynchronous for-in](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18585-L18682)
   /// Runs [body] for each of the [events]. The subscription is paused while
@@ -102,7 +109,7 @@ extension on _Builder {
           // There is an event unless the stream is over. Only then the future
           // tells whether the loop ends or throws.
           final more = _choose(
-            _readOwn(all, '_isOver').word,
+            _isOver(all, '_LoopEvents', element),
             () => _callOwn('_received', [model.boolType], [done]),
             () => _flag(true),
           );
@@ -110,7 +117,7 @@ extension on _Builder {
         },
       ),
       () {
-        _choose(_readOwn(all, '_isOver').word, () => _null, () {
+        _choose(_isOver(all, '_LoopEvents', element), () => _null, () {
           final canceled = _send(
             all,
             _message(.method, 'cancel'),

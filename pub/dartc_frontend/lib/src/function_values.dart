@@ -94,8 +94,21 @@ extension on _Builder {
   }
 
   /// A function without a context. Naming it twice gives the same object.
-  _Typed _code(_Routine routine) =>
-      _functionObject(closures.target(routine), routine.types, const []);
+  _Typed _code(_Routine routine) {
+    final target = closures.target(routine), types = routine.types;
+    for (var i = 0; i < types.length; i++) {
+      final type = types[i];
+      if (type is! TypeParameterType || !type.isAny) continue;
+      if (routine.parameters[i].isShared) continue;
+      return _perType(
+        type.element,
+        types,
+        closures._typeOf(routine),
+        (types) => _code(routine.of(types)),
+      );
+    }
+    return _functionObject(target, types, const []);
+  }
 
   /// A non-generic function from a generic one, which it holds unless the
   /// types alone tell it from others.
@@ -390,7 +403,7 @@ extension on _Builder {
     if (!a.isOpen && !b.isOpen) {
       final common = a.targets.where(b.targets.contains);
       if (common.isEmpty && !(a.nullable && b.nullable)) return _literal(0);
-      if (common.every((t) => !t.comparesBound)) return same();
+      if (common.every((t) => !t.comparesFields)) return same();
     }
     return _defer(
       Declaration(library: 'dartc:functions', name: '${a.key} == ${b.key}'),
@@ -426,6 +439,7 @@ extension on _Builder {
           (
             t.tag,
             (
+              tag: t.comparesTypes && t.bound == null ? t.tag : null,
               compares: t.comparesBound,
               kind: t.comparesBound && !t.bindsAddress ? t.bound : null,
             ),
@@ -433,7 +447,8 @@ extension on _Builder {
       ],
       () => _define(ClassTag(function.word)),
       (bound, _, _) {
-        final (:compares, :kind) = bound;
+        final (:tag, :compares, :kind) = bound;
+        if (tag != null) return _integer(_tagNumber(tag));
         if (kind != null) {
           final core = model.objectType.element.library;
           final hash = core.getTopLevelFunction('identityHashCode')!;
@@ -453,13 +468,15 @@ extension on _Builder {
   /// [targets] are the ones that both can have.
   _Typed _boundEquals(ValueId a, ValueId b, Iterable<_Target> targets) {
     _Typed same() => _boolean(_define(WordEquals(a, b)));
-    final byKind = <_Kind?, List<int>>{};
-    for (final t in targets) {
-      if (t.comparesBound) {
-        (byKind[t.bindsAddress ? null : t.bound] ??= []).add(t.tag);
-      }
+    // One target stands for all that hold the same and no types.
+    final alike = <_Kind?, List<int>>{}, first = <int, _Target>{};
+    for (final t in targets.where((t) => t.comparesFields)) {
+      final kind = t.bindsAddress ? null : t.bound;
+      final tags = t.comparesTypes ? <int>[] : alike[kind] ??= [];
+      if (tags.isEmpty) first[t.tag] = t;
+      tags.add(t.tag);
     }
-    if (byKind.isEmpty) return same();
+    if (first.isEmpty) return same();
     return _choose(
       _define(IntOr(_define(IsNull(a)), _define(IsNull(b)))),
       same,
@@ -467,29 +484,41 @@ extension on _Builder {
         final tag = _define(ClassTag(a));
         return _choose(
           _define(WordEquals(tag, _define(ValueTag(b, _tags)))),
-          () => byKind.entries.fold(
-            same,
-            (rest, group) =>
-                () => _choose(
-                  _isAmong(tag, group.value),
-                  () => _boolean(switch (group.key) {
-                    null => _define(
-                      WordEquals(
-                        _define(ReadField(a, 0, reference: true)),
-                        _define(ReadField(b, 0, reference: true)),
-                      ),
-                    ),
-                    final kind => _identical(
-                      _inFields(a, kind, 0),
-                      _inFields(b, kind, 0),
-                    ),
-                  }),
-                  rest,
-                ),
-          )(),
+          () => first.values.fold(same, (rest, t) {
+            final kind = t.bindsAddress ? null : t.bound;
+            final tags = t.comparesTypes ? [t.tag] : alike[kind]!;
+            return () => _choose(
+              _isAmong(tag, tags),
+              () => _boolean(_holdSame(t, a, b)),
+              rest,
+            );
+          })(),
           same,
         );
       },
     );
+  }
+
+  /// Whether [a] and [b], two objects of [target], hold the same.
+  ValueId _holdSame(_Target target, ValueId a, ValueId b) {
+    ValueId? all;
+    if (target.bindsAddress) {
+      all = _define(
+        WordEquals(
+          _define(ReadField(a, 0, reference: true)),
+          _define(ReadField(b, 0, reference: true)),
+        ),
+      );
+    } else if (target.bound case final kind?) {
+      all = _identical(_inFields(a, kind, 0), _inFields(b, kind, 0));
+    }
+    for (final (i, type) in target.arguments.indexed) {
+      if (!type.isAny) continue;
+      _Typed held(ValueId object) =>
+          .of(sources._typeKind, _heldType(object, target, i));
+      final one = _equality(held(a), held(b));
+      all = all == null ? one : _define(IntAnd(all, one));
+    }
+    return all!;
   }
 }

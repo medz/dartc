@@ -26,8 +26,10 @@ extension on LibraryMir {
     TypeParameterType(:final element) => _variableKind(element, type),
   };
 
-  /// A type parameter that code shares never stands for a scalar.
+  /// A type parameter that code shares stands for a scalar only if it says
+  /// that it can be any.
   _Kind _variableKind(TypeParameterElement v, DartType type) {
+    if (v.isAny && admitsScalars(v.bound)) return _Value.managed;
     final nullable = type.isNullable;
     return switch (_declared(v.bound)) {
       final _Instances kind => nullable ? kind.orNull : kind,
@@ -69,7 +71,8 @@ extension on LibraryMir {
     }
     if (_isPrimitive(type.element)) {
       if (type.element.name == 'Storage') {
-        return nullable
+        // How that holds a value depends on the type.
+        return nullable || type.typeArguments.single.isAny
             ? null
             : _Storage.of(_declared(type.objectShape.typeArguments.single));
       }
@@ -198,7 +201,7 @@ extension on LibraryMir {
   ) {
     if (type.element is ExtensionTypeElement) return null;
     final own = scope.resolve(type) as InterfaceType;
-    if (!c.isFactory) return own;
+    if (!c.isFactory) return _told(own);
     if (depth == 4) return null;
     return _creationIn(_Routine(c, own.typeArguments), depth + 1);
   }
@@ -233,9 +236,13 @@ extension on LibraryMir {
         : own.isDartCoreMap
         ? '_HashMap'
         : '_HashSet';
-    return scope.resolve(_objects.ownType(name, own.typeArguments))
-        as InterfaceType;
+    final made = _objects.ownType(name, own.typeArguments);
+    return _told(scope.resolve(made) as InterfaceType);
   }
+
+  /// [made], or null if only running code can tell the class that this is.
+  InterfaceType? _told(InterfaceType made) =>
+      made.typeArguments.any((t) => t.isAny) ? null : made;
 
   /// What a field or a captured variable of [type] holds, or a field that
   /// always holds the object [made].

@@ -84,22 +84,23 @@ extension on _Builder {
   MirFunction generator(Declaration id, List<_Kind> types) {
     final part = sources._parts[id];
     if (part != null) _last = types.last.lanes.length;
-    final element = [_elementOf(model.iterableElement)];
-    final iterable = objects.own('GeneratedIterable', element);
-    final iterator = objects.own('GeneratedIterator', element);
+    final type = _elementOf(model.iterableElement);
+    final iterable = _classLike('GeneratedIterable', type);
+    final iterator = _classLike('GeneratedIterator', type);
     final calls = _fieldNamed(iterator, '_body').kind as _Suspended;
     final starts = _fieldNamed(iterable, '_start').kind as _Suspended;
     switch (part) {
       case null:
         final values = _beginWithin(types);
         final start = _activate(.start, id, values, starts);
-        _exit(_as(_createOwn('GeneratedIterable', element, [start]), _result));
+        _exit(_as(_createOwn('GeneratedIterable', [type], [start]), _result));
       case .start:
         final values = _beginWithin(types, calls);
         final arguments = values.sublist(0, values.length - 1);
         _exit(_activate(.body, id, arguments, calls));
       case .body:
-        _iterator = _parameters(types, _Value.boolean).last.as(iterator.kind);
+        final last = _parameters(types, _Value.boolean).last;
+        _iterator = last.as(_kindOfOwn('GeneratedIterator', type));
         _body();
     }
     return _finish(id);
@@ -112,7 +113,7 @@ extension on _Builder {
   bool _yield(Node node) {
     final type = _elementOf(model.iterableElement);
     if (source.kind(node) == .yielding) {
-      _suspendWith(_evaluated(source.left(node), type));
+      _suspendWith(_evaluated(source.left(node), type), type);
       return false;
     }
     final own = scope.resolve(_typeOf(source.left(node)));
@@ -123,7 +124,7 @@ extension on _Builder {
     );
     if (own is InterfaceType && own.element != model.iterableElement) {
       return _eachOf(node, elements, own, (value, own) {
-        _suspendWith(_checked(type, value, own: own));
+        _suspendWith(_checked(type, value, own: own), type);
         return false;
       });
     }
@@ -135,22 +136,24 @@ extension on _Builder {
   /// that ends. Only an object of the same class has one that writes elements
   /// as this one does.
   void _yieldAll(_Typed elements, DartType type) {
-    final tag = _tagNumber(objects.own('GeneratedIterable', [type]).tag);
-    final isGenerated = _define(WordEquals(_tagOf(elements), tag));
-    _callOwn(
-      '_enterBody',
-      [type],
-      [_iterator!, elements, .of(_Value.boolean, isGenerated)],
-    );
+    final isGenerated = _withOwn('GeneratedIterable', type, model.boolType, (
+      cls,
+    ) {
+      final tag = _tagNumber(cls.tag);
+      return _boolean(_define(WordEquals(_tagOf(elements), tag)));
+    });
+    _callOwn('_enterBody', [type], [_iterator!, elements, isGenerated]);
     _define(Suspend(_literal(0), toOne: true));
     _callOwn('_throwFailure', [type], [_iterator!]);
   }
 
-  void _suspendWith(_Typed value) {
-    final iterator = _iterator!;
-    final cls = (iterator.kind as _Instances).classes.single;
-    final current = _fieldNamed(cls, '_current');
-    _writeField(iterator.word, current, _as(value, current.kind));
+  /// Gives the iterator the next element, a [value] of [type].
+  void _suspendWith(_Typed value, DartType type) {
+    _withOwn('GeneratedIterator', type, type, (cls) {
+      final current = _fieldNamed(cls, '_current');
+      _writeField(_iterator!.word, current, _as(value, current.kind));
+      return value;
+    });
     _define(Suspend(_literal(1), toOne: true));
   }
 
@@ -202,8 +205,8 @@ extension on _Builder {
     }
     _last = types.last.lanes.length;
     final result = _declared(_futureType) ?? (throw const _OutsideSlice());
-    final future = objects.own('_Future', [_futureType]);
-    _future = _parameters(types, result).last.as(future.kind);
+    final future = _kindOfOwn('_Future', _futureType);
+    _future = _parameters(types, result).last.as(future);
     _body();
     return _finish(id, results: const [.pointer]);
   }

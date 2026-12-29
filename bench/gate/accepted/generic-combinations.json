@@ -1,0 +1,7 @@
+{
+  "why": "A program whose functions have more than 160 combinations of numbers as type arguments is read again with one body for all types. Before, its build took all memory or had no end. No other program changes. Of the growth, 13 KB are in the front end: 1.8 for making objects by the type that runs, 1.7 for counting, 1.6 for the equality of functions that share code, 1.4 for async and generator functions, 1.0 for the types that reach each parameter, and the rest where code asks what a type parameter stands for. 1.7 KB are dispatch, 0.9 stack maps and 0.8 the loop that reads again.",
+  "fixes": "Approved on 2026-12-29: at most 17,500 bytes.",
+  "bytes": {
+    "dartc": 17252
+  }
+}

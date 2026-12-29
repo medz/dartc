@@ -429,6 +429,10 @@ final class _UnmodifiableList<E> extends _List<E>
   }
 }
 
+/// What a list literal begins with in code that all types share, where only a
+/// call tells the class of the list.
+List<E> _emptyList<E>() => [];
+
 /// How much room a list literal makes for [elements] before it adds them.
 int _countOf(Iterable<Object?> elements) =>
     elements is _List<Object?> ? elements._length : 0;

@@ -12,7 +12,8 @@ const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
 Usage: dartc-build --checkout=<path> [--with=<dartc>]
-       [--release[=<target>]] [--for-tests] [--stress=<chunks>] [output]
+       [--release[=<target>]] [--for-tests] [--stress=<chunks>]
+       [--shares=types|records|all] [output]
 
 Builds dartc with the given dartc, as one program that needs no other files,
 at output (build/dartc, or build/dartc.exe on Windows). Without one, the
@@ -27,6 +28,10 @@ that looks like an object behind. That is a test of the collector, and slow. Wit
 one chunk of new objects a program collects at each allocation, with 32 it still
 gets something done. The dartc that this builds does so itself only if the given
 one was built with --stress too.
+
+With --shares, what dartc builds shares code as if it had too many combinations
+of type arguments: the functions do for all types, the records of numbers have
+none of their own, or both. That is a test of what few programs need.
 
 With --release, it archives the compiler for every target that runs it, or for
 the given one, with xz and builds its shared library:
@@ -49,21 +54,20 @@ Future<void> main(List<String> arguments) async {
   ];
   final options = arguments.where((a) => a.startsWith('--release')).length;
   final forTests = arguments.contains('--for-tests');
-  final stresses = values('--stress=');
+  final stresses = values('--stress='), shares = values('--shares=');
   final rest = [
     for (final a in arguments)
       if (!a.startsWith('--')) a,
   ];
-  final given = [...seeds, ...stresses, ...rest];
+  final given = [...seeds, ...stresses, ...shares, ...rest];
   if (checkouts.length != 1 ||
       checkouts.single.isEmpty ||
-      seeds.length > 1 ||
       seeds.firstOrNull == '' ||
-      rest.length > 1 ||
       options > 1 ||
       options == 1 && releases.isEmpty ||
-      (forTests || stresses.isNotEmpty) && options > 0 ||
-      stresses.length > 1 ||
+      (forTests || stresses.isNotEmpty || shares.isNotEmpty) && options > 0 ||
+      !const {'', 'types', 'records', 'all'}.contains(shares.join()) ||
+      [seeds, stresses, rest].any((given) => given.length > 1) ||
       stresses.any((chunks) => (int.tryParse(chunks) ?? 0) < 1) ||
       1 + given.length + options + (forTests ? 1 : 0) != arguments.length) {
     stderr.writeln(_usage);
@@ -101,6 +105,7 @@ Future<void> main(List<String> arguments) async {
     ..._definitions,
     if (forTests) '--enable-asserts',
     for (final chunks in stresses) '-Ddartc.stress=$chunks',
+    for (final what in shares) '-Ddartc.shares=$what',
     ...['-o', output],
   ]);
   if (releases.isNotEmpty) {

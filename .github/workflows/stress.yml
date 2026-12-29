@@ -39,6 +39,25 @@ jobs:
           test/programs_test.dart test/language_test.dart test/iteration_test.dart
           test/isolate_test.dart test/native_callbacks_test.dart
 
+  # The code that types share once a program has too many combinations of them,
+  # which few programs do. test/objects compares texts of types, and those of
+  # generic functions with the bound Never differ there.
+  combinations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DARTC: ${{ github.workspace }}/build/dartc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart tool/build.dart --checkout=. --for-tests --shares=all build/dartc
+      - run: >-
+          dart test --concurrency=4 test/programs_test.dart test/language_test.dart
+          test/library_test.dart test/iteration_test.dart test/isolate_test.dart
+
   # One large program whose isolates and marking threads run at the same time. It
   # is on ARM64, where another thread can see writes in another order.
   compiler:
@@ -62,7 +81,7 @@ jobs:
 
   # Only this may write, and it runs nothing of what was built.
   issue:
-    needs: [programs, compiler]
+    needs: [programs, combinations, compiler]
     if: ${{ always() && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -73,7 +92,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       LABEL: fails under stress
-      PASSED: ${{ needs.programs.result == 'success' && needs.compiler.result == 'success' }}
+      PASSED: >-
+        ${{ needs.programs.result == 'success' &&
+        needs.combinations.result == 'success' &&
+        needs.compiler.result == 'success' }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - run: |

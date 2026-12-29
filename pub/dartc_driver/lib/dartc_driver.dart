@@ -197,11 +197,13 @@ final class ObjectPlan({
 
   /// Reads what the entry point of [program] reaches.
   Future<void> readCommand(Program program) async {
-    final model = Model(program.tables), entry = model.entryPoint;
-    if (entry == null) throw Refusal('no entry point');
     final foreign = _ForeignTypes(target, _code._assets, program);
-    final mir = _frontEnd(program, model, foreign, entry);
-    final read = _read = mir.command();
+    final read = readShared(program.tables, (model) {
+      final entry = model.entryPoint;
+      if (entry == null) throw Refusal('no entry point');
+      return _frontEnd(program, model, foreign, entry).command();
+    });
+    _read = read;
     _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
@@ -244,11 +246,13 @@ final class ObjectPlan({
   ///
   /// Throws [Refusal] at an export that is not supported yet.
   Future<String> readLibrary(Program program) async {
-    final model = Model(program.tables);
-    final (:entries, :header) = _readCInterface(program, model, target);
     final foreign = _ForeignTypes(target, _code._assets, program);
-    final mir = _frontEnd(program, model, foreign);
-    final read = mir.library({for (final e in entries) e.element});
+    final (:entries, :header, :read) = readShared(program.tables, (model) {
+      final (:entries, :header) = _readCInterface(program, model, target);
+      final mir = _frontEnd(program, model, foreign);
+      final read = mir.library({for (final e in entries) e.element});
+      return (entries: entries, header: header, read: read);
+    });
     _front = read.facts;
     _open(read);
     for (final export in entries) {

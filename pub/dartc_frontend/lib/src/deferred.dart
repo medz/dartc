@@ -169,6 +169,17 @@ extension on LibraryMir {
 
   bool get _hasFutureOr => _ask(() => [_namesFutureOr]).single;
 
+  /// The functions among [reached] that calls have widened since, so
+  /// that they are built again.
+  List<Declaration> _widenedAmong(Set<Declaration> reached) {
+    final widened = [
+      for (final i in _waiting)
+        if (reached.contains(i.id)) i.id,
+    ];
+    _waiting.clear();
+    return widened;
+  }
+
   /// Builds the deferred functions among [reached] again whose code is out of
   /// date, with what they reach then. Tells whether there were any.
   ///
