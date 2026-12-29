@@ -93,9 +93,9 @@ jobs:
             # installed and released, and the settings of other services.
             changed="$(git diff --name-only "$base" HEAD -- . ':!*.md' ':!.github' \
               ':!LICENSE' ':!.gitignore' ':!.gitattributes' ':!.coderabbit.yaml' \
-              ':!install.sh' ':!install.ps1' ':!tool/release_notes.dart' \
-              ':!test/release_notes_test.dart' ':!bench/gate/accepted' \
-              ':!bench/gate/limits.json')"
+              ':!action.yml' ':!install.sh' ':!install.ps1' \
+              ':!tool/release_notes.dart' ':!test/release_notes_test.dart' \
+              ':!bench/gate/accepted' ':!bench/gate/limits.json')"
             touches() { grep -qE "^($1)" <<< "$changed"; }
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'

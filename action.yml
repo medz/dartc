@@ -1,0 +1,32 @@
+name: Install dartc
+description: Installs dartc, the native Dart compiler, and adds it to the PATH.
+
+inputs:
+  version:
+    description: >-
+      The tag of the release to install, such as v0.9.4. By default, the
+      release that the action is used at, or the latest one if it is used at a
+      branch or a commit.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        DARTC_NO_MODIFY_PATH: 1
+      run: |
+        # A branch such as v0.9 is no release.
+        if [[ -z "$VERSION" && "$ACTION_REF" =~ ^(v[0-9]+\.[0-9]+\.[0-9]|nightly-[0-9]) ]]; then
+          VERSION="$ACTION_REF"
+        fi
+        export DARTC_INSTALL="$RUNNER_TEMP/dartc"
+        if [ "$RUNNER_OS" = Windows ]; then
+          powershell -NoProfile -ExecutionPolicy Bypass \
+            -File "$GITHUB_ACTION_PATH/install.ps1" ${VERSION:+"$VERSION"}
+        else
+          sh "$GITHUB_ACTION_PATH/install.sh" ${VERSION:+"$VERSION"}
+        fi
+        echo "$DARTC_INSTALL/bin" >> "$GITHUB_PATH"
