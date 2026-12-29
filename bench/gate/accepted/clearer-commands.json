@@ -1,0 +1,6 @@
+{
+  "why": "Commands tell what is wrong with a name, a version or a package that needs Flutter, and what to write instead. `dartc test` finds the tests of a workspace, for which it reads its packages.",
+  "bytes": {
+    "dartc": 5400
+  }
+}

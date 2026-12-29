@@ -162,7 +162,7 @@ dartc test
 dartc test test/parser_test.dart
 ```
 
-The tests of several packages of a workspace, as in `dartc test a/test b/test`,
+In the root of a workspace, `dartc test` runs the tests of all its packages. They
 become one program, which takes much less time than one for each. The tests of a
 file run in the directory of its package.
 
@@ -215,7 +215,7 @@ Declarations also select conditional imports and exports. They are separate from
 In a Dart package, add dartc as a dependency:
 
 ```sh
-dart pub add dartc
+dartc add dartc
 ```
 
 Save this as `math.dart`:

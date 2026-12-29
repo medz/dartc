@@ -6,6 +6,7 @@ import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
 import 'entry.dart';
 import 'packages.dart';
+import 'test_files.dart';
 import 'usage.dart';
 
 /// A command that cannot be understood.
@@ -75,13 +76,13 @@ final class CommandOptions._({
           output ??
           switch (command) {
             .test =>
-              '${Entry.tests}${Platform.isWindows ? '.exe' : '.program'}',
+              '${entry.source}${Platform.isWindows ? '.exe' : '.program'}',
             .build => _outputOf(entry, target),
             _ => '',
           },
       choosesOutput: output == null && command == .build,
       arguments: switch (command) {
-        .test when sources.isEmpty => const ['test'],
+        .test when sources.isEmpty => testsHere(),
         .test => sources,
         _ => sources.skip(1).toList(),
       },

@@ -29,6 +29,7 @@ final class Outcome({
       count == 1 ? '1 package' : '$count packages';
 
   /// How many there are.
-  String get total =>
-      '${_packages(count)} ${count == 1 ? 'is' : 'are'} installed.';
+  String get total => count == 0
+      ? 'No packages are needed.'
+      : '${_packages(count)} ${count == 1 ? 'is' : 'are'} installed.';
 }

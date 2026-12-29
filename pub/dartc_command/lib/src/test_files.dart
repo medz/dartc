@@ -1,9 +1,39 @@
 import 'dart:convert' show utf8;
 import 'dart:io';
 
+import 'package:dartc_packages/dartc_packages.dart' show Workspace;
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'options.dart';
+import 'packages.dart';
+
+/// Where the tests of the project here are, and those of the packages below it
+/// that belong to the same workspace.
+///
+/// Throws [UsageError] if there are none.
+List<String> testsHere() {
+  final own = projectHere;
+  if (own == null) {
+    throw UsageError('There is no pubspec.yaml here or above. Name a test.');
+  }
+  final start = own == Directory.current.path ? '' : '$own/';
+  final Workspace(:root, :members) = .around(
+    own,
+    File('$own/pubspec.yaml').readAsStringSync(),
+  );
+  final found = [
+    for (final (:path, pubspec: _) in members)
+      if ((path == '.' ? '$root/' : '$root/$path/') case final directory
+          when directory.startsWith('$own/') &&
+              Directory('${directory}test').existsSync())
+        '$start${directory.substring(own.length + 1)}test',
+  ];
+  if (found.isNotEmpty) return found;
+  throw UsageError(
+    'There are no tests. They belong into ${start}test/, in files whose names '
+    'end in _test.dart.',
+  );
+}
 
 /// A file with tests, and what `package:test` lets the annotations of its first
 /// directive say of all of them.

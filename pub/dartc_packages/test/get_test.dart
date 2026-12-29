@@ -143,18 +143,18 @@ void _failures() {
       package('app', 'app', {'one': hosted('^2.0.0')});
       await expectLater(
         get(),
-        fails(contains('there is no version of one from ${server.url} ^2.0.0')),
+        fails(contains('There is no version of one from ${server.url} ^2.0.0')),
       );
       package('app', 'app', {
         'flutter': {'sdk': 'flutter'},
       });
-      await expectLater(get(), fails(contains('of the flutter SDK')));
+      await expectLater(get(), fails(contains('needs Flutter')));
       package('app', 'app', {}, {
         'dev_dependencies': {
           'flutter_test': {'sdk': 'flutter'},
         },
       });
-      await expectLater(get(), fails(contains('of the flutter SDK')));
+      await expectLater(get(), fails(contains('needs Flutter')));
       for (final (needs, more, message) in [
         ({'app': 'any'}, <String, Object?>{}, 'cannot need itself'),
         (
@@ -183,7 +183,7 @@ void _failures() {
           {
             'environment': {'sdk': '>=3.14.0 <3.0.0'},
           },
-          'a Dart SDK none',
+          'needs Dart none, and dartc has',
         ),
       ]) {
         package('app', 'app', needs, more);

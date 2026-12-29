@@ -28,11 +28,11 @@ final class PackageServer._(final HttpServer _server) {
 
   Future<void> close() => _server.close(force: true);
 
-  /// Offers a version with [dependencies] from this server.
+  /// Offers a version with [dependencies] from this server, or as they say.
   void add(
     String name,
     String version, {
-    Map<String, String> dependencies = const {},
+    Map<String, Object> dependencies = const {},
     String sdk = '^3.0.0',
     bool isRetracted = false,
     Uint8List? archive,
@@ -44,7 +44,7 @@ final class PackageServer._(final HttpServer _server) {
       'environment': {'sdk': sdk},
       'dependencies': {
         for (final MapEntry(:key, :value) in dependencies.entries)
-          key: {'hosted': url, 'version': value},
+          key: value is Map ? value : {'hosted': url, 'version': value},
       },
     };
     final bytes =

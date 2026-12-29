@@ -2,12 +2,14 @@ import 'dart:convert' show Utf8Codec, jsonEncode;
 import 'dart:io';
 import 'dart:math' show max;
 
+import 'package:dartc_sources/dartc_sources.dart' show Packages;
+
 import 'options.dart';
 import 'test_files.dart';
 
 /// Runs each file with tests that [options] name in a process of its own, so
-/// that no file finds what another one left, in the directory of its package. [build] makes the one program that
-/// has all their tests.
+/// that no file finds what another one left, in the directory of its package.
+/// [build] makes the one program that has all their tests.
 Future<int> runTests(
   CommandOptions options,
   StringSink output,
@@ -24,6 +26,9 @@ Future<int> runTests(
   if (files.isEmpty) {
     output.writeln('There are no tests to run.');
     return all.isEmpty ? 1 : 0;
+  }
+  if (Packages.around(options.source)['test'] == null) {
+    throw UsageError('The tests need package:test. Run "dartc add -d test".');
   }
   // The sources and the program stay below the package, where the tests find
   // its packages. Another dartc waits until these tests have run.
@@ -80,7 +85,11 @@ Future<int> _runEach(
     await worker;
   }
   if (failed.isEmpty) {
-    output.writeln('All ${files.length} files passed.');
+    output.writeln(
+      files.length == 1
+          ? '1 file passed.'
+          : 'All ${files.length} files passed.',
+    );
     return 0;
   }
   output.writeln('${failed.length} of ${files.length} files failed:');

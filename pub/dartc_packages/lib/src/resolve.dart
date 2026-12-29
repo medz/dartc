@@ -56,21 +56,29 @@ Future<Outcome> getPackages(
       lock,
       locked,
       added,
+      change.namedIn(text),
       (name) => workspace.named.contains(name) || change.removed.contains(name),
       named,
       others,
+    );
+    final newer = change.updated == null
+        ? const <String>[]
+        : await catalog.newerThan(found);
+    final outcome = Outcome(
+      named: named,
+      others: others,
+      count: locked.length,
+      isFirst: isFirst,
+      newer: newer,
     );
     final mustFit = needsLock || keepsLock && !isFirst;
     if (mustFit && named.length + others.length > 0) {
       throw PackageFailure(
         'pubspec.lock does not fit pubspec.yaml:\n'
-        '  ${[...named, ...others].join('\n  ')}\n'
+        '  ${outcome.lines.join('\n  ')}\n'
         'Run "dartc install" and commit pubspec.lock.',
       );
     }
-    final newer = change.updated == null
-        ? const <String>[]
-        : await catalog.newerThan(found);
     change.write(workspace, own, asked, additions, {
       for (final it in locked) it.package.name: it.version,
     });
@@ -83,13 +91,7 @@ Future<Outcome> getPackages(
         if (package.source is! Own)
           Placed(package.source, release.pubspec, release.directory!),
     ], servers.cache);
-    return Outcome(
-      named: named,
-      others: others,
-      count: locked.length,
-      isFirst: isFirst,
-      newer: newer,
-    );
+    return outcome;
   } finally {
     servers.close();
   }
@@ -115,11 +117,13 @@ Versions _sdkOf(Iterable<_Release> releases) {
 }
 
 /// Adds a line to [named] or [others] for each package that is not as before,
-/// or is among [added]. [isNamed] tells which.
+/// or is among [added], some of which are there [already]. [isNamed] tells
+/// which.
 void _compare(
   Map<String, Locked> before,
   List<Locked> after,
   Set<String> added,
+  Map<Object?, Object?> already,
   bool Function(String name) isNamed,
   List<String> named,
   List<String> others,
@@ -132,7 +136,9 @@ void _compare(
     if (old != null && old.version != version) {
       line = '$name ${old.version} -> $version';
     } else if (old == null || added.contains(name)) {
-      line = '+ $name $version';
+      line = already.containsKey(name) && old != null
+          ? '$name $version is there already'
+          : '+ $name $version';
     } else if ('${old.package.source}' != '${now.package.source}' ||
         old.commit != now.commit ||
         old.digest != now.digest) {
@@ -166,7 +172,7 @@ final class _Release(
   late final String? problem = switch (pubspec) {
     Pubspec(:final problem?) => problem,
     Pubspec(:final sdk?) when (sdk & _catalog.sdk).isEmpty =>
-      'needs a Dart SDK $sdk',
+      'needs Dart $sdk, and dartc has ${_catalog.language}',
     Pubspec(hasNullSafety: false) => 'is from before null safety',
     _ => null,
   };
@@ -182,13 +188,13 @@ final class _Catalog(
   final Workspace _workspace,
   final Map<String, Locked> _lock,
   final Servers _servers,
-  String language,
+  final String language,
   final Change _change,
 ) implements Catalog<Package> {
   late final _repositories = Repositories(_servers.cache, _workspace.root);
 
   /// The versions of the SDK with the same language: none of them has less.
-  final Versions sdk = _versionsWith(language);
+  late final Versions sdk = _versionsWith(language);
 
   /// The package of the user with a name.
   late final _members = {
