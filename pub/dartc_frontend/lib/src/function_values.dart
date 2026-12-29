@@ -512,8 +512,7 @@ extension on _Builder {
     } else if (target.bound case final kind?) {
       all = _identical(_inFields(a, kind, 0), _inFields(b, kind, 0));
     }
-    for (final (i, type) in target.arguments.indexed) {
-      if (!type.isAny) continue;
+    for (final i in target.told) {
       _Typed held(ValueId object) =>
           .of(sources._typeKind, _heldType(object, target, i));
       final one = _equality(held(a), held(b));
@@ -521,4 +520,25 @@ extension on _Builder {
     }
     return all!;
   }
+}
+
+/// What tells objects of one function from each other.
+extension on _Target {
+  /// The places of the type arguments that only an object tells. One receiver
+  /// has the same for its class.
+  /// [Instantiation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13852-L13881)
+  List<int> get told => [
+    for (final (i, type) in arguments.indexed)
+      if (type.isOpen &&
+          (bound == null || parameters[i].owner is! InterfaceElement))
+        i,
+  ];
+
+  /// Whether such types tell its objects from others.
+  bool get comparesTypes =>
+      (bound == null ? element is! LocalFunctionElement : comparesBound) &&
+      told.isNotEmpty;
+
+  /// Whether two of its objects can be equal.
+  bool get comparesFields => comparesBound || comparesTypes;
 }

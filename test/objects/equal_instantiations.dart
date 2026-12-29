@@ -31,4 +31,34 @@ void main() {
   print([_ofLocal<int>(local) == _ofLocal<int>(local)]);
   print([_ofLocal<int>(local) == _ofLocal<num>(local)]);
   print({_ofTop<int>(), _ofTop<bool>(), _top<int>, _top<int?>}.length);
+  _compareWords(lists, local);
+}
+
+/// The same for types whose values are words, which share code everywhere.
+void _compareWords(_Lists lists, X Function<X>(X) local) {
+  final text = _ofTop<String>(), words = _ofMethod<String>(lists);
+  print([text == _ofTop<String>(), text == _top<String>]);
+  print([text == _ofTop<Object>(), text == _ofTop<int>()]);
+  print(text.hashCode == _top<String>.hashCode);
+  print([_ofStatic<String>() == _ofStatic<String>()]);
+  print([_ofStatic<String>() == _ofStatic<Object>()]);
+  print([_ofNew<String>() == _Box<String>.new, text == _ofNew<String>()]);
+  print([_ofNew<String>() == _ofNew<Object>()]);
+  print([words == lists.one<String>, words == lists.one<Object>]);
+  print([lists.one<String> == lists.one<Object>]);
+  print([words == _Lists().one<String>, words == _ofMethod<int>(lists)]);
+  print(words.hashCode == lists.one<String>.hashCode);
+  print([_ofLocal<String>(local) == _ofLocal<String>(local)]);
+  print([_ofLocal<String>(local) == _ofLocal<Object>(local)]);
+  print([_ofTop<List<String>>() == _ofTop<List<String>>()]);
+  print([_ofTop<List<String>>() == _ofTop<List<Object>>()]);
+  final names = _Names<String>(), again = names.add;
+  print([again == names.add, again == _Names<String>().add]);
+  print([names.pair<String> == names.pair<String>]);
+  print([names.pair<String> == names.pair<Object>]);
+}
+
+class _Names<T>() {
+  void add(T value) {}
+  (T, U)? pair<U>(T first, U second) => (first, second);
 }
