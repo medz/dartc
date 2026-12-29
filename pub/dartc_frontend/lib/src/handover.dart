@@ -63,7 +63,7 @@ extension on LibraryMir {
     }
     final target = element ?? declarations[declaration];
     final reason = target == null
-        ? 'an operation on values of any type'
+        ? 'an operation on values of several types'
         : unsupportedUse(target);
     if (uses[declaration] case final use?) {
       return Refusal(reason, _positionOf(use));

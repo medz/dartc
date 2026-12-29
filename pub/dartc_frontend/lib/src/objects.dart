@@ -113,7 +113,7 @@ extension on _Builder {
           types: source.arguments(node),
           dynamicCall: _typeOf(target!) is! FunctionType,
         );
-      case _Instances(classes: [final cls], nullable: false)
+      case _Instances(classes: [final cls], types: [], nullable: false)
           when cls == objects.own('StringBuffer', const []):
         return _append(receiver, node, name);
       default:
