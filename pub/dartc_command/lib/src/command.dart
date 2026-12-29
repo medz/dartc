@@ -46,6 +46,15 @@ Future<int> runCommand(
       output.writeln('dartc $_version');
       return 0;
     case 'help' when arguments.length < 3:
+      // Another name would be that of a program, which runs.
+      if (arguments case [_, final name]
+          when !name.startsWith('-') &&
+              !Command.values.any((command) => command.name == name)) {
+        errors.writeln(
+          'There is no command "$name".\nRun "dartc --help" for the commands.',
+        );
+        return 64;
+      }
       return runCommand(
         [...arguments.skip(1), '--help'],
         libraries,

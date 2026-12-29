@@ -296,6 +296,11 @@ Future<void> _told() async {
   );
   final (_, help, _) = await _dartc(['build', '--help'], directory: 'none');
   expect(await _dartc(['help', 'build'], directory: 'none'), (0, help, ''));
+  expect(await _dartc(['help', 'app.dart'], directory: 'none'), (
+    64,
+    '',
+    'There is no command "app.dart".\nRun "dartc --help" for the commands.\n',
+  ));
   _write('app/pubspec.yaml', _app);
   _write('app/bin/app.dart', 'void main(List<String> a) => print(a);');
   // Others take what follows `run` for an argument.
