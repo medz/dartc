@@ -36,6 +36,13 @@ enum Command(
     'Without a source file, it is the whole project. Nothing is compiled. The\n'
         'packages that it uses are checked too.',
   ),
+  create(
+    '[directory]',
+    'Start a project.',
+    'It has a program, a library and a test. The name of the directory is that\n'
+        'of the project. Without one, it is here. Files that are there stay as\n'
+        'they are, and next to code it adds no example.',
+  ),
   install(
     '[options]',
     'Install the packages that a project depends on.',
@@ -60,7 +67,7 @@ enum Command(
   );
 
   /// Whether it works on packages and compiles nothing.
-  bool get isForPackages => index >= Command.install.index;
+  bool get isForPackages => index >= Command.create.index;
 }
 
 const _compiles = [Command.build, Command.run, Command.test, Command.check];

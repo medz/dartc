@@ -96,6 +96,7 @@ void main() {
     test('does not take a slip for a package', _mistaken);
     test('works on a project without the name of a file', _project);
     test('checks all of a project', _whole);
+    test('starts a project', _created);
     test('tells what is wrong and what to write', _told);
     test('runs the tests of a workspace', _tests);
     test(
@@ -323,27 +324,41 @@ Future<void> _told() async {
   ));
 }
 
-Future<void> _tests() async {
-  _write('app/pubspec.yaml', '$_app\nworkspace: [one, two, none]\n');
-  for (final name in ['one', 'two', 'none']) {
-    _write(
-      'app/$name/pubspec.yaml',
-      'name: $name\nresolution: workspace\n$_environment',
-    );
-  }
-  _write('app/one/test/a_test.dart', 'void main() => print("one");');
-  _write('app/two/test/b_test.dart', 'void main() => print("two");');
-  _write('app/two/lib/two.dart', '');
-  expect(await _dartc(['test']), (
-    64,
+Future<void> _created() async {
+  // Without `package:test`, all but the tests is there.
+  final (code, output, _) = await _dartc(['create', 'My-App'], directory: '.');
+  expect(code, 0);
+  expect(output, startsWith('Created my_app in My-App.\n'));
+  expect(output, contains('\n  cd My-App\n  dartc add -d test\n  dartc run\n'));
+  expect(await _dartc(['run'], directory: 'My-App'), (
+    0,
+    'Hello, world!\n',
     '',
-    'The tests need package:test. Run "dartc add -d test".\n',
   ));
-  expect(await _dartc(['test', '--diagnostics=json']), (
-    64,
+  final (again, _, errors) = await _dartc(['create'], directory: 'My-App');
+  expect((again, errors), (64, 'There is a pubspec.yaml in . already.\n'));
+  _offerTest();
+  expect(await _dartc(['create', 'near/by'], directory: '.'), (
+    0,
+    'Created by in near/by.\n\n  cd near/by\n  dartc run\n  dartc test\n',
     '',
-    '{"message":"The tests need package:test. Run \\"dartc add -d test\\"."}\n',
   ));
+  final pubspec = File('${_work.path}/near/by/pubspec.yaml').readAsStringSync();
+  expect(pubspec, contains('dev_dependencies:\n  test: ^1.0.0\n'));
+  // Next to code, there is no example.
+  _write('app/app.dart', 'void main() => print("mine");');
+  _write('app/.gitignore', 'mine');
+  expect(await _dartc(['create']), (0, 'Created app.\n', ''));
+  final app = Directory('${_work.path}/app');
+  expect([
+    for (final it in app.listSync()) it.path.substring(app.path.length + 1),
+  ], unorderedEquals(['.gitignore', 'app.dart', 'pubspec.yaml']));
+  expect(File('${app.path}/.gitignore').readAsStringSync(), 'mine');
+  expect((await _dartc(['create', 'test'])).$1, 64);
+}
+
+/// Offers a `package:test` that runs `main` and nothing else.
+void _offerTest() {
   _server
     ..add(
       'test',
@@ -367,6 +382,30 @@ Future<bool> directRunTests(Future<void> Function() run) =>
 ''',
       }),
     );
+}
+
+Future<void> _tests() async {
+  _write('app/pubspec.yaml', '$_app\nworkspace: [one, two, none]\n');
+  for (final name in ['one', 'two', 'none']) {
+    _write(
+      'app/$name/pubspec.yaml',
+      'name: $name\nresolution: workspace\n$_environment',
+    );
+  }
+  _write('app/one/test/a_test.dart', 'void main() => print("one");');
+  _write('app/two/test/b_test.dart', 'void main() => print("two");');
+  _write('app/two/lib/two.dart', '');
+  expect(await _dartc(['test']), (
+    64,
+    '',
+    'The tests need package:test. Run "dartc add -d test".\n',
+  ));
+  expect(await _dartc(['test', '--diagnostics=json']), (
+    64,
+    '',
+    '{"message":"The tests need package:test. Run \\"dartc add -d test\\"."}\n',
+  ));
+  _offerTest();
   await _dartc(['add', '-d', 'test', 'test_core']);
   final (code, output, _) = await _dartc(['test']);
   expect(code, 0);
