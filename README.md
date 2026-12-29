@@ -170,6 +170,9 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
+`dartc create hello` starts a project with a program, a library and a test. In a
+directory that has code already, `dartc create` only adds what makes it a project.
+
 dartc brings the packages of a project too, and needs no Dart SDK for that:
 
 ```sh

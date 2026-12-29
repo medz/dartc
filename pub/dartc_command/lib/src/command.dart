@@ -9,6 +9,7 @@ import 'package:dartc_driver/dartc_driver.dart'
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
+import 'create.dart';
 import 'entry.dart';
 import 'kept.dart';
 import 'names.dart';
@@ -68,7 +69,10 @@ Future<int> runCommand(
       return 0;
     }
     if (given.command.isForPackages) {
-      await changePackages(given, output);
+      await (given.command == .create ? createProject : changePackages)(
+        given,
+        output,
+      );
       return 0;
     }
     writesJson = given.writesJson;
@@ -139,7 +143,7 @@ Future<int> _do(
       }
       if (times != null) errors.write(times.finish());
       return 0;
-    case .install || .add || .remove || .update:
+    case .create || .install || .add || .remove || .update:
       throw StateError('These have no program');
   }
 }
