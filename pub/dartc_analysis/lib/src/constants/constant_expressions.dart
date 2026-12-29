@@ -75,9 +75,11 @@ final class ConstantExpressions(
   ConstantId inContext(Node node) {
     final around = _isContext;
     _isContext = true;
-    final value = valueOf(node);
-    _isContext = around;
-    return value;
+    try {
+      return valueOf(node);
+    } finally {
+      _isContext = around;
+    }
   }
 
   /// Looks at an expression whose value is not used, which has to be

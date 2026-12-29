@@ -37,6 +37,12 @@ extension on _Builder {
         for (final a in _arguments(node)) a.value,
       ]);
     }
+    // The environment is that of the build, also without `const`.
+    if (c.isExternal && c.name.endsWith('Environment')) {
+      if (source.constantOr(node, isContext: true) case final known?) {
+        return _constant(known);
+      }
+    }
     final target = _Routine(c, [
       for (final t in type.typeArguments) scope.resolve(t),
     ]);

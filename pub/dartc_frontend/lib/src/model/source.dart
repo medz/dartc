@@ -193,10 +193,13 @@ final class Source(
   /// The value of [node], where a constant has to be.
   Constant constant(Node node) => model.constant(_constants.inContext(node));
 
-  /// The value of [node] if it is one that is known.
-  Constant? constantOr(Node node) {
+  /// The value of [node] if it is one that is known, or would be after `const`
+  /// if it [isContext].
+  Constant? constantOr(Node node, {bool isContext = false}) {
     try {
-      final value = _constants.valueOf(node);
+      final value = isContext
+          ? _constants.inContext(node)
+          : _constants.valueOf(node);
       return value == .unknown ? null : model.constant(value);
     } on ProgramFailure {
       return null;

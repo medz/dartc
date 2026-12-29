@@ -1,0 +1,53 @@
+/// The type parameter in the initializer is known where a constant is made.
+class Convert<T> {
+  final T Function(Object?) convert;
+  const Convert([T Function(Object?)? convert]) : convert = convert ?? _cast<T>;
+  static T _cast<T>(Object? value) => value as T;
+}
+
+class A {
+  final int? x;
+  final String? s;
+  const A([this.x = 5]) : s = 'unnamed';
+  const A.named({this.x = 7, this.s = 'named'});
+}
+
+// Without an argument, a parameter with `super.` has the default value of the
+// one above, also where the initializers read it.
+// [Super parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/super-parameters/feature-specification.md#L85-L88)
+class B extends A {
+  final int? y;
+  const B([super.x]) : y = x;
+}
+
+class C extends B {
+  final int? z;
+  const C([super.x]) : z = x;
+}
+
+class Named extends A {
+  final int? y;
+  final String? t;
+  const Named({super.s, super.x}) : y = x, t = s, super.named();
+}
+
+mixin M {}
+
+class Mixed extends A with M {
+  const Mixed([super.x]);
+}
+
+class D extends Mixed {
+  final int? y;
+  const D([super.x]) : y = x;
+}
+
+void main() {
+  print(const Convert<int>().convert(3) + 1);
+  print(identical(const Convert<int>(), const Convert<int>()));
+  print(Convert<String>().convert('text'));
+  print([const B().y, const B(3).y, const B(null).y, B().y]);
+  print([const C().z, const C().y, const C(4).x, C().z]);
+  print([const Named().y, const Named().t, const Named(x: null).y, Named().t]);
+  print([const D().y, const D().x, const D(6).y, D().y]);
+}
