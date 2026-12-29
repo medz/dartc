@@ -112,6 +112,7 @@ extension on Inference {
       ]);
       // Before there were patterns, the others were only passed by.
       if (!hasDefault && _tree.version.hasPatterns) _failUncovered(node);
+      if (hasDefault) body.setType(node, .never);
     }
     if (hasDefault) _flow.now = _flow.now.unreachable;
     final last = _flow.now.unsplitTo(start);
