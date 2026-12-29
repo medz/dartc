@@ -32,6 +32,7 @@ void main() {
     'values',
     'resources',
     'shared',
+    'zones',
   ]) {
     test('C calls $name back', () async {
       final file = File('test/callbacks/$name.dart').absolute;

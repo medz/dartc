@@ -7,6 +7,7 @@ library dart.ffi;
 
 import 'dart:collection';
 
+import 'package:dartc_libraries/async/async.dart' show Zone;
 import 'package:dartc_libraries/isolate/isolate.dart' show SendPort;
 import 'package:dartc_libraries/isolate/internal.dart'
     as internal
