@@ -367,6 +367,13 @@ void main() {
           'external void f(Object o);',
       'main.dart:1:35: error: not supported yet: ',
     ),
+    (
+      'a refused call of a static member',
+      "import 'dart:ffi'; void main() => C.f(1); class C { "
+          '@Native<Void Function(VarArgs<(Handle,)>)>() '
+          'external static void f(Object o); }',
+      'main.dart:1:35: error: not supported yet: calling an external function',
+    ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {
       final program = '${work.path}/program';
