@@ -1,0 +1,7 @@
+{
+  "why": "The compiler keeps what a condition in a variable tells of assignments, takes `identical` with null for the test that `==` is, and forgets what it knew of the fields of an object that a variable no longer has. It refused valid programs before, and accepted one that crashed. The programs that the gate measures are the same. It takes 48 bytes more here than on main.",
+  "fixes": "#1034",
+  "bytes": {
+    "dartc": 1136
+  }
+}

@@ -130,6 +130,9 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// The number of the value that a slot has here.
   int version(int slot) => slot == noSlot ? 0 : now._of(slot)?.version ?? 0;
 
+  /// Whether a function that can run at any time sets [local].
+  bool isCaptured(LocalId local) => now._of(local.index)?.isCaptured ?? false;
+
   /// The types of the locals.
   final _declared = <int, TypeId>{};
 
@@ -299,9 +302,10 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// value.
   void _forget(List<_Fact?> facts, int slot) {
     for (final next in _dependents[slot] ?? const <int>[]) {
-      if (next < facts.length) {
-        facts[next] = _Fact(isAssigned: true, version: ++_versions);
+      while (facts.length <= next) {
+        facts.add(null);
       }
+      facts[next] = _Fact(isAssigned: true, version: ++_versions);
       _forget(facts, next);
     }
   }
@@ -318,19 +322,36 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
           },
       ]);
 
-  /// [state] with the types that were found between [before] and [after], of
-  /// the slots that still have the same values.
+  /// [state] with what is known [after] a condition, of the slots that still
+  /// have the values that they had at its end, where [before] was known. The
+  /// specification says nothing of this. What the condition itself assigned is
+  /// known to be assigned, but keeps its declared type, so that no type that is
+  /// inferred from it depends on this.
   FlowState learned(FlowState state, FlowState before, FlowState after) {
     if (identical(before._facts, after._facts)) return state;
     var result = state;
     for (var i = 0; i < after._facts.length; i++) {
-      final next = after._facts[i], own = state._of(i);
-      if (next == null || identical(next, before._of(i))) continue;
-      if (next.version != (own?.version ?? 0)) continue;
-      if (own != null && own.isCaptured) continue;
-      final chain = _rebased(own?.chain ?? const [], next.chain);
-      if (chain.length == (own?.chain.length ?? 0)) continue;
-      result = result._with(i, next.copy(chain: chain));
+      final next = after._facts[i], first = before._of(i);
+      if (next == null || identical(next, first)) continue;
+      final own = state._of(i) ?? const _Fact();
+      if (own.version != (first?.version ?? 0) || own.isCaptured) continue;
+      final chain = next.version == own.version
+          ? _rebased(own.chain, next.chain)
+          : own.chain;
+      final isAssigned = own.isAssigned || next.isAssigned;
+      final isUnassigned = own.isUnassigned || next.isUnassigned;
+      if (chain.length == own.chain.length &&
+          isAssigned == own.isAssigned &&
+          isUnassigned == own.isUnassigned) {
+        continue;
+      }
+      final fact = own.copy(
+        chain: chain,
+        tested: _union(own.tested, next.tested),
+        isAssigned: isAssigned,
+        isUnassigned: isUnassigned,
+      );
+      result = result._with(i, fact);
     }
     return result;
   }

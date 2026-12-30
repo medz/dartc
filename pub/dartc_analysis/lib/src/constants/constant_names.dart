@@ -210,11 +210,7 @@ extension ConstantNames on ConstantExpressions {
     if (_body.meaning(node).kind == .static) return create(node, values);
     final called = _body.meaning(left);
     final isIdentical =
-        called.kind == .static &&
-        _declarations.libraryOf(called.declaration) ==
-            _program.libraries.core &&
-        _program.names.text(_declarations.name(called.declaration)) ==
-            'identical';
+        called.kind == .static && called.declaration == _program.identity;
     if (!isIdentical) _failFor(node);
     final arguments = given(values).positional;
     return arguments.contains(ConstantId.unknown)

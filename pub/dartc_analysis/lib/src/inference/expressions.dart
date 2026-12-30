@@ -39,7 +39,7 @@ extension _Expressions on Inference {
       type = _types.nullable(_specialized(node, _types.partOf(type), context));
     }
     body.setType(node, type);
-    if (!_isCondition(kind)) _flow.forgetCondition();
+    if (!_isCondition(kind) && !_isNullTest(node)) _flow.forgetCondition();
     if (!_hasSlot(kind)) _slot = Flow.noSlot;
     if (_subtypes.isBottom(type)) {
       _flow.forgetCondition();
