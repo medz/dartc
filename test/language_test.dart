@@ -327,6 +327,19 @@ void main() {
         );
       });
 
+      // The library reads the values of a map whose type arguments are those
+      // of the code that reads them, and the program has only one such map.
+      // [Spread elements](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11067)
+      test('a map of the elements of maps with other types', () async {
+        final exe = await _compile('map_spreads', optimize);
+        final run = await runTestProgram(exe);
+        if (run == null) return;
+        expect(
+          (run.exitCode, run.stdout, run.stderr),
+          (0, '{1: 2, 3: three}\n', ''),
+        );
+      });
+
       test('hash membership, stable iteration and linked order', () async {
         final exe = await _compile('collections', optimize);
         final run = await runTestProgram(exe);
