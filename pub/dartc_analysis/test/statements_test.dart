@@ -3,6 +3,10 @@ import 'package:test/test.dart';
 import 'support/snippets.dart';
 
 void main() {
+  test('a condition in a variable tells what it told', _testKept);
+
+  test('identical tells of null what == does', _testIdentical);
+
   test('each statement tells what is wrong in it', () {
     expectRules('''
 int half(int value) => value ~/ 2;
@@ -138,5 +142,124 @@ int left(Box box) {
 }
 int stays(Box? box) { //! missing return of int
   box?.fail();
+}
+''');
+
+void _testKept() => expectRules('''
+class Box {
+  final String? _text;
+  Box(this._text);
+}
+int both(List<int> values) {
+  final int first;
+  final isFound = values.isNotEmpty && (first = values.first) > 0;
+  if (isFound) return first;
+  return first; //! may not be assigned yet
+}
+int either(List<int> values) {
+  final int first;
+  final isMissing = values.isEmpty || (first = values.first) > 0;
+  if (!isMissing) return first;
+  first = 0; //! a final variable can only be assigned once
+  return 0;
+}
+int promoted(int? value) {
+  final int? copy;
+  final isFound = value != null && (copy = value) > 0;
+  final isLarge = isFound && value > 9;
+  if (isLarge) return value + (copy ?? 0);
+  if (isFound) return copy; //! expected int, found int?
+  return value; //! expected int, found int?
+}
+int unassigned(bool some) {
+  final int value;
+  final isSet = some ? (value = 1) > 0 || true : false;
+  if (isSet) return value;
+  value = 2;
+  return value;
+}
+int reset(bool some) {
+  int? value;
+  var isSet = some && (value = 1) > 0;
+  value = null;
+  if (isSet) return value; //! expected int, found int?
+  isSet = value != null;
+  return 0;
+}
+int repeated(bool some) {
+  int? value = 1;
+  final isSet = value != null;
+  while (some) {
+    if (isSet) return value; //! expected int, found int?
+    value = null;
+  }
+  return 0;
+}
+int captured(bool some) {
+  int? value;
+  final isSet = some && (value = 1) > 0;
+  void clear() => value = null;
+  clear();
+  if (isSet) return value; //! expected int, found int?
+  return 0;
+}
+int capturedAnswer(int? value) {
+  var isSet = false;
+  void set(bool other) => isSet = other;
+  isSet = value != null;
+  set(true);
+  if (isSet) return value; //! expected int, found int?
+  return 0;
+}
+int other(Box box) {
+  final isSet = box._text != null;
+  if (isSet) box._text.length;
+  box = Box(null);
+  if (isSet) return box._text.length; //! no member 'length' on String?
+  return 0;
+}
+''');
+
+void _testIdentical() => expectRules('''
+import 'dart:core';
+import 'dart:core' as core;
+bool same(Object? a, Object? b) => a == b;
+int second(String? text) => identical(text, null) ? 0 : text.length;
+int first(String? text) => !identical(null, text) ? text.length : 0;
+int nested(String? text) {
+  if (core.identical((text), (null))) return 0;
+  return text.length;
+}
+int kept(String? text) {
+  final isMissing = identical(text, null);
+  return isMissing ? 0 : text.length;
+}
+int never(String text) {
+  if (identical(text, null)) {
+  } else {
+    return 1;
+  }
+}
+int positive(String? text) =>
+    identical(text, null) ? text.length : 0; //! no member 'length' on String?
+int number(int? value) {
+  if (identical(value, 1)) return value; //! expected int, found int?
+  return 0;
+}
+int ofNull(String? text, Null nothing) {
+  if (identical(text, nothing)) return 0;
+  return text.length; //! no member 'length' on String?
+}
+int another(String? text) {
+  if (same(text, null)) return 0;
+  return text.length; //! no member 'length' on String?
+}
+int argument(Object? value) {
+  if (identical(value is int, true)) return value; //! expected int, found Object?
+  return 0;
+}
+void wrong(int? value) {
+  identical(value, null, 1); //! too many positional arguments
+  identical(null, b: value); //! no parameter with this name
 }
 ''');
