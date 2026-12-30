@@ -24,34 +24,28 @@ extension on _Builder {
     _handler = outer;
   }
 
-  /// Gives C what [body] gives, or [none] if the isolate is over or ends in it.
-  void _untilOver(ValueId Function() body, ValueId Function() none) {
-    void leave() => _end(.of(_result, none()));
-    _onTrue(_hasEnded, leave);
+  /// Runs [body], which answers C, and [failed] for what it throws. Once the
+  /// isolate of a library is over, C gets [none] instead.
+  void _untilOver(
+    _Typed Function() none,
+    void Function() body,
+    void Function(_Caught) failed,
+  ) {
+    if (sources._endsLibrary) _onTrue(_hasEnded, () => _end(none()));
     final (handler, _) = _guarded(const [], takesEnd: true, () {
-      _end(.of(_result, body()));
+      body();
       return true;
     });
     if (handler.throws.isEmpty) return;
     final caught = _handle(handler);
     _current.cold = true;
-    _onTrue(_hasEnded, leave);
-    _throw(caught);
+    failed(caught);
   }
 }
 
 extension on LibraryMir {
   /// Whether the isolate that C enters can end before the process does.
-  bool get _endsLibrary => _ask(
-    () => [
-      isLibrary &&
-          _instances.values.any(
-            (i) =>
-                i.routine.library.file.isSystem &&
-                i.routine.element.name == '_leaveLibrary',
-          ),
-    ],
-  ).single;
+  bool get _endsLibrary => isLibrary && _ask(() => [endsIsolates]).single;
 
   /// Adds what C enters besides the [exports] to [roots]: the event loop if
   /// something needs it, and what looks for the end of the isolate if it can
@@ -97,9 +91,14 @@ extension on LibraryMir {
       body.kinds,
       result,
       (f, given) {
+        _Typed nothing() => .of(result, none(f));
         f._untilOver(
-          () => f._calling(body.id, given, result).word,
-          () => none(f),
+          nothing,
+          () => f._end(f._calling(body.id, given, result)),
+          (caught) {
+            f._onTrue(f._hasEnded, () => f._end(nothing()));
+            f._throw(caught);
+          },
         );
         return null;
       },

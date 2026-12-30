@@ -495,6 +495,9 @@ final class LibraryMir(
   /// Whether each isolate has what others keep at one place for the process.
   bool startsIsolates = false;
 
+  /// Whether some code ends the isolate that runs it.
+  bool endsIsolates = false;
+
   /// Whether each export has its [guardOf], which it has if [_endsLibrary].
   bool _isGuarded = false;
 

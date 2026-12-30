@@ -207,33 +207,35 @@ extension on _Builder {
         .of(_result, _emptyCompound(given)),
       _ => .of(_result, failure()),
     };
-    if (sources._endsLibrary) _onTrue(_hasEnded, () => _end(none()));
-    final (handler, _) = _guarded(const [], takesEnd: true, () {
-      _normal(() {
-        final result = _callFunction(function(), [
-          for (final (i, p) in type.formalParameters.indexed)
-            (name: null, value: _fromC(words[i].word, p.type)),
-        ], type.returnType);
-        _end(switch (type.returnType) {
-          VoidType() => _zero(_result),
-          final given when _isObject(given) => _callOwn('_newLocal', const [], [
-            result,
-          ]),
-          _ => _as(result, _result),
+    _untilOver(
+      none,
+      () {
+        _normal(() {
+          final result = _callFunction(function(), [
+            for (final (i, p) in type.formalParameters.indexed)
+              (name: null, value: _fromC(words[i].word, p.type)),
+          ], type.returnType);
+          _end(switch (type.returnType) {
+            VoidType() => _zero(_result),
+            final given when _isObject(given) => _callOwn(
+              '_newLocal',
+              const [],
+              [result],
+            ),
+            _ => _as(result, _result),
+          });
         });
-      });
-      return true;
-    });
-    if (handler.throws.isEmpty) return;
-    final caught = _handle(handler);
-    _current.cold = true;
-    _end(
-      _isObject(type.returnType)
-          ? _callOwn('_thrownHandle', const [], [
-              .of(_Value.managed, caught.object),
-              .of(_Value.managed, caught.trace),
-            ])
-          : none(),
+      },
+      (caught) {
+        _end(
+          _isObject(type.returnType)
+              ? _callOwn('_thrownHandle', const [], [
+                  .of(_Value.managed, caught.object),
+                  .of(_Value.managed, caught.trace),
+                ])
+              : none(),
+        );
+      },
     );
   }
 

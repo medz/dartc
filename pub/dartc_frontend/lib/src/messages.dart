@@ -120,6 +120,7 @@ extension on _Builder {
 
   /// Only a thread that this program started ends here.
   Never _endIsolate() {
+    sources.endsIsolates = true;
     _defer(
       Declaration(library: 'dartc:isolates', name: 'end'),
       const [],
