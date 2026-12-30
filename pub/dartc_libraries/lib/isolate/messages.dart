@@ -156,6 +156,17 @@ abstract final class _LastWord() {
   }
 }
 
+/// Moves [message] to the receiver [id] of [mailbox], which has not ended.
+void _forward(int message, int mailbox, int id) {
+  final copies = loadInt64(message + _addressStart);
+  final length = loadInt64(message + _lengthStart);
+  final root = loadInt64(message + _rootStart);
+  final moved = _reserve(mailbox, id, root, length, copies);
+  final address = loadInt64(moved + _addressStart);
+  if (address != copies) _fill(address, copies, length);
+  _send(mailbox, moved, length);
+}
+
 Object? _open(int message) {
   final address = loadInt64(message + _addressStart);
   final root = loadInt64(message + _rootStart);
