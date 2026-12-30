@@ -55,6 +55,22 @@ void main() {
         ));
       });
 
+      // An object with a method `call` gives that where a
+      // [function](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1186-L1221)
+      // is wanted, and a type variable can stand for a function that takes more
+      // than its bound says.
+      test('objects and type variables stand for functions', () async {
+        final exe = await _compile('call_objects', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              '[(true, -), (false, b), (true, -)]\n[true, true, true]\nm\n'
+              'sub\n3\nsub\n{1: a}\n{1: a}\nw\n[1, 2, 3]\n[4, 5, 6]\n'
+              '[x, 7]\n1.5\nTypeError\n24 and 42\nx-42\n3\n12\n13\n',
+          stderr: '',
+        ));
+      });
+
       // [For](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18471-L18509),
       // [while and do](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18698-L18773):
       // a continue still runs the updates or a do loop's test, a break skips
