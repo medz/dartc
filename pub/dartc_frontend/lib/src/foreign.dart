@@ -322,20 +322,17 @@ extension on _Builder {
   /// program can declare the variable, or only the accessor, which can also be
   /// for a function of C.
   _Typed _externalVariable(PropertyAccessorElement accessor, [_Typed? value]) {
-    if (accessor.variable == null &&
-        sources.foreign?.prototype(accessor) != null) {
-      return _callExternal(accessor, [?value]);
-    }
     final variable = accessor.variable ?? accessor;
     final type = value == null
         ? accessor.returnType
         : accessor.formalParameters.single.type;
     final field = sources.foreign?.variable(variable, type);
-    final address = field == null ? null : _symbolAddress(variable);
+    if (field == null) return _callExternal(accessor, [?value]);
+    final address = _symbolAddress(variable);
     if (address == null) throw const _OutsideSlice();
     final bytes = _Typed(const _Memory(.bytes), [
       address,
-      _literal(field!.bytes),
+      _literal(field.bytes),
       _null.word,
     ]);
     return _foreignPlace(field, type, bytes, _literal(0), value);
