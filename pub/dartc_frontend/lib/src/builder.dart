@@ -128,9 +128,10 @@ final class _Builder(
   _Breakable? _breakable;
   _TestedReceiver? _tested;
 
-  /// What has the function that a call reads first. The call tests the
-  /// arguments itself, so the function can take less than its type says.
-  Node? _calledOn;
+  /// The operand or the name of the member that gives the function of a call.
+  /// The call tests the arguments itself, so the function can take less than
+  /// its type says.
+  Node? _callee;
 
   /// The labels in front of statements.
   final _labels = <Node, Set<NameId>>{};

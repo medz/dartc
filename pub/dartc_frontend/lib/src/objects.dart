@@ -148,6 +148,7 @@ extension on _Builder {
       result,
       substitute(method.returnType, method.typeParameters, types),
       target: target,
+      name: callee,
     );
   }
 
@@ -529,6 +530,7 @@ extension on _Builder {
     PropertyAccessorElement resolved, {
     _Typed? value,
     DartType? on,
+    Node? name,
   }) => _sendTo(
     resolved,
     receiver,
@@ -537,6 +539,7 @@ extension on _Builder {
     _declaredBy(resolved, resolved.returnType, target: target, on: on),
     resolved.returnType,
     target: target,
+    name: name,
   );
 
   _Typed _access(

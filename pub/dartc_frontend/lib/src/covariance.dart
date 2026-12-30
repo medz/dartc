@@ -235,10 +235,11 @@ extension on _Builder {
         );
   }
 
-  /// Calls [member] of [receiver], which is [target]. The static type of that
-  /// says that this gives a value of the [type], but the object can have
-  /// narrower type arguments. Where the [declared] type has them for the
-  /// parameters of a function, only a test tells.
+  /// Calls [member] of [receiver], which is [target] or, for a [name] alone,
+  /// implicit. The static type of that says that this gives a value of the
+  /// [type], but the object can have narrower type arguments. Where the
+  /// [declared] type has them for the parameters of a function, only a test
+  /// tells.
   _Typed _sendTo(
     ExecutableElement member,
     _Typed receiver,
@@ -247,6 +248,7 @@ extension on _Builder {
     DartType type,
     DartType declared, {
     Node? target,
+    Node? name,
     _SuperOf? after,
   }) {
     final seen = _seen(receiver, type, member, declared);
@@ -258,7 +260,8 @@ extension on _Builder {
       after: after ?? _after(target),
     );
     // Most members give the same type for all objects.
-    return identical(seen, type) || target != null && target == _calledOn
+    final node = target ?? name;
+    return identical(seen, type) || node != null && node == _callee
         ? value
         : _checked(type, value);
   }

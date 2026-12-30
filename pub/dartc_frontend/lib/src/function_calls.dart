@@ -3,10 +3,10 @@ part of '../dartc_frontend.dart';
 /// Calls of functions, whatever names or holds them.
 extension on _Builder {
   _Typed _applied(Node node, Node callee) {
-    final outer = _calledOn;
-    _calledOn = _ownerOf(callee);
+    final outer = _callee;
+    _callee = _memberOf(callee);
     final function = _expression(callee), types = source.arguments(node);
-    _calledOn = outer;
+    _callee = outer;
     if (source.meant(node) case final MethodElement call) {
       final args = _arguments(node);
       if (_isExtension(call)) {
@@ -30,6 +30,7 @@ extension on _Builder {
         args,
         substitute(type, owner.element.typeParameters, owner.typeArguments),
         type,
+        target: callee,
       );
     }
     return _lent(() {
@@ -40,15 +41,25 @@ extension on _Builder {
     });
   }
 
-  /// What the member belongs to that [callee] reads, calls or indexes.
-  Node? _ownerOf(Node callee) {
-    var member = source.bare(callee);
-    if (source.kind(member) == .call) member = source.bare(source.left(member));
-    return switch (source.kind(member)) {
+  /// What tells the member that gives the function [callee]: the operand that
+  /// has it or, where that is implicit, its name.
+  Node? _memberOf(Node callee) {
+    callee = source.bare(callee);
+    var kind = source.kind(callee);
+    if (kind == .call) {
+      final called = source.left(callee);
+      if (source.meant(callee) is MethodElement) return called;
+      callee = source.bare(called);
+      kind = source.kind(callee);
+    }
+    return switch (kind) {
+      .name => callee,
       .property ||
       .nullProperty ||
       .element ||
-      .nullElement => source.left(member),
+      .nullElement => source.left(callee),
+      .negate || .complement => source.left(callee),
+      _ when _operators.containsKey(kind) => source.left(callee),
       _ => null,
     };
   }
