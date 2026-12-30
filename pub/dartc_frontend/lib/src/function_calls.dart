@@ -3,18 +3,10 @@ part of '../dartc_frontend.dart';
 /// Calls of functions, whatever names or holds them.
 extension on _Builder {
   _Typed _applied(Node node, Node callee) {
-    final called = switch (source.kind(callee)) {
-      .call => source.left(callee),
-      _ => callee,
-    };
-    _calledOn = switch (source.kind(called)) {
-      .property ||
-      .nullProperty ||
-      .element ||
-      .nullElement => source.left(called),
-      _ => null,
-    };
+    final outer = _calledOn;
+    _calledOn = _ownerOf(callee);
     final function = _expression(callee), types = source.arguments(node);
+    _calledOn = outer;
     if (source.meant(node) case final MethodElement call) {
       final args = _arguments(node);
       if (_isExtension(call)) {
@@ -46,6 +38,19 @@ extension on _Builder {
           ? _callFunction(function, args, source.type(node), types: types)
           : _callValue(function, args, types);
     });
+  }
+
+  /// What the member belongs to that [callee] reads, calls or indexes.
+  Node? _ownerOf(Node callee) {
+    var member = source.bare(callee);
+    if (source.kind(member) == .call) member = source.bare(source.left(member));
+    return switch (source.kind(member)) {
+      .property ||
+      .nullProperty ||
+      .element ||
+      .nullElement => source.left(member),
+      _ => null,
+    };
   }
 
   /// Actual indices in the order of [parameters], or of those of [target]. A

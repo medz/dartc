@@ -41,6 +41,12 @@ void main(List<String> arguments) {
   attempt('call of an element', () => box[0](3));
   attempt('call of a result', () => box.method()(3));
   attempt('call after null', () => optional?.read(3));
+  attempt('call in parentheses', () => (box.read)(3));
+  attempt('call after a call', () {
+    Box<num> Function() make(int _) =>
+        () => box;
+    return make(box.read(3))().read(3) + make(0)()[box.read(1)](3);
+  });
   attempt('call with a double', () => box.read(2.5));
   attempt('covariant', () {
     final take = box.take;

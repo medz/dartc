@@ -113,6 +113,8 @@ void main() {
               'call of an element 2\n'
               'call of a result 2\n'
               'call after null 2\n'
+              'call in parentheses 2\n'
+              'call after a call 4\n'
               'call with a double refused\n'
               'covariant 1\n'
               'argument refused\n'
