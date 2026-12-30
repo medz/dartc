@@ -92,9 +92,10 @@ int _open(int address) {
 }
 
 /// Leaves what the closed mailbox at [address] has to the next one, unless
-/// another did that already.
+/// another did that already. The host of a library can go on long after that,
+/// so there it is given back.
 void _leave(int address) {
-  if (compareExchange(_sparePlace, 0, address) == 0) return;
+  if (!isLibrary && compareExchange(_sparePlace, 0, address) == 0) return;
   _freeChunk(loadInt64(address + _firstMessage));
   _freeChunk(loadInt64(address + _firstControl));
   closeWait(loadInt64(address + _reader), loadInt64(address + _signal));

@@ -1,16 +1,18 @@
 #include "leaving.h"
 #include <stdio.h>
 #ifndef _WIN32
-#include <unistd.h>
+#include <fcntl.h>
 
-// The number that the next file gets, which is the lowest that is free.
-static int next_file(void) {
-  int file = dup(1);
-  close(file);
-  return file;
+// How many files are open, of which there are never many.
+static int open_files(void) {
+  int count = 0;
+  for (int file = 0; file < 256; file++) {
+    count += fcntl(file, F_GETFD) != -1;
+  }
+  return count;
 }
 #else
-static int next_file(void) { return 3; }
+static int open_files(void) { return 0; }
 #endif
 
 typedef int32_t (*visit_function)(int32_t);
@@ -27,7 +29,7 @@ static void show(struct Pair p) {
 }
 
 int main(int argc, char **argv) {
-  int first = next_file();
+  int open = open_files();
   hold();
   void (*tell)(int32_t) = (void (*)(int32_t))listener();
   visit_function visit = (visit_function)visitor();
@@ -52,7 +54,7 @@ int main(int argc, char **argv) {
     show(pair(-1));
     break;
   }
-  if (argc < 8 && next_file() != first) printf("A file is still open\n");
+  if (argc < 8 && open_files() != open) printf("A file is still open\n");
   tell(1);
   printf("leave %lld\n", (long long)leave(9));
   printf("visit %d\n", visit(1));
