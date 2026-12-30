@@ -153,10 +153,12 @@ final class _Short(final Map<Declaration, MirFunction> _bodies) {
         when blocks.contains(yes.block) && !blocks.contains(no.block)) {
       if (body.operations[condition] case IntLess(:final left, :final right)) {
         final counter = first.parameters.indexOf(left);
-        // What a caller gives can be any number.
+        final limit = body.operations[right], of = limit?.inputs ?? const [];
+        // What a caller gives can be any number, and a list or text that is
+        // another in each round can be longer each time.
         return counter >= 0 &&
             header != body.blocks.first.id &&
-            _isShort(body.operations[right]) &&
+            _isShort(limit) &&
             body.blocks.every((block) {
               final isInside = blocks.contains(block.id);
               return block.end.edges.every((e) {
@@ -166,7 +168,11 @@ final class _Short(final Map<Declaration, MirFunction> _bodies) {
                         ? _isMore(body, next, left)
                         : _isLiteral(next, from: 0);
                   }) &&
-                  (!isInside || block.definitions.every((d) => _isPlain(d.$2)));
+                  (!isInside ||
+                      !block.parameters.any(of.contains) &&
+                          block.definitions.every(
+                            (d) => !of.contains(d.$1) && _isPlain(d.$2),
+                          ));
             });
       }
     }

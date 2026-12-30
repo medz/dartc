@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 void check(bool holds, String claim) {
   if (!holds) throw StateError(claim);
@@ -13,6 +14,8 @@ void main() async {
   for (final (name, body) in [
     ('a loop', loops),
     ('a loop without a call', counts),
+    ('a loop that makes its text longer', lengthens),
+    ('a loop with longer and longer lists', replaces),
     ('a loop from a negative number', climbs),
     ('a loop of the libraries', endless),
     ('a loop that starts again', restarts),
@@ -81,6 +84,22 @@ class Endless extends Iterable<int> implements Iterator<int> {
 
   @override
   bool moveNext() => true;
+}
+
+void lengthens(SendPort port) {
+  port.send(null);
+  var text = 'a';
+  for (var i = 0; i < text.length; i++) {
+    text = text + 'x';
+  }
+}
+
+void replaces(SendPort port) {
+  port.send(null);
+  var list = Uint8List(1);
+  for (var i = 0; i < list.length; i++) {
+    list = Uint8List(i + 2);
+  }
 }
 
 void climbs(SendPort port) {
