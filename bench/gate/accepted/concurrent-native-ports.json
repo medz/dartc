@@ -1,10 +1,14 @@
 {
-  "why": "Dart_NewConcurrentNativePort runs up to as many handlers at once as it is asked for, where it ignored the number. Most of the growth is the source of the library that the compiler holds. Only programs that read NativeApi.initializeApiDLData grow, by about 2 KB. Every build reads that source, which allocates 17 to 45 KB more, by where the ends of the blocks fall. Earlier changes had used up what this may rise since the release.",
+  "why": "Dart_NewConcurrentNativePort runs up to as many handlers at once as it is asked for, where it ignored the number. Most of the growth is the source of the library that the compiler holds. Only programs that read NativeApi.initializeApiDLData grow, by about 2 KB. Every build reads that source, which takes 0.18% more instructions for the smallest program and allocates 17 to 45 KB more, by where the ends of the blocks fall. Earlier changes had used up most of what these may rise since the release.",
   "fixes": "#1028",
   "bytes": {
     "dartc": 544
   },
   "allocated": {
     "build hello": 46000
+  },
+  "instructions": {
+    "build hello": 290000,
+    "build hello again": 290000
   }
 }
