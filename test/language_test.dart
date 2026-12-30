@@ -27,6 +27,18 @@ void main() {
         }
       });
 
+      // [`==` with null](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16463-L16467)
+      // asks what `identical` does. A variable is true only where the condition
+      // that it keeps was, so what was assigned there can be read.
+      test('conditions tell the same when a variable keeps them', () async {
+        final exe = await _compile('conditions', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout: '[null, null, THREE]\n[-1.0, -1.0, 3.0]\n[-1, 4, -1, 4]\n',
+          stderr: '',
+        ));
+      });
+
       // [For](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18471-L18509),
       // [while and do](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18698-L18773):
       // a continue still runs the updates or a do loop's test, a break skips
