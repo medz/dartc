@@ -66,6 +66,12 @@ final class Program(
     scopes.find(libraries.core.files.first, names.add(name)).index,
   );
 
+  /// The function of the core library that compares objects.
+  late final DeclarationId identity = scopes.find(
+    libraries.core.files.first,
+    names.add('identical'),
+  );
+
   /// The class [name] of the library that has futures.
   ClassId asyncClass(String name) => _coreClasses[name] ??= ClassId(
     scopes.find(declarations.fileOf(headers.future), names.add(name)).index,
