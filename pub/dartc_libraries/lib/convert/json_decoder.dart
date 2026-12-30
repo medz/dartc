@@ -314,7 +314,7 @@ final class _JsonParser(
     }
     final value = isNegative ? -digits : digits;
     if (isInt) {
-      if (count == 0) return isNegative ? -0.0 : 0;
+      if (count == 0) return 0;
       // Fewer than 20 digits are below 2^64, so that an int has their sign. The
       // twentieth is not counted if the digits wrap to zero with it.
       if (count < 20 && (isNegative ? value < 0 : value > 0)) return value;
