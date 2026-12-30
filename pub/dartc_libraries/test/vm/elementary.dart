@@ -122,11 +122,18 @@ double _number(int low, int high) {
   return _random.nextBool() ? value : -value;
 }
 
-/// Checks that [result] is less than one unit in its last place from [exact].
-void _checkClose(double result, BigInt exact, String call) {
+/// Checks that [result] is less than [percent] of a unit in its last place from
+/// [exact].
+void _checkClose(
+  double result,
+  BigInt exact,
+  String call, {
+  int percent = 100,
+}) {
   final exponent = max(_bitsOf(result) >>> 52 & 2047, 1);
   final unit = BigInt.one << _places - 1075 + exponent;
-  expect((_exact(result) - exact).abs() < unit, isTrue, reason: call);
+  final error = (_exact(result) - exact).abs() * BigInt.from(100);
+  expect(error < unit * BigInt.from(percent), isTrue, reason: call);
 }
 
 void _checkErrors() {
@@ -139,8 +146,8 @@ void _checkErrors() {
     }
     for (final x in [_number(-28, 16), _number(-2, 3), _number(14, 1023)]) {
       final (s, c) = _turn(_exact(x));
-      _checkClose(sin(x), s, 'sin($x)');
-      _checkClose(cos(x), c, 'cos($x)');
+      _checkClose(sin(x), s, 'sin($x)', percent: 56);
+      _checkClose(cos(x), c, 'cos($x)', percent: 56);
       _checkClose(tan(x), _over(s, c), 'tan($x)');
     }
     for (final x in [_number(-28, 0), _number(-2, 0)]) {
@@ -178,6 +185,8 @@ void _checkSpecial() {
     same(function(double.minPositive), double.minPositive);
   }
   same(cos(0), 1);
+  // Flutter compares turns by one radian exactly.
+  same(cos(1), 0.5403023058681398);
   same(acos(1), 0);
   same(acos(-1), pi);
   same(asin(-1), -pi / 2);
