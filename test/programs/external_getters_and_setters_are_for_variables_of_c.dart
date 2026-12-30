@@ -32,11 +32,24 @@ external set seed(int value);
 @Native<Int Function()>(symbol: 'rand')
 external int get random;
 
+@Native<Void Function(UnsignedInt)>()
+external void srand(int value);
+@Native<Int Function()>()
+external int rand();
+
 void main() {
-  if (!Platform.isWindows) _use();
+  _callFunctions();
+  if (!Platform.isWindows) _useVariables();
 }
 
-void _use() {
+void _callFunctions() {
+  srand(7);
+  final expected = [rand(), rand()];
+  seed = 7;
+  assert(rand() == expected[0] && random == expected[1]);
+}
+
+void _useVariables() {
   assert(errors == 1);
   errors = 0;
   assert(opterr == 0 && errors == 0 && !isSet);
@@ -52,8 +65,4 @@ void _use() {
   assert(Options.index == index + 4);
   Native.addressOf<Int>(errors).value = 9;
   assert(errors == 9 && isSet);
-  seed = 7;
-  final first = random;
-  seed = 7;
-  assert(random == first);
 }
