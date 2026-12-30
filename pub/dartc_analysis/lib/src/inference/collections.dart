@@ -16,6 +16,9 @@ final class _Elements(
 
   /// The types of the values in other collections, with where these are.
   final spread = <(Node, List<TypeId>)>[];
+
+  /// Whether a dynamic value has elements, which can be of a set or a map.
+  bool hasDynamic = false;
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.3/unified-collections/feature-specification.md#L560-L860)
@@ -135,7 +138,10 @@ extension on Inference {
         [
           for (final found in elements.found)
             if (found.length == count) found[i],
-        ].fold(TypeId.never, _algebra.bounds.up),
+        ].fold(
+          elements.hasDynamic ? TypeId.dynamicType : TypeId.never,
+          _algebra.bounds.up,
+        ),
     ];
     _setArguments(node, arguments);
     return _types.interface(type, arguments);
@@ -190,7 +196,10 @@ extension on Inference {
       _fail(value, 'may be null');
     }
     if (isDynamic || _subtypes.isBottom(type)) {
-      if (isMap == null) return;
+      if (isMap == null) {
+        elements.hasDynamic |= isDynamic;
+        return;
+      }
       final item = isDynamic ? TypeId.dynamicType : TypeId.never;
       elements.found.add([for (final _ in wanted) item]);
       return;

@@ -340,6 +340,22 @@ void main() {
         );
       });
 
+      // The elements of a dynamic value are dynamic, and so are all of them.
+      // [Spread elements](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11067)
+      test('a set and a map with elements of a dynamic value', () async {
+        final exe = await _compile('dynamic_spreads', optimize);
+        final run = await runTestProgram(exe);
+        if (run == null) return;
+        expect((run.exitCode, run.stderr), (0, ''));
+        expect(
+          run.stdout,
+          '{1: 2, 3: three}\n'
+          '{1: 2, 3: three, four: 4.5}\n'
+          'false\n'
+          '{b, 1, 2.5}\n',
+        );
+      });
+
       test('hash membership, stable iteration and linked order', () async {
         final exe = await _compile('collections', optimize);
         final run = await runTestProgram(exe);
