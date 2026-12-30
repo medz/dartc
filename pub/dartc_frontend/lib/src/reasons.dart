@@ -155,8 +155,9 @@ extension type const _Reasons(Source source) {
           : 'this constructor call';
     }
     final isDynamic = switch (source.kind(callee)) {
-      .property ||
-      .nullProperty => source.type(source.left(callee)) is DynamicType,
+      // The name of a class has no type.
+      .property || .nullProperty =>
+        source.body.type(source.left(callee)) == TypeId.dynamicType,
       _ => false,
     };
     return switch (source.meant(callee)) {
