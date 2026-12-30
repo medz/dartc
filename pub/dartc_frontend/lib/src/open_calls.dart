@@ -142,7 +142,7 @@ extension on _Builder {
     }
     return [
       for (final p in _parametersFor(args, parameters))
-        sources._declared(p.type.closure),
+        sources._declared(p!.type.closure),
     ];
   }
 
@@ -156,8 +156,8 @@ extension on _Builder {
   };
 
   /// The [args] as a function of the type [type] takes them, so that one
-  /// function serves all calls with it. It says Never for what only the type
-  /// [seen] by the call tells.
+  /// function serves all calls with it. It says Never or nothing for what only
+  /// the type [seen] by the call tells.
   List<_Argument> _asTaken(
     FunctionType type,
     DartType? seen,
@@ -171,10 +171,10 @@ extension on _Builder {
       for (final (i, (:name, :value)) in args.indexed)
         (
           name: name,
-          value: _asKnown(
-            (own[i].type is NeverType ? known : own)[i].type,
-            value,
-          ),
+          value: _asKnown(switch (own[i]?.type) {
+            null || NeverType() => known[i]!.type,
+            final type => type,
+          }, value),
         ),
     ];
   }

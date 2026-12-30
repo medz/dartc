@@ -23,7 +23,13 @@ extension on _Builder {
   /// [node].
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1186-L1221)
   _Typed _callOf(Node node, _Typed value) {
-    final call = _property(value, node, 'call', source.callOf(node));
+    final call = _property(
+      value,
+      node,
+      'call',
+      source.callOf(node),
+      type: source.type(node),
+    );
     return _instantiated(
       call,
       source.instantiation(node),
