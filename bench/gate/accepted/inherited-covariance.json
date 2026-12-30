@@ -1,0 +1,7 @@
+{
+  "why": "The compiler finds the parameters that a class makes covariant in members it inherits, and gives their function objects the type of that class. Calls gave them values of other types before, which the callee read as its own. The programs that the gate measures are the same.",
+  "fixes": "covariant parameters of inherited members were not checked",
+  "bytes": {
+    "dartc": 3168
+  }
+}

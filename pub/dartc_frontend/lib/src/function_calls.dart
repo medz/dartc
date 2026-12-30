@@ -98,7 +98,7 @@ extension on _Builder {
           target.typeOf(p),
           actual[i],
           isOpen: isOpen,
-          checks: checks ?? dynamicCall,
+          checks: (checks ?? dynamicCall) || target.inherited != null,
           isOwn: isOwn,
         ),
     ];

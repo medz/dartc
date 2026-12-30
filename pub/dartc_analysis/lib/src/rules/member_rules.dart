@@ -169,7 +169,8 @@ final class MemberRules(final Program _program) {
   }
 
   /// Fails at [at] if the member [own] does not fit to [above], each seen in a
-  /// type. More parameters of it can be [covariant].
+  /// type. A parameter of it is covariant too where one of the [interfaces]
+  /// around it has it so.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5804-L5831)
   void _requireFit(
     DeclarationId at,
@@ -177,7 +178,7 @@ final class MemberRules(final Program _program) {
     (TypeId, DeclarationId) above,
     int key,
     Slot slot, {
-    Set<int> covariant = const {},
+    Iterable<TypeId> interfaces = const [],
   }) {
     final (self, id) = own;
     final (type, other) = above;
@@ -189,15 +190,21 @@ final class MemberRules(final Program _program) {
       );
     }
     final wanted = _members.typeFound(type, key, other);
-    final loose = {..._covariance.of(id, slot), ...covariant};
-    if (slot == .set && loose.isNotEmpty) return;
     var actual = _members.typeIn(self, id);
-    if (loose.isNotEmpty) actual = _loosened(actual, loose);
     final subtypes = _program.algebra.subtypes;
-    final fits = slot == .set
+    bool fits() => slot == .set
         ? subtypes.isSubtype(wanted, actual)
         : subtypes.isSubtype(actual, wanted);
-    if (fits) return;
+    if (fits()) return;
+    final loose = {
+      ..._covariance.of(id, slot),
+      ..._covariance.inside(interfaces, key),
+    };
+    if (loose.isNotEmpty) {
+      if (slot == .set) return;
+      actual = _loosened(actual, loose);
+      if (fits()) return;
+    }
     final text = _program.texts.of(actual), needed = _program.texts.of(wanted);
     _failFor(at, id, 'has type $text, but the supertype needs $needed');
   }
@@ -286,7 +293,14 @@ final class MemberRules(final Program _program) {
           for (final other in below) {
             final above = _members.find(_types.classOf(other), key);
             if (above == .none) continue;
-            _requireFit(type, (mixin, own), (other, above), key, slot);
+            _requireFit(
+              type,
+              (mixin, own),
+              (other, above),
+              key,
+              slot,
+              interfaces: below,
+            );
           }
         }
       }
@@ -340,14 +354,7 @@ final class MemberRules(final Program _program) {
       }
       if (own == id && _declarations.ownerOf(own) == type) continue;
       final slot = Slot.values[key & 3];
-      _requireFit(
-        type,
-        (self, own),
-        (self, id),
-        key,
-        slot,
-        covariant: _covariance.of(id, slot),
-      );
+      _requireFit(type, (self, own), (self, id), key, slot, interfaces: [self]);
     }
   }
 }

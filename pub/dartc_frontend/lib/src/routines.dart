@@ -47,6 +47,9 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 /// parameters of the [alias] that named the class in another way. That alias
 /// has a function of its own, so what comes from it equals no other.
 ///
+/// A class that has it [inherited] can make parameters covariant that are not
+/// where it is declared. Every call checks what it gives then.
+///
 /// Its code depends on the [shape] of the types alone, and so do its name and
 /// what is equal to it.
 /// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
@@ -57,6 +60,10 @@ final class _Routine(
   final TypeAliasElement? alias,
   final int nth = 0,
   final _Field? place,
+
+  /// The type of a function object of this, if the class of the receiver makes
+  /// more parameters covariant than the one that declares it.
+  final FunctionType? inherited,
 }) extends _Scope {
   this : super(_parametersOf(element), types, element.library);
 
@@ -102,6 +109,7 @@ final class _Routine(
     alias: alias,
     nth: nth,
     place: place,
+    inherited: inherited,
   );
 
   /// The type parameters that nothing stands for yet.
@@ -125,6 +133,7 @@ final class _Routine(
           },
           alias: alias,
           nth: nth,
+          inherited: inherited,
         );
 
   bool get hasReceiver =>
