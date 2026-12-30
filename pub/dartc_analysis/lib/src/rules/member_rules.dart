@@ -279,7 +279,7 @@ final class MemberRules(final Program _program) {
   /// applied to.
   void _checkMixins(ClassId type) {
     final below = [_headers.superclassOf(type)];
-    for (final mixin in _headers.mixinsOf(type)) {
+    for (final mixin in _headers.appliedTo(type)) {
       final owner = _types.classOf(mixin);
       for (final key in _superCalls.of(owner)) {
         if (_runsIn(below, key)) continue;
