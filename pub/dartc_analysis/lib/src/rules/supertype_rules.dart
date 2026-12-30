@@ -125,7 +125,7 @@ final class SupertypeRules(final Program _program) {
   bool _isOldMixin(ClassId id, ClassId other) =>
       (_isOld(other) || _ignoresMarks(id, other)) &&
       _headers.superclassOf(other) == _headers.objectType &&
-      _headers.mixinsOf(other).isEmpty &&
+      _hasFewMixins(other) &&
       _declarations
           .inside(other)
           .every(
@@ -133,6 +133,12 @@ final class SupertypeRules(final Program _program) {
                 _declarations.kind(member) != .constructor ||
                 _declarations.modifiers(member).has(.factory),
           );
+
+  /// Whether [id] has no mixins, or one if it is another name for `Object` with
+  /// that.
+  bool _hasFewMixins(ClassId id) =>
+      _headers.mixinsOf(id).length ==
+      (_modifiersOf(id).has(.application) ? 1 : 0);
 
   /// Checks that a class below a base or final one tells that, too.
   void _checkMarks(ClassId id) {
@@ -204,7 +210,9 @@ final class SupertypeRules(final Program _program) {
           file.failAt(node, 'mixin needs a superclass that implements $text');
         }
       }
-      if (isEnum && _declarations.inside(mixin).any(_program.members.isField)) {
+      if (isEnum &&
+          (_declarations.inside(mixin).any(_program.members.isField) ||
+              _program.members.mixesFields(mixin))) {
         file.failAt(node, 'an enum cannot mix in fields');
       }
       below.add(type);
@@ -213,11 +221,8 @@ final class SupertypeRules(final Program _program) {
 
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L836-L878)
   void _checkMixinClass(ClassId id) {
-    final mixins = _headers.mixinsOf(id).length;
-    final isPlain = _modifiersOf(id).has(.application)
-        ? mixins == 1
-        : mixins == 0;
-    if (!isPlain || _headers.superclassOf(id) != _headers.objectType) {
+    if (!_hasFewMixins(id) ||
+        _headers.superclassOf(id) != _headers.objectType) {
       _declarations.fail(id, 'a mixin class must extend Object');
     }
     for (final constructor in _declarations.inside(id)) {

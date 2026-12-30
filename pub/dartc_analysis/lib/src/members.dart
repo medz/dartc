@@ -157,7 +157,7 @@ final class Members(
         final id = findRunning(next, key);
         if (id != .none) return id;
       }
-      for (final mixin in _headers.mixinsOf(next).reversed) {
+      for (final mixin in _headers.appliedTo(next).reversed) {
         final id = findRunning(_types.classOf(mixin), key);
         if (id != .none) return id;
       }
@@ -307,7 +307,7 @@ final class Members(
 
   /// Whether a mixin of the class [type] has fields.
   bool mixesFields(ClassId type) => _headers
-      .mixinsOf(type)
+      .appliedTo(type)
       .any((mixin) => _declarations.inside(_types.classOf(mixin)).any(isField));
 
   /// Whether an instance has a place for the variable [id].

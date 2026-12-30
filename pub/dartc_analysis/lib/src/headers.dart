@@ -87,6 +87,9 @@ final class Headers(
   final _mixins = Column();
   final _interfaces = Column();
 
+  /// What [appliedTo] gives for the few classes where it is not [mixinsOf].
+  final _applied = <ClassId, List<TypeId>>{};
+
   /// How many classes are between a class and `Object` at most.
   final _depths = Column();
 
@@ -360,6 +363,12 @@ final class Headers(
   List<TypeId> mixinsOf(ClassId id) =>
       _lists.all(_mixins[id.index]) as List<TypeId>;
 
+  /// The mixins whose members [id] has. A class that is no more than another
+  /// name for `Object` with a mixin has the members of that, so it brings them
+  /// where it is mixed in.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L842-L848)
+  List<TypeId> appliedTo(ClassId id) => _applied[id] ?? mixinsOf(id);
+
   /// The types behind `implements`, and those behind `on` of a mixin.
   List<TypeId> interfacesOf(ClassId id) =>
       _lists.all(_interfaces[id.index]) as List<TypeId>;
@@ -422,6 +431,7 @@ final class Headers(
       _addAbove(id, above, objectType);
     }
     _mixins[id.index] = _lists.add(read(parts.mixins(tree)) as List<int>);
+    _apply(id);
     _interfaces[id.index] = _lists.add([
       ...read(parts.on(tree)) as List<int>,
       ...read(parts.interfaces(tree)) as List<int>,
@@ -431,6 +441,21 @@ final class Headers(
     _above[id.index] = _lists.add(above as List<int>);
     _depths[id.index] = _depthBelow(id);
     _resolved[id.index] = 2;
+  }
+
+  /// Finds what [appliedTo] gives for [id].
+  void _apply(ClassId id) {
+    final mixins = mixinsOf(id);
+    bool isName(TypeId type) =>
+        _declarations.modifiers(_types.classOf(type)).has(.application);
+    if (!mixins.any(isName)) return;
+    _applied[id] = [
+      for (final type in mixins) ...[
+        for (final inner in appliedTo(_types.classOf(type)))
+          _seenFrom(type, inner),
+        type,
+      ],
+    ];
   }
 
   TypeId _readAbove(
