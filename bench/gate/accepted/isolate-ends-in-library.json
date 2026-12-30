@@ -1,0 +1,10 @@
+{
+  "why": "Isolate.exit and Isolate.current.kill in a library end its isolate and no longer the process of its host. No program or library without them changes; the compiler learns to leave the frames of Dart below those of C. Every build reads the source that the libraries get, which allocates 7 to 34 KB more, by where the ends of the blocks fall. The changes since the release had used up its 0.5%.",
+  "fixes": "#1032",
+  "bytes": {
+    "dartc": 4776
+  },
+  "allocated": {
+    "build hello": 35000
+  }
+}

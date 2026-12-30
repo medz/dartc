@@ -27,6 +27,7 @@ extension on LibraryMir {
     'isMobile' => machine.isMobile,
     'isWindows' => machine.isWindows,
     'isArm64' => machine.isArm64,
+    'isLibrary' => isLibrary,
     _ => null,
   };
 

@@ -123,16 +123,41 @@ final class _Life._(
   }
 
   /// Ends the isolate, of which no more code runs. Its files are closed before
-  /// others hear of the end.
+  /// others hear of the end. The first isolate takes the program with it, but a
+  /// library leaves the process to its host.
   Never end() {
-    if (!_isMain) closeOpenFiles();
+    if (isLibrary || !_isMain) closeOpenFiles();
     _LastWord.sendAll(_lastWords);
-    if (_isMain) exitProgram(exitStatus);
+    if (!isLibrary && _isMain) exitProgram(exitStatus);
     _LastWord.free(_lastWords);
     _LastWord.free(_errorWords);
     closeMailbox();
+    if (isLibrary && _isMain) _leaveLibrary();
     endIsolate();
   }
+}
+
+/// Whether the isolate that C enters has ended. It keeps its memory until the
+/// library is unloaded, since frames of C can lie between those of Dart.
+var _hasEnded = false;
+
+/// Takes the place of a result for what called code of an isolate that ended.
+final class const _End();
+
+/// Leaves the frames of Dart up to the function that C entered. If the program
+/// has this, each such function asks [_isOver] first, and each function that a
+/// throw or a call of C leads back to calls [_leaveIfOver].
+Never _leaveLibrary() {
+  _hasEnded = true;
+  throw const _End();
+}
+
+// ignore: unused_element
+bool _isOver() => _hasEnded;
+
+// ignore: unused_element
+void _leaveIfOver() {
+  if (_hasEnded) throw const _End();
 }
 
 /// All that the thread of a new isolate does. Its first message waits in
