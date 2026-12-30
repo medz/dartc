@@ -126,11 +126,14 @@ extension on _Builder {
     final message = _message(.method, name);
     return method == null
         ? _dynamicSend(self, message, args)
-        : _send(
+        : _sendTo(
+            method,
             self,
             message,
             args,
             _declaredBy(method, method.returnType, target: target, on: type),
+            method.returnType,
+            target: target,
             after: after,
           );
   }

@@ -100,6 +100,40 @@ void main() {
         ));
       });
 
+      // An object can have narrower type arguments than its static type says,
+      // and so take [less than that](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13360-L13374)
+      // for the parameters of a function that it gives. A call of that function
+      // tests the arguments. Nothing else gets it as what it is not.
+      test('functions that take less than their type says', () async {
+        final exe = await _compile('contravariance', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              'call 2\n'
+              'call of an element 2\n'
+              'call of a result 2\n'
+              'call after null 2\n'
+              'call with a double refused\n'
+              'covariant 1\n'
+              'argument refused\n'
+              'named argument refused\n'
+              'result refused\n'
+              'element refused\n'
+              'argument of an object refused\n'
+              'constructor refused\n'
+              'list refused\n'
+              'generic refused\n'
+              'yield refused\n'
+              'library refused\n'
+              'conditional refused\n'
+              'if null refused\n'
+              'pattern refused\n'
+              'tear-off refused\n'
+              'type test refused\n',
+          stderr: '',
+        ));
+      });
+
       // [For](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18471-L18509),
       // [while and do](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18698-L18773):
       // a continue still runs the updates or a do loop's test, a break skips

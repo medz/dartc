@@ -3,6 +3,17 @@ part of '../dartc_frontend.dart';
 /// Calls of functions, whatever names or holds them.
 extension on _Builder {
   _Typed _applied(Node node, Node callee) {
+    final called = switch (source.kind(callee)) {
+      .call => source.left(callee),
+      _ => callee,
+    };
+    _calledOn = switch (source.kind(called)) {
+      .property ||
+      .nullProperty ||
+      .element ||
+      .nullElement => source.left(called),
+      _ => null,
+    };
     final function = _expression(callee), types = source.arguments(node);
     if (source.meant(node) case final MethodElement call) {
       final args = _arguments(node);
@@ -20,11 +31,13 @@ extension on _Builder {
       final owner = receiver.asInstanceOf(
         call.enclosingElement as InterfaceElement,
       )!;
-      return _send(
+      return _sendTo(
+        call,
         function,
         _message(.method, 'call', types),
         args,
         substitute(type, owner.element.typeParameters, owner.typeArguments),
+        type,
       );
     }
     return _lent(() {

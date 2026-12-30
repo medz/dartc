@@ -234,4 +234,31 @@ extension on _Builder {
           type,
         );
   }
+
+  /// Calls [member] of [receiver], which is [target]. The static type of that
+  /// says that this gives a value of the [type], but the object can have
+  /// narrower type arguments. Where the [declared] type has them for the
+  /// parameters of a function, only a test tells.
+  _Typed _sendTo(
+    ExecutableElement member,
+    _Typed receiver,
+    _Message message,
+    List<_Argument> args,
+    DartType type,
+    DartType declared, {
+    Node? target,
+    _SuperOf? after,
+  }) {
+    final seen = _seen(receiver, type, member, declared);
+    final value = _send(
+      receiver,
+      message,
+      args,
+      seen,
+      after: after ?? _after(target),
+    );
+    return seen is VoidType || target != null && target == _calledOn
+        ? value
+        : _checked(type, value);
+  }
 }

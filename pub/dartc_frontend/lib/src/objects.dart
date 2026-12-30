@@ -140,17 +140,14 @@ extension on _Builder {
     if ((name == 'remainder' || name == 'clamp') && result == model.numType) {
       result = model.promoteToNonNull(source.type(call));
     }
-    return _send(
+    return _sendTo(
+      method,
       receiver,
       _message(.method, name, types),
       args,
-      _seen(
-        receiver,
-        result,
-        method,
-        substitute(method.returnType, method.typeParameters, types),
-      ),
-      after: _after(target),
+      result,
+      substitute(method.returnType, method.typeParameters, types),
+      target: target,
     );
   }
 
@@ -532,17 +529,14 @@ extension on _Builder {
     PropertyAccessorElement resolved, {
     _Typed? value,
     DartType? on,
-  }) => _send(
+  }) => _sendTo(
+    resolved,
     receiver,
     _message(value == null ? .getter : .setter, resolved.name),
     [if (value != null) (name: null, value: value)],
-    _seen(
-      receiver,
-      _declaredBy(resolved, resolved.returnType, target: target, on: on),
-      resolved,
-      resolved.returnType,
-    ),
-    after: _after(target),
+    _declaredBy(resolved, resolved.returnType, target: target, on: on),
+    resolved.returnType,
+    target: target,
   );
 
   _Typed _access(
