@@ -126,7 +126,22 @@ extension on Inference {
         : TypeId.unknown;
     final other = _inferCompared(right, own, wanted);
     if (wanted != TypeId.unknown) _coerce(right, other, wanted);
-    final otherSlot = _slot, after = _flow.now;
+    _compare(left, own, slot, right, other, _slot);
+    if (!isEqual) _flow.invert();
+    return _bool;
+  }
+
+  /// Learns what it tells whether the operands [left] and [right] are the same,
+  /// which have the types [own] and [other].
+  void _compare(
+    Node left,
+    TypeId own,
+    int slot,
+    Node right,
+    TypeId other,
+    int otherSlot,
+  ) {
+    final after = _flow.now;
     _flow.forgetCondition();
     final isNull = _subtypes.isAlwaysNull(own);
     final isOtherNull = _subtypes.isAlwaysNull(other);
@@ -143,8 +158,6 @@ extension on Inference {
       if (_subtypes.canBeNull(own)) _flow.setCondition(after, some);
     }
     _flow.now = after;
-    if (!isEqual) _flow.invert();
-    return _bool;
   }
 
   TypeId _typeTest(Node left, Node right, {required bool isPositive}) {

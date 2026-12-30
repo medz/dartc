@@ -47,6 +47,7 @@ extension on Inference {
         ..setMeaning(left, Meaning.member(member))
         ..setType(left, target);
     }
+    if (_isNullTest(node)) return _nullTest(arguments);
     final member = body.meaning(left);
     if (_isRemainder(left, member) && arguments.types(_tree) == .none) {
       return _callNumber(node, left, target, arguments, context);
@@ -71,6 +72,38 @@ extension on Inference {
     return named > 0 ||
         positional < shape.required ||
         positional > shape.positionalCount;
+  }
+
+  /// Whether [node] calls `identical` with `null` written for an argument. Its
+  /// function has been looked at.
+  bool _isNullTest(Node node) {
+    if (_tree.kind(node) != .call) return false;
+    final arguments = Arguments(_tree.rightPlace(node));
+    final values = arguments.values(_tree);
+    if (_tree.count(values) != 2 || arguments.types(_tree) != .none) {
+      return false;
+    }
+    final first = _tree.itemNode(values, 0), second = _tree.itemNode(values, 1);
+    if (!_isNullLiteral(first) && !_isNullLiteral(second)) return false;
+    final called = body.meaning(_tree.leftNode(node));
+    return called.kind == .static &&
+        called.declaration == _program.identity &&
+        _tree.kind(first) != .named &&
+        _tree.kind(second) != .named;
+  }
+
+  /// The type of a call of `identical` with null. That asks the same as `==`,
+  /// which compares nothing but the objects if one of them is null, so it tells
+  /// the same.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16463-L16467)
+  TypeId _nullTest(Arguments arguments) {
+    final values = arguments.values(_tree);
+    final left = _tree.itemNode(values, 0), right = _tree.itemNode(values, 1);
+    final wanted = _program.headers.objectOrNull;
+    final own = _inferAs(left, wanted), slot = _slot;
+    final other = _inferAs(right, wanted);
+    _compare(left, own, slot, right, other, _slot);
+    return _bool;
   }
 
   /// A function whose body still is to tell what it returns can not be called
