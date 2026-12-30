@@ -201,40 +201,58 @@ extension on _Builder {
     ValueId Function() failure,
   ) {
     if (!sources.isLibrary) _define(StaticCall(checkCallbackThread, const []));
-    final (handler, _) = _guarded(const [], () {
-      _normal(() {
-        final result = _callFunction(function(), [
-          for (final (i, p) in type.formalParameters.indexed)
-            (name: null, value: _fromC(words[i].word, p.type)),
-        ], type.returnType);
-        _end(switch (type.returnType) {
-          VoidType() => _zero(_result),
-          final given when _isObject(given) => _callOwn('_newLocal', const [], [
-            result,
-          ]),
-          _ => _as(result, _result),
-        });
-      });
-      return true;
-    });
-    if (handler.throws.isEmpty) return;
-    final caught = _handle(handler);
-    _current.cold = true;
-    _end(switch (type.returnType) {
+    _Typed none() => switch (type.returnType) {
       VoidType() => _zero(_result),
-      final given when _isObject(given) => _callOwn('_thrownHandle', const [], [
-        .of(_Value.managed, caught.object),
-        .of(_Value.managed, caught.trace),
-      ]),
       final given when !_ffi(given, 'Pointer') && _isForeignObject(given) =>
         .of(_result, _emptyCompound(given)),
       _ => .of(_result, failure()),
-    });
+    };
+    _untilOver(
+      none,
+      () {
+        _normal(() {
+          final result = _callFunction(function(), [
+            for (final (i, p) in type.formalParameters.indexed)
+              (name: null, value: _fromC(words[i].word, p.type)),
+          ], type.returnType);
+          _end(switch (type.returnType) {
+            VoidType() => _zero(_result),
+            final given when _isObject(given) => _callOwn(
+              '_newLocal',
+              const [],
+              [result],
+            ),
+            _ => _as(result, _result),
+          });
+        });
+      },
+      (caught) {
+        _end(
+          _isObject(type.returnType)
+              ? _callOwn('_thrownHandle', const [], [
+                  .of(_Value.managed, caught.object),
+                  .of(_Value.managed, caught.trace),
+                ])
+              : none(),
+        );
+      },
+    );
   }
 
-  /// The address of a struct or union without any bit.
-  ValueId _emptyCompound(DartType type) =>
-      _spanOf(_newMemory(.bytes, null, [_number(_sizeOf(type))])).address;
+  /// The address of a struct or union without any bit. In a library the event
+  /// loop can run after this function and before C has it.
+  ValueId _emptyCompound(DartType type) => _define(
+    PayloadOf(
+      _define(
+        NewByteList(
+          sources._byteList,
+          _number(_sizeOf(type)).word,
+          storage: sources.isLibrary ? .heap : .unlessEscaping,
+          named: true,
+        ),
+      ),
+    ),
+  );
 
   /// A callback that any thread calls to send its arguments here.
   _Typed _listener(FunctionType native, _Typed function) => _callOwn(
@@ -316,6 +334,12 @@ extension on _Builder {
       final mailbox = f._integer(f._define(ReadCell(context, 2)));
       final size = f._number(8 * count);
       final message = f._callOwn('reserveMessage', const [], [mailbox, size]);
+      // Nobody gets it any more.
+      if (f.sources._endsLibrary) {
+        f._onTrue(f._define(f._isZero(message.word)), () {
+          f._end(f._zero(f._result));
+        });
+      }
       f._define(WriteCell(message.word, 1, f._define(ReadCell(context, 1))));
       for (final (i, p) in type.formalParameters.indexed) {
         final word = words[i].word;

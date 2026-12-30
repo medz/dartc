@@ -70,6 +70,12 @@ extension on _Builder {
             : f._number(0),
       ),
       'endIsolate' => _endIsolate(),
+      'endsEarly' => _defer(
+        Declaration(library: 'dartc:isolates', name: 'endsEarly'),
+        const [],
+        _Value.boolean,
+        (f, _) => f._flag(sources._startsIsolates || sources._endsLibrary),
+      ),
       'messageShape' => _defer(
         _messageShape,
         [_as(args.single, _Value.integer)],
@@ -114,6 +120,7 @@ extension on _Builder {
 
   /// Only a thread that this program started ends here.
   Never _endIsolate() {
+    sources.endsIsolates = true;
     _defer(
       Declaration(library: 'dartc:isolates', name: 'end'),
       const [],

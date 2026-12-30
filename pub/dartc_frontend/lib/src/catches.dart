@@ -56,7 +56,14 @@ typedef _Thrown = (OpenBlock, List<ValueId>, _Failure?);
 /// Where a throw inside a try statement goes on. It supplies the values of
 /// the [variables] that the statement writes and drops what was bound after
 /// [retained].
-final class _Handler(final List<Element> variables, final int retained) {
+final class _Handler(
+  final List<Element> variables,
+  final int retained, {
+
+  /// Whether it also gets what leaves a library whose isolate is over. C
+  /// entered the function of such a one.
+  required final bool takesEnd,
+}) {
   final throws = <_Thrown>[];
 }
 
@@ -100,7 +107,9 @@ extension on _Builder {
     _current.end = Catch(result, Edge(next.id), Edge(landing.id));
     _current = landing;
     final object = _define(CaughtObject());
-    _throw((object: object, trace: _keptTrace()));
+    final trace = _keptTrace();
+    if (!handler.takesEnd) _leaveIfOver();
+    _throw((object: object, trace: trace));
     _current = next;
     return result;
   }
@@ -170,9 +179,17 @@ extension on _Builder {
 
   /// Runs [body] with a handler for what it throws. Gives whether every path
   /// through it left.
-  (_Handler, bool) _guarded(List<Element> variables, bool Function() body) {
+  (_Handler, bool) _guarded(
+    List<Element> variables,
+    bool Function() body, {
+    bool takesEnd = false,
+  }) {
     final outer = _handler;
-    final handler = _handler = _Handler(variables, _bindings);
+    final handler = _handler = _Handler(
+      variables,
+      _bindings,
+      takesEnd: takesEnd,
+    );
     final returns = body();
     _handler = outer;
     return (handler, returns);

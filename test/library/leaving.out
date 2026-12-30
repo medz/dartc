@@ -1,0 +1,52 @@
+leave 0
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+left 1
+leave 7
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+left 2
+leave 7
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+nested 0
+again 0
+outer 0
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+visit -5
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+outer 0
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+pair 0 0
+leave 0
+visit -5
+outer 0
+pair 0 0
+--
+left 9
+leave 7
+visit 2
+outer
+outer 103
+pair 9 4.5

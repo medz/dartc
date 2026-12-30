@@ -192,6 +192,8 @@ extension on _Builder {
     for (final owner in kept) {
       _define(KeepAlive(owner));
     }
+    // C can have called what ended the isolate.
+    if (!prototype.leaf) _leaveIfOver();
     if (prototype.result.isHandle) {
       final object = _callOwn('_leaveWith', const [], [
         _integer(result),

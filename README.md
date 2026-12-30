@@ -254,6 +254,12 @@ The caller uses the Dart SDK; the addition runs in the library compiled by dartc
 For a C caller that links a static library and reads an entire batch of results
 as soon as an isolate-backed export returns, see the [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch).
 
+`Isolate.exit` and `Isolate.current.kill` end the Dart code of a library, but not
+the process, which belongs to its host. The call that ends it returns, and from
+then on every exported function returns zero without running, and a callback of
+`dart:ffi` its `exceptionalReturn`. A kill takes effect once the call that asked for
+it is done. `exit` of `dart:io` and an uncaught error still end the process.
+
 </details>
 
 ## 🧩 Fit your build

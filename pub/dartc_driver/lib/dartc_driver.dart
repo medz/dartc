@@ -254,8 +254,9 @@ final class ObjectPlan({
     for (final export in entries) {
       final body = declarationOf(export.element);
       if (_front.refusals[body] case final refusal?) throw refusal;
+      final guard = guardOf(body);
       final id = _settling(
-        body,
+        _functions.containsKey(guard) ? guard : body,
         Declaration(library: body.library, name: '${body.name}.entry'),
       );
       final abi = foreign.classify(export.signature);

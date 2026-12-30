@@ -429,6 +429,7 @@ int wallMicroseconds() => DateTime.now().microsecondsSinceEpoch;
 bool get isDarwin => Platform.isMacOS;
 bool get isMobile => false;
 bool get isWindows => Platform.isWindows;
+bool get isLibrary => false;
 bool get isArm64 =>
     const {Abi.macosArm64, Abi.linuxArm64}.contains(Abi.current());
 
@@ -476,6 +477,7 @@ int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
 int signalReturn() => throw UnsupportedError('Code of the compiler');
 int currentIsolate() => 0;
+bool endsEarly() => false;
 int sharedWord() => _shared.address;
 final _shared = _allocate(9, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');
