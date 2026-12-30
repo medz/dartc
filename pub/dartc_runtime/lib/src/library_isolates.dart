@@ -58,30 +58,32 @@ extension on _IsolateThreads {
     fail
       ..call(nativeFree, [node])
       ..end = Jump(release.edge());
-    // Reap the previous batch without waiting for an active sibling.
-    final look = f.block(), check = f.block(), reap = f.block();
+    // Keep the predecessor when unlinking a finished child. An active
+    // child stays in the list but must not hide its older siblings.
+    final look = f.block(1), check = f.block(), reap = f.block();
     add
       ..write(node, _nextChild, add.read(parent, _stack))
       ..write(parent, _stack, node)
-      ..end = Jump(look.edge());
-    final head = look.read(node, _nextChild);
-    look.branch(head, check, done);
-    check.branch(
-      check.add(AcquireWord(check.offset(head, _finished))),
-      reap,
-      done,
+      ..end = Jump(look.edge([node]));
+    final previous = look.parameters.single;
+    final child = look.read(previous, _nextChild);
+    look.branch(child, check, done);
+    check.fork(
+      check.add(AcquireWord(check.offset(child, _finished))),
+      reap.edge(),
+      look.edge([child]),
     );
-    reap.write(node, _nextChild, reap.read(head, _nextChild));
-    _joinChild(f, reap, head, look);
+    reap.write(previous, _nextChild, reap.read(child, _nextChild));
+    _joinChild(f, reap, child, look.edge([previous]));
   }
 
-  void _joinChild(WordBuilder f, WordBlock b, ValueId node, WordBlock next) {
+  void _joinChild(WordBuilder f, WordBlock b, ValueId node, Edge next) {
     final fail = f.block(), free = f.block();
     b.branch(b.status(joinThread, [b.read(node, 0), b.number(0)]), fail, free);
     fail.end = Return(fail.call(abortProcess, []));
     free
       ..call(nativeFree, [node])
-      ..end = Jump(next.edge());
+      ..end = Jump(next);
   }
 
   LirFunction _joinChildren() {
@@ -92,7 +94,7 @@ extension on _IsolateThreads {
     final node = check.read(parent, _stack);
     check.branch(node, join, done);
     join.write(parent, _stack, join.read(node, _nextChild));
-    _joinChild(f, join, node, check);
+    _joinChild(f, join, node, check.edge());
     done.end = Return(done.number(0));
     return f.finish();
   }

@@ -161,6 +161,7 @@ void closeStep() => _step.close();
 @Export<Void Function(Pointer<Int64>)>(symbol: 'worker_callback')
 void workerCallback(Pointer<Int64> out) {
   Isolate.run(() {
+    _entries = 100;
     final step = makeStep().asFunction<int Function(int)>();
     final value = step(42);
     closeStep();

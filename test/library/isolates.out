@@ -7,5 +7,5 @@ run ok: 7
 run error: -1
 parallel: 2
 callback: 7
-worker callback: 42
+worker callback: 142
 exit: 7
