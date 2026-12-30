@@ -277,9 +277,7 @@ Future<void> laterMessages() async {
   await heard.moveNext();
   final SendPort there = heard.current;
   await heard.moveNext();
-  final pause = isolate.pause();
-  await Future<void>.delayed(const Duration(milliseconds: 100));
-  isolate.resume(pause);
+  isolate.resume(heard.current as Capability);
   await Future<void>.delayed(const Duration(milliseconds: 50));
   there.send('hello');
   final isHeard = await heard.moveNext().timeout(
@@ -294,11 +292,10 @@ Future<void> laterMessages() async {
 void answersLater(SendPort port) {
   final own = ReceivePort()..listen(port.send);
   port.send(own.sendPort);
-  Timer(const Duration(milliseconds: 20), () {
-    port.send('in a timer');
-    final watch = Stopwatch()..start();
-    while (watch.elapsedMilliseconds < 50) {}
-  });
+  Timer(
+    const Duration(milliseconds: 20),
+    () => port.send(Isolate.current.pause()),
+  );
 }
 
 /// The start is an event, whose tasks also run.
