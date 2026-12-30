@@ -553,6 +553,10 @@ const checkCallbackThread = Declaration(
 /// The register that holds it is only right while the program runs.
 const currentIsolate = Declaration(library: 'dartc', name: 'isolate');
 
+/// The root isolate that C enters in a library that starts others, until the
+/// first call opens it.
+const libraryRootIsolate = Declaration(library: 'dartc', name: 'rootIsolate');
+
 /// The address of a word that all isolates share. It starts with zero.
 const sharedWord = Declaration(library: 'dartc', name: 'shared');
 

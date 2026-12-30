@@ -6,7 +6,7 @@ part of '../dartc_runtime.dart';
 /// function, what the thread runs, what an exhausted stack runs and the stack
 /// that the system does not free. The symbol is that of [currentIsolate].
 const isolateState = 'dartc.isolate';
-const isolateMailbox = 0, _mapping = 8, isolateStackBase = 16, _body = 24;
+const isolateMailbox = 0, isolateMapping = 8, isolateStackBase = 16, _body = 24;
 const _abandon = 32, _stack = 40;
 
 /// The first values of the variables.
@@ -18,7 +18,7 @@ const bindingTemplate = 'dartc.firstBindings';
 /// of [_leftThread], the mailboxes that are empty and that are abandoned, and the
 /// number of the last completion port of Windows.
 const sharedWords = 9;
-const _spareBlock = 24, _spareStack = 40;
+const spareIsolateWord = 24, _spareStack = 40;
 
 /// What a thread of macOS says about the stack that it leaves.
 const _leftThread = 0, _leftStack = 8;
@@ -173,16 +173,16 @@ final class _IsolateThreads(
     final fail = f.block(), b = f.block(2);
     fail.end = Return(fail.number(0));
     final shared = entry.data(symbol(sharedWord));
-    final spare = entry.read(shared, _spareBlock);
+    final spare = entry.read(shared, spareIsolateWord);
     entry.branch(spare, claim, map);
     final claimed = claim.call(compareExchange, [
-      claim.offset(shared, _spareBlock),
+      claim.offset(shared, spareIsolateWord),
       spare,
       claim.number(0),
     ]);
     claim.branch(claim.equal(claimed, spare), clear, map);
     const held = IsolateLayout._heapStart + _held;
-    final mapping = clear.read(spare, _mapping);
+    final mapping = clear.read(spare, isolateMapping);
     final heap = clear.read(spare, held);
     clear
       ..call(fillBytes, [
@@ -203,7 +203,7 @@ final class _IsolateThreads(
     final block = b.parameters.first;
     b
       ..write(block, isolateMailbox, entry.parameters.single)
-      ..write(block, _mapping, b.parameters.last);
+      ..write(block, isolateMapping, b.parameters.last);
     if (layout.hasTemplate) {
       b.call(moveBytes, [
         b.offset(block, layout.offsets[bindingData]!),
@@ -230,7 +230,7 @@ final class _IsolateThreads(
       ..write(block, _abandon, abandon);
     release
       ..call(unmapPages, [
-        release.read(block, _mapping),
+        release.read(block, isolateMapping),
         release.number(2 * layout.bytes),
       ])
       ..end = Jump(fail.edge());
@@ -447,13 +447,13 @@ final class _IsolateThreads(
     );
     b.branch(b.less(b.offset(b.read(heap, _held), _chunk), used), free, leave);
     final other = leave.call(compareExchange, [
-      leave.offset(leave.data(symbol(sharedWord)), _spareBlock),
+      leave.offset(leave.data(symbol(sharedWord)), spareIsolateWord),
       leave.number(0),
       block,
     ]);
     leave.branch(other, free, done);
     done.end = Return(done.number(0));
-    final memory = free.read(block, _mapping);
+    final memory = free.read(block, isolateMapping);
     free
       ..call(dropHeap, [])
       ..end = Return(

@@ -1,0 +1,8 @@
+batch: 65 66 0 | 1 1001 1002 0 1
+batch: 65 66 0 | 2 1001 1002 0 2
+spawn: 42
+spawn: 42
+run ok: 7
+run error: -1
+parallel: 2
+threads: 7 7

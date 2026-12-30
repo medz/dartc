@@ -125,22 +125,8 @@ extension on _Lowering {
     return CallDirect(threadValue, [key]);
   }
 
-  /// Takes the lock before anything reads heap state, then notes where
-  /// young memory stands.
-  void _enter(CEntry entry) {
-    // C can have used the register for something else.
-    final isolate = switch (entry.isolate) {
-      .current => null,
-      .ofThread => CopyI64(_enteredByThread()),
-      .ofOnlyThread => _none(_enteredByThread()),
-      .ofContext => LoadWord(
-        function.blocks.first.parameters.last,
-        .word,
-        trampolineIsolate,
-      ),
-      .fresh => CallDirect(openIsolate, [_number(0)]),
-    };
-    final outer = isolate == null ? null : _add(SwapIsolate(_add(isolate)));
+  /// Takes the lock [entry] names, if any.
+  void _lock(CEntry entry) {
     if (entry.mutex case final mutex?) {
       final lock = _add(DataAddress(mutex));
       if (entry.wordLock) {
@@ -148,17 +134,61 @@ extension on _Lowering {
       } else {
         _add(CallDirect(exportLock, [lock]));
       }
-      if (entry.reentrantHeap) {
-        // A recursive lock alone cannot keep its owner out after unloading.
-        final frames = _add(
-          LoadWord(_add(DataAddress(suspendedFrames)), .word),
-        );
-        final closed = _add(EqualI64(frames, _number(releasedFrames)));
-        final stop = _label(), live = _label();
-        _split(Branch(closed, Edge(stop), Edge(live)), stop, const []);
-        _add(CallDirect(abortProcess, []));
-        _split(Jump(Edge(stop)), live, const [], cold: true);
-      }
+    }
+  }
+
+  /// Aborts after another thread released the heap while this entry waited
+  /// for its lock. A recursive lock alone cannot keep its owner out.
+  void _checkReleased(CEntry entry) {
+    if (entry.mutex == null || !entry.reentrantHeap) return;
+    final frames = _add(LoadWord(_add(DataAddress(suspendedFrames)), .word));
+    final closed = _add(EqualI64(frames, _number(releasedFrames)));
+    final stop = _label(), live = _label();
+    _split(Branch(closed, Edge(stop), Edge(live)), stop, const []);
+    _add(CallDirect(abortProcess, []));
+    _split(Jump(Edge(stop)), live, const [], cold: true);
+  }
+
+  /// The root isolate of a library, opening it the first time. Called with
+  /// the export lock held.
+  ValueId _libraryRoot() {
+    final slot = _add(DataAddress(symbol!(libraryRootIsolate)));
+    final held = _add(LoadWord(slot, .word));
+    final open = _label(), join = _label();
+    final root = _fresh();
+    _split(Branch(held, Edge(join, [held]), Edge(open)), open, const []);
+    final made = _add(CallDirect(openIsolate, [_number(0)]));
+    _add(StoreWord(slot, made, .word));
+    _split(Jump(Edge(join, [made])), join, [root]);
+    return root;
+  }
+
+  /// Takes the lock before anything reads heap state, then notes where
+  /// young memory stands.
+  void _enter(CEntry entry) {
+    ValueId? outer;
+    if (entry.isolate == .libraryRoot) {
+      // The lock orders who opens the root isolate and the state of its heap.
+      _lock(entry);
+      outer = _add(SwapIsolate(_libraryRoot()));
+      _checkReleased(entry);
+    } else {
+      // C can have used the register for something else.
+      final isolate = switch (entry.isolate) {
+        .current => null,
+        .ofThread => CopyI64(_enteredByThread()),
+        .ofOnlyThread => _none(_enteredByThread()),
+        .ofContext => LoadWord(
+          function.blocks.first.parameters.last,
+          .word,
+          trampolineIsolate,
+        ),
+        .fresh => CallDirect(openIsolate, [_number(0)]),
+        .libraryRoot => throw StateError('Handled above'),
+      };
+      outer = isolate == null ? null : _add(SwapIsolate(_add(isolate)));
+      _lock(entry);
+      _checkReleased(entry);
     }
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
     _entered = (

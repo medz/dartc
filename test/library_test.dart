@@ -29,6 +29,13 @@ void main() {
         CompileOptions(target: target, optimize: false),
       ])
         ('pairs', kind, options, 'threads'),
+    // Isolate.run and Isolate.spawn inside a library, with per-isolate globals.
+    for (final kind in LibraryKind.values)
+      for (final options in [
+        plain,
+        CompileOptions(target: target, collectsAlways: true),
+      ])
+        ('isolates', kind, options, 'isolates'),
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,

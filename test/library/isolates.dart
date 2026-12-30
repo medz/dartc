@@ -1,0 +1,140 @@
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:isolate';
+
+import 'package:dartc/interop.dart';
+
+// Each isolate has its own values of these variables.
+int _rootCalls = 0;
+int _workerCalls = 0;
+final List<String> _kept = <String>[];
+
+int _workerValue(int x) {
+  _workerCalls++;
+  final scratch = List<int>.generate(8, (i) => i + x);
+  return _workerCalls * 1000 + x + scratch.length * 0;
+}
+
+@Export<Void Function(Pointer<Uint8>, Uint32, Pointer<Uint8>, Pointer<Int64>)>(
+  symbol: 'isolate_batch',
+)
+void isolateBatch(
+  Pointer<Uint8> input,
+  int length,
+  Pointer<Uint8> upperOut,
+  Pointer<Int64> extraOut,
+) {
+  _rootCalls++;
+  final bytes = [for (var i = 0; i < length; i++) input[i]];
+  _kept.add('call $_rootCalls: ${String.fromCharCodes(bytes)}');
+  unawaited(_run(bytes, upperOut, extraOut, _rootCalls));
+}
+
+Future<void> _run(
+  List<int> bytes,
+  Pointer<Uint8> upperOut,
+  Pointer<Int64> extraOut,
+  int call,
+) async {
+  final upper = Isolate.run(
+    () => [
+      for (final b in bytes)
+        switch (b) {
+          >= 0x61 && <= 0x7a => b - 0x20,
+          >= 0x41 && <= 0x5a => b,
+          _ => 0,
+        },
+    ],
+  );
+  final values = Future.wait([
+    Isolate.run(() => _workerValue(1)),
+    Isolate.run(() => _workerValue(2)),
+  ]);
+  final result = await upper;
+  for (var i = 0; i < result.length; i++) {
+    upperOut[i] = result[i];
+  }
+  final both = await values;
+  extraOut[0] = call;
+  extraOut[1] = both[0];
+  extraOut[2] = both[1];
+  extraOut[3] = _workerCalls;
+  extraOut[4] = _kept.length;
+}
+
+void _echo(SendPort receiver) => receiver.send(42);
+
+@Export<Void Function(Pointer<Int64>)>(symbol: 'spawn_probe')
+void spawnProbe(Pointer<Int64> out) {
+  final port = ReceivePort();
+  unawaited(
+    port.first.then((message) {
+      out.value = message as int;
+      port.close();
+    }),
+  );
+  Isolate.spawn(_echo, port.sendPort);
+}
+
+@Export<Int64 Function(Pointer<Int64>, Int64)>(symbol: 'run_error')
+int runError(Pointer<Int64> out, int fail) {
+  unawaited(_runError(out, fail));
+  return 0;
+}
+
+Future<void> _runError(Pointer<Int64> out, int fail) async {
+  try {
+    final value = await Isolate.run(() {
+      if (fail != 0) throw StateError('worker failed');
+      return 7;
+    });
+    out.value = value;
+  } on StateError {
+    out.value = -1;
+  }
+}
+
+// Two isolates wait for each other's signal before either ends: they can only
+// finish if they run at the same time.
+void _heldWorker(List<Object?> args) {
+  final root = args[0] as SendPort;
+  final id = args[1] as int;
+  final gate = ReceivePort();
+  root.send([id, gate.sendPort]);
+  gate.first.then((_) {
+    root.send([id, 'done']);
+    gate.close();
+  });
+}
+
+@Export<Void Function(Pointer<Int64>)>(symbol: 'parallel_probe')
+void parallelProbe(Pointer<Int64> out) {
+  unawaited(_parallel(out));
+}
+
+Future<void> _parallel(Pointer<Int64> out) async {
+  final inbox = ReceivePort();
+  final gates = <int, SendPort>{};
+  final done = <int>{};
+  final ready = Completer<void>();
+  inbox.listen((message) {
+    final list = message as List;
+    final id = list[0] as int;
+    if (list[1] is SendPort) {
+      gates[id] = list[1] as SendPort;
+      if (gates.length == 2) {
+        for (final gate in gates.values) {
+          gate.send('go');
+        }
+      }
+    } else {
+      done.add(id);
+      if (done.length == 2) ready.complete();
+    }
+  });
+  Isolate.spawn(_heldWorker, [inbox.sendPort, 1]);
+  Isolate.spawn(_heldWorker, [inbox.sendPort, 2]);
+  await ready.future;
+  out.value = done.length;
+  inbox.close();
+}

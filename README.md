@@ -304,9 +304,11 @@ dart run call_math.dart
 
 The caller uses the Dart SDK; the addition runs in the library compiled by dartc.
 
-A library cannot start isolates yet, so `Isolate.run` and `Isolate.spawn` do
-not compile in one. The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
-needs them; dartc 0.7.0 is the last that compiles it.
+A library can start isolates with `Isolate.run` and `Isolate.spawn`. Each
+worker isolate has a heap and top-level variables of its own. Work that a
+call schedules runs before the outermost call returns to C, so the caller can
+read its result buffers at once. The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
+shows it.
 
 `Isolate.exit` and `Isolate.current.kill` end the Dart code of a library, but not
 the process, which belongs to its host. The call that ends it returns, and from

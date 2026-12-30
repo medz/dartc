@@ -312,6 +312,17 @@ final class ObjectPlan({
     );
     final heap = _code._heapLayouts(bodies.values);
     if (heap.isNotEmpty) _code._nativeExits(bodies);
+    final hasIsolates = _front.startsIsolates;
+    final thread = switch (_code.target.kernel) {
+      .darwin => CallbackThread.darwin,
+      .windows => CallbackThread.windows,
+      .linux => CallbackThread.linuxHost,
+    };
+    final isolates = hasIsolates
+        ? _code._isolateLayout(layout, thread, null)
+        : null;
+    // A library leaves stack exhaustion to its host, as it does without isolates.
+    const watches = false;
     final plan = _ExportPlan(
       bodies,
       abis,
@@ -322,6 +333,7 @@ final class ObjectPlan({
       host: hostOf(_code.target),
       inlineLocks: _code.target == .linuxX64,
       pure: pure,
+      rootIsolate: hasIsolates,
     );
     final (code, _, _) = await _code._compile(
       roots,
@@ -332,6 +344,9 @@ final class ObjectPlan({
       hostLinked: true,
       entered: {...plan.entered, ...threads},
       exports: plan,
+      isolates: isolates,
+      thread: hasIsolates ? thread : CallbackThread.darwin,
+      threadWord: null,
     );
     return _code._libraryObject(
       code,
@@ -341,10 +356,13 @@ final class ObjectPlan({
         _code.symbols,
         abis,
         plan,
+        isolates?.offsets ?? const {},
       ),
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,
+      isolates: isolates,
+      watches: watches,
     );
   }
 }
