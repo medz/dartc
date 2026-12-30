@@ -1,0 +1,7 @@
+{
+  "why": "An external getter or setter whose annotation names the type of a function is refused if the function has another signature. Without the test, a getter for a pointer read the machine code of the function.",
+  "fixes": "https://github.com/medz/dartc/issues/1054",
+  "bytes": {
+    "dartc": 112
+  }
+}
