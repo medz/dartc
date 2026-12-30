@@ -373,9 +373,12 @@ extension on _Builder {
       return type;
     }
     type = scope.resolve(type);
-    final least = scope.resolve(
-      substitute(declared, owner.typeParameters, _leastOf(receiver, owner)),
-    );
+    DartType having(List<DartType> arguments) =>
+        scope.resolve(substitute(declared, owner.typeParameters, arguments));
+    // Narrower type arguments only make most types narrower.
+    final never = [for (final _ in owner.typeParameters) model.neverType];
+    if (model.isSubtypeOf(having(never), type)) return type;
+    final least = having(_leastOf(receiver, owner));
     return model.isSubtypeOf(least, type)
         ? type
         : model.leastUpperBound(type, least);
