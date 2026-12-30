@@ -104,7 +104,7 @@ final linuxEntryCalls = {linuxContend: 1, linuxWakeContender: 1};
 // A C entry may synchronously return through another export of this
 // image before its first call has finished. The low word remains the
 // ordinary waitable mutex. Only its live owner can observe a matching
-// kernel TID. It alone touches the depth of the nested calls.
+// thread identity. It alone touches the depth of the nested calls.
 const systemRecursiveLock = Declaration(
   library: 'system',
   name: 'recursiveLock',
@@ -117,13 +117,20 @@ const systemRecursiveUnlock = Declaration(
 const _holder = 8, _nesting = 16;
 const systemRecursiveBytes = _nesting + 8;
 
-LirFunction enterRecursive({required bool tryOnly}) {
+LirFunction enterRecursive({required bool tryOnly, bool hostTLS = false}) {
   final f = WordBuilder(tryOnly ? systemRecursiveTry : systemRecursiveLock);
   final start = f.block(1), check = f.block(), fail = f.block()..cold = true;
   final lock = start.parameters.single;
-  final tid = start.call(systemThreadId, []);
-  // A denied syscall cannot identify an owner.
-  start.branch(start.less(tid, start.number(1)), fail, check);
+  // A host with TLS already gives each thread a distinct nonzero address.
+  // Without it a denied syscall cannot identify an owner.
+  final tid = hostTLS
+      ? start.add(ThreadPointer())
+      : start.call(systemThreadId, []);
+  if (hostTLS) {
+    start.branch(tid, check, fail);
+  } else {
+    start.branch(start.less(tid, start.number(1)), fail, check);
+  }
   fail.end = Return(fail.call(abortProcess, []));
   final nested = f.block(), take = f.block(), acquired = f.block();
   final owner = check.offset(lock, _holder);

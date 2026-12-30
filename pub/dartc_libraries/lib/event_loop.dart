@@ -195,7 +195,7 @@ set exitStatus(int status) => store64(sharedWord(), status);
 int runEventLoop() {
   runTasks();
   while (true) {
-    _ring();
+    if (_nextAlarm != null) _ring();
     _noticeCollections();
     final source = eventSource;
     final wait = switch (_nextAlarm) {
