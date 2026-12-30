@@ -22,6 +22,11 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/killed.dart'));
   });
 
+  test('a kill ends isolates that search without an end', () async {
+    final program = await buildByCommand('test/isolates/killed_searches.dart');
+    await expectRuns(program, output: 'all is well\n');
+  });
+
   test('each isolate has its own values of the variables', () async {
     await expectRuns(
       await buildByCommand('test/isolates/own_values.dart'),

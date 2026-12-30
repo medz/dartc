@@ -65,7 +65,8 @@ void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
             end,
             const [],
             [(ValueId(value++), StaticCall(endInterrupted, const []))],
-            Unreachable(),
+            // No code of the program runs while a command is obeyed.
+            isOfProgram ? Unreachable() : Jump(Edge(rest)),
             cold: true,
           ),
         );
@@ -74,16 +75,20 @@ void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
   });
 }
 
+/// Whether the [loop] of a library asks an iterator for more. A short one is part
+/// of the loop already, so what is for all iterables counts too.
 bool _iterates(Declaration id, MirFunction body, Set<BlockId> loop) =>
-    id.library.startsWith(_iterating) &&
-    loop.any(
-      (id) => body.blockTable[id]!.definitions.any(
-        (d) => d.$2.callees.any((c) => c.name.contains(_next)),
-      ),
-    );
+    _iterating.hasMatch(id.library) &&
+    (_ofIterables.hasMatch(id.name) ||
+        loop.any(
+          (id) => body.blockTable[id]!.definitions.any(
+            (d) => d.$2.callees.any((c) => _next.hasMatch(c.name)),
+          ),
+        ));
 
-final _iterating = RegExp('dart:|package:dartc_libraries/iterables/');
+final _iterating = RegExp(r'^dart:(core|collection|dartc\.iterables)');
 final _next = RegExp('moveNext|advance');
+final _ofIterables = RegExp(r'^Iterable\.|moveNext|advance');
 
 bool _isOfProgram(Declaration id) =>
     id.library.startsWith('file:') ||
