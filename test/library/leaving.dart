@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:dartc/interop.dart';
@@ -12,6 +13,12 @@ final class Pair extends Struct {
   @Double()
   external double second;
 }
+
+late final RandomAccessFile file;
+
+/// Has a file open until the isolate ends.
+@Export<Void Function()>()
+void hold() => file = File(Platform.isWindows ? 'NUL' : '/dev/null').openSync();
 
 /// Ends the isolate in one of several ways, or not for another [way]. Nothing
 /// can catch that, and it runs no finally block.

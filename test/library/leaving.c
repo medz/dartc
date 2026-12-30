@@ -1,5 +1,17 @@
 #include "leaving.h"
 #include <stdio.h>
+#ifndef _WIN32
+#include <unistd.h>
+
+// The number that the next file gets, which is the lowest that is free.
+static int next_file(void) {
+  int file = dup(1);
+  close(file);
+  return file;
+}
+#else
+static int next_file(void) { return 3; }
+#endif
 
 typedef int32_t (*visit_function)(int32_t);
 
@@ -15,6 +27,8 @@ static void show(struct Pair p) {
 }
 
 int main(int argc, char **argv) {
+  int first = next_file();
+  hold();
   void (*tell)(int32_t) = (void (*)(int32_t))listener();
   visit_function visit = (visit_function)visitor();
   // Print statements of Dart write at once.
@@ -38,6 +52,7 @@ int main(int argc, char **argv) {
     show(pair(-1));
     break;
   }
+  if (argc < 8 && next_file() != first) printf("A file is still open\n");
   tell(1);
   printf("leave %lld\n", (long long)leave(9));
   printf("visit %d\n", visit(1));

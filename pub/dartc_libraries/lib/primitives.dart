@@ -467,10 +467,10 @@ external int compareExchange(int address, int expected, int value);
 /// read comes before an earlier [compareExchange] of the same thread.
 external int loadShared(int address);
 
-/// Whether some code of the program lets C send objects.
+/// Whether an isolate can end before the process, and whether some code lets C
+/// send objects or have handles.
+external bool endsEarly();
 external bool receivesFromC();
-
-/// Whether some code of the program lets C have handles.
 external bool servesHandles();
 
 /// Memory of C, which stays until [freeMemory].
