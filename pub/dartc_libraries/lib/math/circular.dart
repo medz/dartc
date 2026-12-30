@@ -54,21 +54,25 @@ const _reciprocalOfPi = <int>[
 ];
 
 /// The sine after each number of quarter turns as b + m*(first + s*(others)) +
-/// (t0+t1*r)*l, with b = b0+b1*r and m = s*b. A row has b0, b1, t0, t1, the
-/// first coefficient and the six others. b is r or 1 with a sign.
+/// d*(1+c*s)*l, with b = b0+b1*r, d = d0+d1*r and m = s*b. A row has b0, b1,
+/// d0, d1, c, the first coefficient in two terms and the six others. b is r or
+/// 1 with a sign, and d*(1+c*s) is nearly the slope.
 ///
 /// The others are (sin(r)/r-1+s/6)/s^2 and (cos(r)-1+s/2)/s^2, interpolated at
 /// the roots of T6 for s up to .6174.
 const _quadrants = <double>[
-  ...[0, 1, 1, 0, -1 / 6],
+  ...[0, 1, 1, 0, -1 / 2, -1 / 6, _sixthLow],
   ..._sines,
-  ...[1, 0, 0, -1, -1 / 2],
+  ...[1, 0, 0, -1, -1 / 6, -1 / 2, 0],
   ..._cosines,
-  ...[0, -1, -1, 0, -1 / 6],
+  ...[0, -1, -1, 0, -1 / 2, -1 / 6, _sixthLow],
   ..._sines,
-  ...[-1, 0, 0, 1, -1 / 2],
+  ...[-1, 0, 0, 1, -1 / 6, -1 / 2, 0],
   ..._cosines,
 ];
+
+/// What -1/6 leaves out.
+const _sixthLow = -9.25185853854297e-18;
 const _sines = <double>[
   0.008333333333333333,
   -0.0001984126984126896,
@@ -119,17 +123,32 @@ double _circular(double x, int turns) {
 }
 
 /// The sine of [r] + [l] after [turns] quarter turns.
+///
+/// The low part has the errors of all products up to that with the first
+/// coefficient, so nearly the whole error is that of the last sum.
 double _sineAfter(int turns, double r, double l) {
-  final row = 11 * (turns & 3), s = r * r;
+  final row = 13 * (turns & 3), s = r * r;
   double at(int index) => entryOf(_quadrants, row + index);
   final b = productSum(at(0), at(1), r), m = s * b;
-  final (sum, error) = _leadingSum(b, m * at(4));
+  final mLow = productSum(productError(s, b, m), productError(r, r, s), b);
+  final first = at(5), change = m * first;
+  final (sum, error) = _leadingSum(b, change);
+  final changeLow = productSum(
+    productSum(productError(m, first, change), m, at(6)),
+    mLow,
+    first,
+  );
   final s2 = s * s;
-  final first = productSum(at(5), at(6), s);
   final second = productSum(at(7), at(8), s);
   final third = productSum(at(9), at(10), s);
-  final others = productSum(first, productSum(second, third, s2), s2);
-  final low = productSum(error, l, productSum(at(2), at(3), r));
+  final fourth = productSum(at(11), at(12), s);
+  final others = productSum(second, productSum(third, fourth, s2), s2);
+  final slope = productSum(at(2), at(3), r);
+  final low = productSum(
+    error + changeLow,
+    l,
+    productSum(slope, slope * s, at(4)),
+  );
   return sum + productSum(low, m * s, others);
 }
 
