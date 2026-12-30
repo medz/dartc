@@ -65,7 +65,7 @@ void _disown(int file) {
 /// uses none, so it also serves one whose stack is exhausted.
 void closeOpenFiles() {
   closeSignals();
-  if (_openCount == 0) return;
+  if (_openPlaces == 0) return;
   final table = _openTable, end = table + 8 * _openPlaces;
   for (var at = table; at < end; at += 8) {
     final entry = loadInt64(at);
