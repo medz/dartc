@@ -1,5 +1,7 @@
 // The functions of dart_api_dl.h, found by name in what the program gives.
 #include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -169,4 +171,56 @@ int lend(int (*function)(void)) {
   pthread_join(thread, NULL);
   API(void, EnterIsolate, void *)(to.isolate);
   return to.result;
+}
+
+// Too long for a message to hold it itself.
+enum { TEXT = 1 << 15 };
+
+/// What the test needs of a `Dart_CObject`.
+struct object {
+  int32_t type;
+  union {
+    int32_t small;
+    const char *text;
+    int64_t words[5];
+  } value;
+};
+
+static atomic_int running, peak, handled, wrong, limit;
+
+/// Leaves only once as many run at once as may.
+static void handle(int64_t port, struct object *message) {
+  int now = atomic_fetch_add(&running, 1) + 1, seen = atomic_load(&peak);
+  while (seen < now && !atomic_compare_exchange_weak(&peak, &seen, now)) {}
+  while (atomic_load(&peak) < atomic_load(&limit)) sched_yield();
+  int number = atomic_load(&handled);
+  // One at a time also means in order.
+  if (message->type == 2) {
+    wrong += atomic_load(&limit) == 1 && message->value.small != number;
+  } else {
+    wrong += message->type != 5 || strlen(message->value.text) != TEXT - 1;
+  }
+  atomic_fetch_sub(&running, 1);
+  atomic_fetch_add(&handled, 1);
+}
+
+/// How many handlers of a port for [size] have run at once, which is closed
+/// while its messages wait. Less than zero if something else is wrong.
+int concurrent(int size) {
+  static char text[TEXT];
+  memset(text, 'x', TEXT - 1);
+  peak = handled = wrong = 0;
+  limit = size;
+  int64_t port = API(int64_t, NewConcurrentNativePort, const char *,
+                     void (*)(int64_t, struct object *), intptr_t)("many", handle, size);
+  if (!port) return -1;
+  struct object large = {5, {.text = text}};
+  for (int i = 0; i < 40; i++) {
+    if (!API(bool, PostInteger, int64_t, int64_t)(port, i)) return -2;
+  }
+  if (!API(bool, PostCObject, int64_t, struct object *)(port, &large)) return -3;
+  if (!API(bool, CloseNativePort, int64_t)(port)) return -4;
+  if (API(bool, PostInteger, int64_t, int64_t)(port, 0)) return -5;
+  while (atomic_load(&handled) < 41) sched_yield();
+  return wrong ? -6 : peak;
 }

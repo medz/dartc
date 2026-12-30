@@ -28,6 +28,7 @@ void main() {
     'isolates',
     'sequence',
     'ports',
+    'concurrent_ports',
     'handles',
     'typed_handles',
     'values',
