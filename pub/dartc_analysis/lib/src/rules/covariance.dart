@@ -18,20 +18,34 @@ final class Covariance(final Program _program) {
   /// The parameters of the instance member [id] with this [slot].
   Set<int> of(DeclarationId id, Slot slot) {
     if (slot == .get && !_declarations.isMethod(id)) return const {};
-    return _known[id] ??= {..._written(id), ..._inherited(id, slot)};
+    return _known[id] ??= inside(
+      [_program.headers.thisType(_declarations.ownerOf(id))],
+      _declarations.keyOf(
+        _declarations.name(id),
+        _declarations.libraryOf(id),
+        slot,
+      ),
+    );
   }
 
-  Iterable<int> _inherited(DeclarationId id, Slot slot) sync* {
-    final key = _declarations.keyOf(
-      _declarations.name(id),
-      _declarations.libraryOf(id),
-      slot,
-    );
-    final owner = ClassId(_declarations.ownerOf(id).index);
-    for (final above in _program.headers.directlyAbove(owner)) {
-      final other = _program.members.find(_program.types.classOf(above), key);
-      if (other != .none) yield* of(other, slot);
-    }
+  /// The parameters of the member of [key] in the interfaces of [types]. It is
+  /// enough if one of all types above says so, whichever has the best type.
+  Set<int> inside(Iterable<TypeId> types, int key) => {
+    for (final type in types)
+      for (final t in [
+        type,
+        ..._program.headers.supertypesOf(_program.types.classOf(type)),
+      ])
+        ..._declared(_program.types.classOf(t), key),
+  };
+
+  Iterable<int> _declared(ClassId type, int key) {
+    final own = _declarations.find(type, key);
+    final isFree =
+        own == .none ||
+        _declarations.isStatic(own) ||
+        key & 3 == Slot.get.index && !_declarations.isMethod(own);
+    return isFree ? const [] : _written(own);
   }
 
   Iterable<int> _written(DeclarationId id) sync* {

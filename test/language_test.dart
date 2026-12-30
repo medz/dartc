@@ -27,6 +27,22 @@ void main() {
         }
       });
 
+      // A parameter is covariant for all calls of a member if it is in any
+      // [superinterface](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2586-L2621)
+      // of the class, though the class that declares the member has none.
+      test('inherited members check what their interfaces promise', () async {
+        final exe = await _compile('covariance', optimize);
+        const taken = '[2, 2, -1, 8, 1, 3]\n[2, 2, 6, 6]\n';
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              '$taken$taken[2, 3, [a], [b]]\n[]\n'
+              '[true, false]\n[true, true]\n[false, true, true, true]\n'
+              '[true, false]\n',
+          stderr: '',
+        ));
+      });
+
       // [`==` with null](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16463-L16467)
       // asks what `identical` does. A variable is true only where the condition
       // that it keeps was, so what was assigned there can be read.
