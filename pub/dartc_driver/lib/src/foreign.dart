@@ -125,8 +125,10 @@ final class _ForeignTypes(
   }
 
   @override
-  ForeignField? variable(PropertyInducingElement variable) =>
-      _field(types.variable(variable));
+  ForeignField? variable(Element variable, DartType type) =>
+      nativeTypeOf(variable) is FunctionType
+      ? null
+      : _field(types.variable(variable, type));
 
   ForeignField? _field(NativeField? field) => switch (field) {
     null => null,
