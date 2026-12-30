@@ -26,47 +26,39 @@ Fragment _releaseHeap(
   if (isolates != null) {
     tries = builder.block();
     finish = builder.block();
-    final slot = entry.add(DataAddress(_serviceSymbol(libraryRootIsolate)));
-    final root = entry.add(LoadWord(slot, .word));
-    entry.end = Branch(root, tries.edge(), done.edge());
+    final slot = entry.data(_serviceSymbol(libraryRootIsolate));
+    final root = entry.read(slot, 0);
+    entry.branch(root, tries, done);
     final outer = tries.add(SwapIsolate(root));
     finish
       ..add(SwapIsolate(outer))
-      ..end = Jump(done.edge());
+      ..jump(done);
   }
-  final lock = tries.add(DataAddress(_exportMutex));
-  final status = tries.add(CallDirect(_tryLock, [lock]));
-  tries.end = Branch(
-    tries.add(ZeroExtendI32(status)),
-    finish.edge(),
-    acquired.edge(),
-  );
+  final lock = tries.data(_exportMutex);
+  tries.branch(tries.status(_tryLock, [lock]), finish, acquired);
   var dispose = acquired;
   if (plan.reentrant) {
     final active = builder.block();
     dispose = builder.block();
-    final link = acquired.add(DataAddress(suspendedFrames));
-    acquired.end = Branch(
-      acquired.add(LoadWord(link, .word)),
-      active.edge(),
-      dispose.edge(),
-    );
+    final link = acquired.data(suspendedFrames);
+    acquired.branch(acquired.read(link, 0), active, dispose);
     active
-      ..add(CallDirect(exportUnlock, [lock]))
-      ..end = Jump(finish.edge());
+      ..call(exportUnlock, [lock])
+      ..jump(finish);
   }
   if (plan.cleanup case final cleanup?) {
-    dispose.add(CallDirect(cleanup, []));
+    dispose.call(cleanup, const []);
   }
   if (plan.reentrant) {
-    final link = dispose.add(DataAddress(suspendedFrames));
-    dispose.add(StoreWord(link, dispose.number(releasedFrames), .word));
+    dispose.write(
+      dispose.data(suspendedFrames),
+      0,
+      dispose.number(releasedFrames),
+    );
   }
   dispose
-    ..add(
-      CallDirect(isolates == null ? disposeHeap : disposeLibraryIsolates, []),
-    )
-    ..end = Jump(finish.edge());
+    ..call(isolates == null ? disposeHeap : disposeLibraryIsolates, const [])
+    ..jump(finish);
   return emitNativeFunction(
     target,
     builder.finish(),
@@ -127,14 +119,14 @@ final class _ExportPlan(
         : id,
   );
 
-  Iterable<String> get imports sync* {
-    if (serialized) {
-      yield service(wordLocks ? linuxContend : exportLock);
-      yield service(wordLocks ? linuxWakeContender : exportUnlock);
-    }
-    if (heap) yield service(_tryLock);
-    if (isolates != null || heap && reentrant) yield abortProcess.name;
-  }
+  List<String> get imports => [
+    if (serialized) ...[
+      service(wordLocks ? linuxContend : exportLock),
+      service(wordLocks ? linuxWakeContender : exportUnlock),
+    ],
+    if (heap) service(_tryLock),
+    if (isolates != null || heap && reentrant) abortProcess.name,
+  ];
 
   /// The lock of [service] before its first use.
   Uint8List lock() => host.hasOwnServices

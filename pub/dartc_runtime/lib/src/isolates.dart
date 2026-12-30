@@ -269,25 +269,29 @@ final class _IsolateThreads(
       case .darwin:
         _createJoined(f, open, block, release, done);
       case .windows:
-        _createWindows(open, block, release, done);
+        _createWindows(open, block, release, done, null);
       case .linuxHost:
-        _createDetached(open, block, release, done);
+        _createHost(open, block, release, done, null);
     }
     return f.finish();
   }
 
-  void _createDetached(
+  void _createHost(
     WordBlock b,
     ValueId block,
     WordBlock release,
     WordBlock done,
+    ValueId? node,
   ) {
-    final attributes = b.add(StackSpace(64)), thread = b.add(StackSpace(8));
+    final attributes = b.add(StackSpace(64)),
+        thread = node ?? b.add(StackSpace(8));
     b
       ..call(_attributes, [attributes])
-      ..call(_setStackBytes, [attributes, b.number(_isolateStackBytes)])
-      ..call(_setDetached, [attributes, b.number(1)]);
-    b.branch(_createThreadOf(b, thread, attributes, block), release, done);
+      ..call(_setStackBytes, [attributes, b.number(_isolateStackBytes)]);
+    if (node == null) b.call(_setDetached, [attributes, b.number(1)]);
+    final status = _createThreadOf(b, thread, attributes, block);
+    if (node != null) b.call(_destroyAttributes, [attributes]);
+    b.branch(status, release, done);
   }
 
   /// Not zero if there is no thread.
@@ -377,6 +381,7 @@ final class _IsolateThreads(
     ValueId block,
     WordBlock release,
     WordBlock done,
+    ValueId? node,
   ) {
     const isReservation = 0x10000;
     final zero = b.number(0);
@@ -388,9 +393,12 @@ final class _IsolateThreads(
       b.number(isReservation),
       zero,
     ]);
-    b
-      ..call(windowsCloseHandle, [thread])
-      ..end = Branch(thread, done.edge(), release.edge());
+    if (node == null) {
+      b.call(windowsCloseHandle, [thread]);
+    } else {
+      b.write(node, 0, thread);
+    }
+    b.branch(thread, done, release);
   }
 
   /// The top of the new stack has the word that the kernel clears at the end,

@@ -36,24 +36,9 @@ extension on _IsolateThreads {
       ..write(node, _finished, zero)
       ..write(block, _abandon, node);
     if (layout.host == .windows) {
-      final thread = create.call(windowsCreateThread, [
-        zero,
-        create.number(_isolateStackBytes),
-        create.data(symbol(_isolateMain)),
-        block,
-        create.number(0x10000),
-        zero,
-      ]);
-      create.write(node, 0, thread);
-      create.branch(thread, add, fail);
+      _createWindows(create, block, fail, add, node);
     } else {
-      final attributes = create.add(StackSpace(64));
-      create
-        ..call(_attributes, [attributes])
-        ..call(_setStackBytes, [attributes, create.number(_isolateStackBytes)]);
-      final status = _createThreadOf(create, node, attributes, block);
-      create.call(_destroyAttributes, [attributes]);
-      create.branch(status, fail, add);
+      _createHost(create, block, fail, add, node);
     }
     fail
       ..call(nativeFree, [node])
