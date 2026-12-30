@@ -35,6 +35,7 @@ part 'src/combinations.dart';
 part 'src/instances.dart';
 part 'src/lanes.dart';
 part 'src/libraries.dart';
+part 'src/library_ends.dart';
 part 'src/primitives.dart';
 part 'src/reasons.dart';
 part 'src/values.dart';
@@ -185,12 +186,6 @@ final class LibraryMir(
   final _printing = <_Instance>{};
   bool _redirectsPrint = false;
 
-  void _redirectPrint() {
-    if (_redirectsPrint) return;
-    _redirectsPrint = true;
-    _printing.forEach(_wait);
-  }
-
   /// The parts of the functions that can suspend.
   final _parts = <Declaration, _Part>{};
 
@@ -331,11 +326,7 @@ final class LibraryMir(
       _classesSeen = 0;
       _reach(roots, reached, exports);
       if (_renew(reached, exports)) continue;
-      if (exports.isNotEmpty && eventLoop == null && _schedules) {
-        eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
-        roots.add(eventLoop!);
-        continue;
-      }
+      if (exports.isNotEmpty && _entersMore(roots, exports)) continue;
       _finishConstants();
       _describeForms();
       if (reached.contains(_typeTextGeneral)) _showTypes();
@@ -503,6 +494,9 @@ final class LibraryMir(
 
   /// Whether each isolate has what others keep at one place for the process.
   bool startsIsolates = false;
+
+  /// Whether each export has its [guardOf], which it has if [_endsLibrary].
+  bool _isGuarded = false;
 
   /// Whether some code asks for the names of the program's functions, and the
   /// one that their addresses count from, if some code looks one up.

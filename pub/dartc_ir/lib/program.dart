@@ -52,6 +52,11 @@ final class Features(
   Set<int>? operator [](Declaration id) => libraries[id.library];
 }
 
+/// What C enters for the export [body] of a library whose isolate can end. No
+/// other library has it.
+Declaration guardOf(Declaration body) =>
+    Declaration(library: body.library, name: '${body.name}.guarded');
+
 /// What later phases ask about a program besides its functions.
 final class ProgramFacts({
   /// The function that the process enters, or null for a C library.

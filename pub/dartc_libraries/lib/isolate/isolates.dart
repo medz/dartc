@@ -138,8 +138,13 @@ final class Isolate {
   void setErrorsFatal(bool errorsAreFatal) =>
       _tell(.setErrorsFatal, terminateCapability, errorsAreFatal);
 
-  void kill({int priority = beforeNextEvent}) =>
-      _tell(.kill, terminateCapability);
+  void kill({int priority = beforeNextEvent}) {
+    _tell(.kill, terminateCapability);
+    // The event loop of a library only looks for messages if something waits.
+    if (isLibrary && terminateCapability == current.terminateCapability) {
+      holdProgram();
+    }
+  }
 
   void ping(
     SendPort responsePort, {

@@ -84,6 +84,40 @@ void main() {
     });
   }
 
+  test('a library whose isolate ends leaves its host alone', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final outputs = File('test/library/leaving.out').readAsStringSync();
+    for (final (kind, options) in [
+      (LibraryKind.shared, plain),
+      (LibraryKind.object, CompileOptions(target: target, optimize: false)),
+      (
+        LibraryKind.object,
+        CompileOptions(target: target, collectsAlways: true),
+      ),
+    ]) {
+      final linked = await buildForC(
+        File('test/library/leaving.dart').absolute.path,
+        kind,
+        directory: work.path,
+        options: options,
+      );
+      final caller = '${work.path}/caller.exe';
+      await compileC([
+        ...['-iquote', work.path],
+        ...['test/library/leaving.c', linked, '-o', caller],
+        if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
+      ]);
+      for (final (way, output) in outputs.split('--\n').indexed) {
+        await expectResult(caller, (
+          exitCode: 17,
+          stdout: output,
+          stderr: '',
+        ), arguments: List.filled(way, 'x'));
+      }
+    }
+  });
+
   test('a command does the same list work as the C caller', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
