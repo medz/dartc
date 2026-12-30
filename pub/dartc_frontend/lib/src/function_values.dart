@@ -242,7 +242,9 @@ extension on _Builder {
       _declared(seen)!,
       _after(target),
     );
-    return _checked(type, function, own: seen);
+    return identical(seen, type)
+        ? function
+        : _checked(type, function, own: seen);
   }
 
   /// The method of [receiver] for [message] as a function, one of [kind].

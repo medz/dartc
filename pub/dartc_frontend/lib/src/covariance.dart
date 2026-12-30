@@ -257,7 +257,8 @@ extension on _Builder {
       seen,
       after: after ?? _after(target),
     );
-    return seen is VoidType || target != null && target == _calledOn
+    // Most members give the same type for all objects.
+    return identical(seen, type) || target != null && target == _calledOn
         ? value
         : _checked(type, value);
   }
