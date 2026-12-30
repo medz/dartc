@@ -1,7 +1,0 @@
-{
-  "why": "The compiler follows the bounds of a type variable to find out whether they end in dynamic, where a member is read, written or torn off. The programs that the gate measures are the same.",
-  "fixes": "https://github.com/medz/dartc/issues/1048",
-  "bytes": {
-    "dartc": 552
-  }
-}
