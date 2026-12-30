@@ -24,13 +24,12 @@ void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
   bodies.updateAll((id, body) {
     if (TableOp.of(body) != null) return body;
     final isOfProgram = _isOfProgram(id);
-    if (!isOfProgram && !id.library.startsWith('dart:')) return body;
     final polled = {
       for (final MapEntry(key: header, value: blocks)
           in body.dominators.loops.entries)
         if (isOfProgram
             ? !short.ends(body, header, blocks)
-            : _iterates(body, blocks))
+            : _iterates(id, body, blocks))
           header,
       if (entered.contains(id)) body.blocks.first.id,
     };
@@ -75,11 +74,16 @@ void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
   });
 }
 
-bool _iterates(MirFunction body, Set<BlockId> loop) => loop.any(
-  (id) => body.blockTable[id]!.definitions.any(
-    (d) => d.$2.callees.any((c) => c.name.contains('moveNext')),
-  ),
-);
+bool _iterates(Declaration id, MirFunction body, Set<BlockId> loop) =>
+    id.library.startsWith(_iterating) &&
+    loop.any(
+      (id) => body.blockTable[id]!.definitions.any(
+        (d) => d.$2.callees.any((c) => c.name.contains(_next)),
+      ),
+    );
+
+final _iterating = RegExp('dart:|package:dartc_libraries/iterables/');
+final _next = RegExp('moveNext|advance');
 
 bool _isOfProgram(Declaration id) =>
     id.library.startsWith('file:') ||

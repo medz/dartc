@@ -18,6 +18,7 @@ void main() async {
     ('a loop with longer and longer lists', replaces),
     ('a loop from a negative number', climbs),
     ('a loop of the libraries', endless),
+    ('a loop that looks for an element', seeks),
     ('a loop that starts again', restarts),
     ('a loop around short ones', sums),
     ('a loop that makes its list longer', grows),
@@ -73,6 +74,11 @@ void counts(SendPort port) {
 void endless(SendPort port) {
   port.send(null);
   Endless().forEach((_) => sum++);
+}
+
+void seeks(SendPort port) {
+  port.send(null);
+  if (Endless().where((v) => v == 2).isEmpty) sum++;
 }
 
 class Endless extends Iterable<int> implements Iterator<int> {
