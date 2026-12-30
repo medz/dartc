@@ -17,7 +17,10 @@ abstract interface class ForeignTypes() {
   /// How C holds a value of the type [type] of `dart:ffi`.
   ForeignStorage? storage(DartType type);
   ForeignField? field(FieldElement field);
-  ForeignField? variable(PropertyInducingElement variable);
+
+  /// How C holds the external [variable], or the one that an external getter
+  /// or setter is for, where Dart has the [type].
+  ForeignField? variable(Element variable, DartType type);
   ForeignPrototype? lookup(
     FunctionType native,
     FunctionType dart, {
@@ -315,10 +318,19 @@ extension on _Builder {
     return _callForeign(address, prototype!, target.type, args);
   }
 
-  /// Reads the external variable of [accessor], or writes [value] to it.
+  /// Reads the external variable of [accessor], or writes [value] to it. The
+  /// program can declare the variable, or only the accessor, which can also be
+  /// for a function of C.
   _Typed _externalVariable(PropertyAccessorElement accessor, [_Typed? value]) {
-    final variable = accessor.variable!;
-    final field = sources.foreign?.variable(variable);
+    if (accessor.variable == null &&
+        sources.foreign?.prototype(accessor) != null) {
+      return _callExternal(accessor, [?value]);
+    }
+    final variable = accessor.variable ?? accessor;
+    final type = value == null
+        ? accessor.returnType
+        : accessor.formalParameters.single.type;
+    final field = sources.foreign?.variable(variable, type);
     final address = field == null ? null : _symbolAddress(variable);
     if (address == null) throw const _OutsideSlice();
     final bytes = _Typed(const _Memory(.bytes), [
@@ -326,7 +338,7 @@ extension on _Builder {
       _literal(field!.bytes),
       _null.word,
     ]);
-    return _foreignPlace(field, variable.type, bytes, _literal(0), value);
+    return _foreignPlace(field, type, bytes, _literal(0), value);
   }
 
   /// A field of a struct or union, which is a place in the memory it views.
@@ -363,7 +375,7 @@ extension on _Builder {
     if (target.name == 'addressOf') {
       final named = source.meant(given.single);
       final symbol = switch (named) {
-        PropertyAccessorElement(:final variable) => variable,
+        PropertyAccessorElement(:final variable?) => variable,
         _ => named,
       };
       final address = symbol == null ? null : _symbolAddress(symbol);

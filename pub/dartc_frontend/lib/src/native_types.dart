@@ -18,7 +18,7 @@ import 'model/types.dart';
 /// The field of a struct or union, or a variable of C: how it is declared, where
 /// it is, and what it is.
 typedef NativeField = ({
-  PropertyInducingElement element,
+  Element element,
   int offset,
   NativeType type,
 
@@ -109,7 +109,7 @@ final class NativeTypes(final Target target) {
     final fields = <(FieldElement, NativeType, List<int>)>[];
     for (final field in element.fields) {
       if (field.isStatic || !_isExternal(field)) continue;
-      final (type, dimensions) = _fieldType(field);
+      final (type, dimensions) = _fieldType(field, field.type);
       if (type == null) return null;
       fields.add((field, type, dimensions));
     }
@@ -142,9 +142,10 @@ final class NativeTypes(final Target target) {
     return _fields[owner]?.where((f) => f.element == field).firstOrNull;
   }
 
-  /// What the external variable [element] is in C.
-  NativeField? variable(PropertyInducingElement element) =>
-      switch (_fieldType(element)) {
+  /// What the external [element], a variable or a getter or setter for one, is
+  /// in C, where Dart has the [type].
+  NativeField? variable(Element element, DartType type) =>
+      switch (_fieldType(element, type)) {
         (final type?, final dimensions) => (
           element: element,
           offset: 0,
@@ -155,8 +156,7 @@ final class NativeTypes(final Target target) {
         _ => null,
       };
 
-  (NativeType?, List<int>) _fieldType(PropertyInducingElement field) {
-    final type = field.type;
+  (NativeType?, List<int>) _fieldType(Element field, DartType type) {
     if (type is InterfaceType &&
         isFfi(type.element) &&
         type.element.name == 'Array') {
@@ -187,11 +187,12 @@ final class NativeTypes(final Target target) {
     return (null, const []);
   }
 
-  static bool _isVariable(PropertyInducingElement field) => field.annotations
-      .any((value) => value.field('variableDimension')?.integer != null);
+  static bool _isVariable(Element field) => field.annotations.any(
+    (value) => value.field('variableDimension')?.integer != null,
+  );
 
   /// The elements of each dimension of the array [field].
-  static List<int>? _dimensionsOf(PropertyInducingElement field) {
+  static List<int>? _dimensionsOf(Element field) {
     for (final value in field.annotations) {
       if (!value.isForeign('_ArraySize')) continue;
       final all = value.field('dimensions')?.elements;

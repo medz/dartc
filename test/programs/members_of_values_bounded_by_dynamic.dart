@@ -40,6 +40,11 @@ class Inner<U extends dynamic, T extends U> {
 int sizeOf<T extends dynamic>(T value) =>
     value is Box ? value.size : value.length as int;
 
+void index<T extends dynamic>(T value) {
+  fails(() => value[0]);
+  fails(() => value[0] = 1);
+}
+
 void fails(void Function() use) {
   try {
     use();
@@ -59,4 +64,9 @@ void main() {
   print(sizeOf(Box()));
   print(sizeOf('four'));
   print(sizeOf<dynamic>([1, 2]));
+  index(1);
+  index(true);
+  index((1, 2));
+  index(null);
+  index([2]);
 }
