@@ -63,7 +63,7 @@ extension WordMemory on WordBlock {
       end = Branch(test, then.edge(), otherwise.edge());
   void fork(ValueId test, Edge then, Edge otherwise) =>
       end = Branch(test, then, otherwise);
-  void jump(WordBlock next, [List<ValueId> args = const []]) =>
+  void jump(WordBlock next, [List<ValueId>? args]) =>
       end = Jump(next.edge(args));
 
   ValueId scaled(ValueId offset, int width) =>
