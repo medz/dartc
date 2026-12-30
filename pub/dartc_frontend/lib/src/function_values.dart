@@ -234,39 +234,49 @@ extension on _Builder {
     MethodElement method, {
     DartType? on,
   }) {
-    final after = _after(target);
-    final message = _message(.method, method.name);
-    final kind = receiver.kind, base = method;
-    final type = _declared(
-      _seen(
-        receiver,
-        _declaredBy(method, method.type, target: target, on: on),
-        base,
-        sources._functionTypeOf(base),
-      ),
-    )!;
-    if (kind != _Value.nullValue && _isNull(receiver) != null) {
+    final type = _declaredBy(method, method.type, target: target, on: on);
+    final seen = _seen(receiver, type, method, sources._functionTypeOf(method));
+    final function = _functionOf(
+      receiver,
+      _message(.method, method.name),
+      _declared(seen)!,
+      _after(target),
+    );
+    return identical(seen, type)
+        ? function
+        : _checked(type, function, own: seen);
+  }
+
+  /// The method of [receiver] for [message] as a function, one of [kind].
+  _Typed _functionOf(
+    _Typed receiver,
+    _Message message,
+    _Kind kind,
+    _SuperOf? after,
+  ) {
+    final own = receiver.kind;
+    if (own != _Value.nullValue && _isNull(receiver) != null) {
       return _amongFamilies(
         receiver,
         message,
         const [],
-        type,
+        kind,
         (f, single, _, message) => f._methodOf(single, message, null),
         admits: (c) => c.member(message) != null,
       );
     }
-    if (kind is _Instances && kind.types.isNotEmpty) {
+    if (own is _Instances && own.types.isNotEmpty) {
       return _defer(
         Declaration(
           library: 'dartc:members',
           name:
-              '${kind.key}.${_messageKey(message, const [])}'
+              '${own.key}.${_messageKey(message, const [])}'
               '${_afterKey(after)} as a function',
         ),
         [receiver],
-        type,
+        kind,
         (f, words) => f._methodOf(
-          words.single.as(_Instances(f.objects.all(kind))),
+          words.single.as(_Instances(f.objects.all(own))),
           message,
           after,
         ),
