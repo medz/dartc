@@ -468,8 +468,8 @@ void adoptMailbox(int mailbox, bool Function() hasStarted) {
     ..rest();
 }
 
-/// Handles control messages, and nothing else, until [isOver]. Only a control
-/// message and the start can ask for this.
+/// Handles control messages, and nothing else, until [isOver]. Only the start and
+/// the handling of a message can ask for this.
 void awaitControls(bool Function() isOver) {
   final mailbox = _Mailbox.instance;
   while (!isOver()) {

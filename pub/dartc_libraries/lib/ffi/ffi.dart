@@ -13,7 +13,7 @@ import 'package:dartc_libraries/isolate/internal.dart'
     as internal
     show closeNativePort, postCObject, postInteger;
 import 'package:dartc_libraries/isolate/internal.dart'
-    show nativePortOf, openNativePort, portOf;
+    show nativePortOf, openConcurrentNativePort, openNativePort, portOf;
 import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
