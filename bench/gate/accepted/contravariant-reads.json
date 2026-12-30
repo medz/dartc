@@ -1,0 +1,7 @@
+{
+  "why": "The compiler finds out which member gives the function of an immediate call, so that this call tests only its arguments, and tests the function in all other uses. The programs that the gate measures are the same.",
+  "fixes": "wrong results of functions read through wider type arguments",
+  "bytes": {
+    "dartc": 624
+  }
+}

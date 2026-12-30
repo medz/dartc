@@ -215,7 +215,7 @@ extension on _Builder {
       default:
         break;
     }
-    final value = _property(_receiver(target), target, name, e);
+    final value = _property(_receiver(target), target, name, e, node: node);
     // No promotion tells more of a method than the receiver does.
     return e is MethodElement
         ? _instantiated(value, source.instantiation(node))
@@ -239,6 +239,7 @@ extension on _Builder {
     String name,
     Element? resolved, {
     DartType? type,
+    Node? node,
   }) {
     if (resolved case final GetterElement get when _isExtension(get)) {
       return _extensionCall(
@@ -276,7 +277,7 @@ extension on _Builder {
       case null when target != null && source.type(target) is DynamicType:
         return _dynamicField(receiver, name);
       case final GetterElement get when _instanceMember(get):
-        return _field(receiver, target, get, on: type);
+        return _field(receiver, target, get, on: type, name: node);
       case final MethodElement method when _instanceMember(method):
         return _extracted(receiver, target, method, on: type);
       default:
