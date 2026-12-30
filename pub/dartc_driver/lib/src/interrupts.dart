@@ -65,8 +65,9 @@ void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
             end,
             const [],
             [(ValueId(value++), StaticCall(endInterrupted, const []))],
-            // No code of the program runs while a command is obeyed.
-            isOfProgram ? Unreachable() : Jump(Edge(rest)),
+            // It goes on while a command is read, which can take the hash codes
+            // of objects of the program.
+            Jump(Edge(rest)),
             cold: true,
           ),
         );

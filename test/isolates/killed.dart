@@ -37,6 +37,7 @@ void main() async {
   await dueTimers();
   await firstTasks();
   await laterMessages();
+  await slowStarts();
   await Isolate.spawn(killsMain, Isolate.current);
   while (true) {}
 }
@@ -296,6 +297,41 @@ void answersLater(SendPort port) {
     const Duration(milliseconds: 20),
     () => port.send(Isolate.current.pause()),
   );
+}
+
+/// What an isolate starts with is read first, with hash codes of the program.
+Future<void> slowStarts() async {
+  for (var wait = 0; wait < 10; wait++) {
+    final exit = ReceivePort();
+    final isolate = await Isolate.spawn(goesOn, {
+      for (var i = 0; i < 5; i++) Slow(i),
+    }, onExit: exit.sendPort);
+    await Future<void>.delayed(Duration(milliseconds: wait));
+    isolate.kill(priority: Isolate.immediate);
+    await exit.first;
+  }
+}
+
+void goesOn(Object? _) {
+  while (true) {}
+}
+
+class Slow {
+  final int value;
+
+  Slow(this.value);
+
+  @override
+  int get hashCode {
+    var hash = value;
+    for (var i = int.parse('1000000'); i > 0; i--) {
+      hash = (hash * 31 + i) & 0xfffffff;
+    }
+    return hash;
+  }
+
+  @override
+  bool operator ==(Object other) => other is Slow && other.value == value;
 }
 
 /// The start is an event, whose tasks also run.
