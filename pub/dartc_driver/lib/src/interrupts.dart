@@ -130,8 +130,9 @@ final class _Short(final Map<Declaration, MirFunction> _bodies) {
         : body.callees.where(_bodies.containsKey);
   });
 
-  /// Whether the loop at [header] counts up to a small number or the length of a
-  /// list or text, which are in memory, and does little in each round.
+  /// Whether the loop at [header] counts from a number that is not negative up to
+  /// a small one or the length of a list or text, which are in memory, and does
+  /// little in each round.
   bool ends(MirFunction body, BlockId header, Set<BlockId> blocks) {
     final loops = body.dominators.loops, first = body.blockTable[header]!;
     if (loops.keys.any((h) => h != header && blocks.contains(h))) return false;
@@ -139,16 +140,20 @@ final class _Short(final Map<Declaration, MirFunction> _bodies) {
         when blocks.contains(yes.block) && !blocks.contains(no.block)) {
       if (body.operations[condition] case IntLess(:final left, :final right)) {
         final counter = first.parameters.indexOf(left);
+        // What a caller gives can be any number.
         return counter >= 0 &&
+            header != body.blocks.first.id &&
             _isShort(body.operations[right]) &&
-            blocks.every((id) {
-              final block = body.blockTable[id]!;
-              return block.definitions.every((d) => _isPlain(d.$2)) &&
-                  block.end.edges.every(
-                    (e) =>
-                        e.block != header ||
-                        _isMore(body, e.arguments[counter], left),
-                  );
+            body.blocks.every((block) {
+              final isInside = blocks.contains(block.id);
+              return block.end.edges.every((e) {
+                    if (e.block != header) return true;
+                    final next = body.operations[e.arguments[counter]];
+                    return isInside
+                        ? _isMore(body, next, left)
+                        : _isLiteral(next, from: 0);
+                  }) &&
+                  (!isInside || block.definitions.every((d) => _isPlain(d.$2)));
             });
       }
     }
@@ -183,13 +188,11 @@ final class _Short(final Map<Declaration, MirFunction> _bodies) {
         (c) => !_bodies.containsKey(c) || _functions.contains(c),
       );
 
-  static bool _isMore(MirFunction body, ValueId value, ValueId counter) =>
-      switch (body.operations[value]) {
-        IntAdd(:final left, :final right) when left == counter =>
-          switch (body.operations[right]) {
-            IntLiteral(:final value) => value > 0,
-            _ => false,
-          },
-        _ => false,
-      };
+  static bool _isMore(MirFunction body, MirOp? next, ValueId counter) =>
+      next is IntAdd &&
+      next.left == counter &&
+      _isLiteral(body.operations[next.right], from: 1);
+
+  static bool _isLiteral(MirOp? op, {required int from}) =>
+      op is IntLiteral && op.value >= from;
 }

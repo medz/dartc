@@ -483,7 +483,9 @@ void awaitControls(bool Function() isOver) {
       clearWait(mailbox.file);
     }
     mailbox._isArmed = false;
-    mailbox._takeControls();
+    while (!isOver() && mailbox._controlled.isReady) {
+      mailbox._controlled.take(mailbox._control);
+    }
   }
 }
 

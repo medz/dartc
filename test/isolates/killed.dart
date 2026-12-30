@@ -13,6 +13,8 @@ void main() async {
   for (final (name, body) in [
     ('a loop', loops),
     ('a loop without a call', counts),
+    ('a loop from a negative number', climbs),
+    ('a loop that starts again', restarts),
     ('a loop around short ones', sums),
     ('a loop that makes its list longer', grows),
     ('a loop in a closure', closes),
@@ -28,6 +30,7 @@ void main() async {
   await atOnce();
   await othersStay();
   await dueTimers();
+  await firstTasks();
   await Isolate.spawn(killsMain, Isolate.current);
   while (true) {}
 }
@@ -59,6 +62,26 @@ void counts(SendPort port) {
   port.send(null);
   for (var i = 0; i < 1 << 62; i++) {
     sum ^= i;
+  }
+}
+
+void climbs(SendPort port) {
+  port.send(null);
+  for (var i = int.parse('-4611686018427387904'); i < 100; i++) {
+    sum ^= i;
+  }
+}
+
+void restarts(SendPort port) {
+  port.send(null);
+  var i = 0;
+  while (i < 100) {
+    sum ^= i;
+    if (i == 50) {
+      i = 0;
+      continue;
+    }
+    i++;
   }
 }
 
@@ -202,6 +225,23 @@ void killsItself((SendPort, int) given) {
     port.send('rest');
   });
   Timer.run(() => port.send('a timer'));
+}
+
+/// The start is an event, whose tasks also run.
+Future<void> firstTasks() async {
+  final port = ReceivePort(), exit = ReceivePort();
+  await Isolate.spawn(killsAtStart, port.sendPort, onExit: exit.sendPort);
+  await exit.first;
+  port.close();
+  final heard = await port.toList();
+  check('$heard' == '[rest, task]', 'at the start: $heard');
+}
+
+void killsAtStart(SendPort port) {
+  scheduleMicrotask(() => port.send('task'));
+  Timer.run(() => port.send('a timer'));
+  Isolate.current.kill();
+  port.send('rest');
 }
 
 void killsMain(Isolate main) {
