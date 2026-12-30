@@ -80,7 +80,8 @@ extension on Inference {
     _slot = local.index;
     final type = _flow.typeOf(local.index, _declaredType(node, local));
     if (_flow.whyUnreadable(local) case final why?) _fail(node, why);
-    if (_conditions[_flow.version(local.index)] case final known?) {
+    if (_conditions[_flow.version(local.index)] case final known?
+        when !_flow.isCaptured(local)) {
       _useCondition(known);
     }
     return type;

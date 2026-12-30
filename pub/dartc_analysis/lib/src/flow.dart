@@ -130,6 +130,9 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// The number of the value that a slot has here.
   int version(int slot) => slot == noSlot ? 0 : now._of(slot)?.version ?? 0;
 
+  /// Whether a function that can run at any time sets [local].
+  bool isCaptured(LocalId local) => now._of(local.index)?.isCaptured ?? false;
+
   /// The types of the locals.
   final _declared = <int, TypeId>{};
 

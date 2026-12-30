@@ -203,6 +203,14 @@ int captured(bool some) {
   if (isSet) return value; //! expected int, found int?
   return 0;
 }
+int capturedAnswer(int? value) {
+  var isSet = false;
+  void set(bool other) => isSet = other;
+  isSet = value != null;
+  set(true);
+  if (isSet) return value; //! expected int, found int?
+  return 0;
+}
 int other(Box box) {
   final isSet = box._text != null;
   if (isSet) box._text.length;
