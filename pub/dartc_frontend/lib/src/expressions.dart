@@ -274,7 +274,8 @@ extension on _Builder {
       if (known != null) return known;
     }
     switch (resolved) {
-      case null when target != null && source.type(target) is DynamicType:
+      case null
+          when node != null && source.body.meaning(node).kind == .dynamicMember:
         return _dynamicField(receiver, name);
       case final GetterElement get when _instanceMember(get):
         return _field(receiver, target, get, on: type, name: node);

@@ -69,9 +69,7 @@ extension on _Builder {
       return _globalPlace(setter, getter);
     }
     final receiver = _receiver(target);
-    if (setter == null &&
-        target != null &&
-        source.type(target) is DynamicType) {
+    if (target != null && source.body.written(node).kind == .dynamicMember) {
       return _Place(
         model.dynamicType,
         () => _dynamicField(receiver, name),
@@ -108,7 +106,13 @@ extension on _Builder {
       return _memberPlace(target, index, receiver, reads, writes);
     }
     if (kind is! _Memory && kind is! _Storage) {
-      throw const _OutsideSlice();
+      // [A dynamic bounded receiver](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13128-L13135)
+      // can be a value without elements, as the program that runs finds out.
+      final meaning = isWritten
+          ? source.body.written(node)
+          : source.body.meaning(node);
+      if (meaning.kind != .dynamicMember) throw const _OutsideSlice();
+      return _memberPlace(target, index, receiver, reads, writes);
     }
     final at = _as(_evaluated(index, model.intType), _Value.integer).word;
     return switch (kind) {
