@@ -14,6 +14,7 @@ void main() async {
     ('a loop', loops),
     ('a loop without a call', counts),
     ('a loop from a negative number', climbs),
+    ('a loop of the libraries', endless),
     ('a loop that starts again', restarts),
     ('a loop around short ones', sums),
     ('a loop that makes its list longer', grows),
@@ -31,6 +32,7 @@ void main() async {
   await othersStay();
   await dueTimers();
   await firstTasks();
+  await laterMessages();
   await Isolate.spawn(killsMain, Isolate.current);
   while (true) {}
 }
@@ -63,6 +65,22 @@ void counts(SendPort port) {
   for (var i = 0; i < 1 << 62; i++) {
     sum ^= i;
   }
+}
+
+void endless(SendPort port) {
+  port.send(null);
+  Endless().forEach((_) => sum++);
+}
+
+class Endless extends Iterable<int> implements Iterator<int> {
+  @override
+  Iterator<int> get iterator => this;
+
+  @override
+  int get current => 1;
+
+  @override
+  bool moveNext() => true;
 }
 
 void climbs(SendPort port) {
@@ -225,6 +243,37 @@ void killsItself((SendPort, int) given) {
     port.send('rest');
   });
   Timer.run(() => port.send('a timer'));
+}
+
+/// A pause that comes while a timer runs leaves the isolate able to hear.
+Future<void> laterMessages() async {
+  final port = ReceivePort(), heard = StreamIterator(port);
+  final isolate = await Isolate.spawn(answersLater, port.sendPort);
+  await heard.moveNext();
+  final SendPort there = heard.current;
+  await heard.moveNext();
+  final pause = isolate.pause();
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  isolate.resume(pause);
+  await Future<void>.delayed(const Duration(milliseconds: 50));
+  there.send('hello');
+  final isHeard = await heard.moveNext().timeout(
+    const Duration(seconds: 2),
+    onTimeout: () => false,
+  );
+  check(isHeard && heard.current == 'hello', 'nothing heard after a pause');
+  isolate.kill();
+  await heard.cancel();
+}
+
+void answersLater(SendPort port) {
+  final own = ReceivePort()..listen(port.send);
+  port.send(own.sendPort);
+  Timer(const Duration(milliseconds: 20), () {
+    port.send('in a timer');
+    final watch = Stopwatch()..start();
+    while (watch.elapsedMilliseconds < 50) {}
+  });
 }
 
 /// The start is an event, whose tasks also run.

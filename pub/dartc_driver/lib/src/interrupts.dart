@@ -16,15 +16,22 @@ bool _interrupts(MirFunction body) => _hasOp(
 
 /// Has all code of the program and its packages among [bodies] look whether
 /// another isolate ends this one: in each round of a loop, and each time that
-/// functions lead back to themselves. Without these all code comes to an end.
+/// functions lead back to themselves. Of the libraries, only loops over what an
+/// iterator gives do, since a program's own can go on for ever. Without all these
+/// code comes to an end.
 void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
   final entered = _repeated(bodies), short = _Short(bodies);
   bodies.updateAll((id, body) {
-    if (TableOp.of(body) != null || !_isOfProgram(id)) return body;
+    if (TableOp.of(body) != null) return body;
+    final isOfProgram = _isOfProgram(id);
+    if (!isOfProgram && !id.library.startsWith('dart:')) return body;
     final polled = {
       for (final MapEntry(key: header, value: blocks)
           in body.dominators.loops.entries)
-        if (!short.ends(body, header, blocks)) header,
+        if (isOfProgram
+            ? !short.ends(body, header, blocks)
+            : _iterates(body, blocks))
+          header,
       if (entered.contains(id)) body.blocks.first.id,
     };
     if (polled.isEmpty) return body;
@@ -67,6 +74,12 @@ void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
     return body.withBlocks(blocks);
   });
 }
+
+bool _iterates(MirFunction body, Set<BlockId> loop) => loop.any(
+  (id) => body.blockTable[id]!.definitions.any(
+    (d) => d.$2.callees.any((c) => c.name.contains('moveNext')),
+  ),
+);
 
 bool _isOfProgram(Declaration id) =>
     id.library.startsWith('file:') ||

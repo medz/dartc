@@ -470,8 +470,13 @@ void adoptMailbox(int mailbox, bool Function() hasStarted) {
     ..rest();
 }
 
-/// Handles the control messages that have come.
-void takeControls() => _Mailbox.instance._takeControls();
+/// Handles the control messages that have come. A pause among them ends the wait
+/// for messages, of which some can have come by then.
+void takeControls() {
+  final mailbox = _Mailbox.instance, isArmed = mailbox._isArmed;
+  mailbox._takeControls();
+  if (isArmed && !mailbox._isArmed) mailbox.readAgain();
+}
 
 /// Handles control messages, and nothing else, until [isOver]. Only the start and
 /// the handling of a message can ask for this.
