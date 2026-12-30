@@ -1,0 +1,7 @@
+{
+  "why": "sin and cos also add the errors of three products, so 99.8% of their results are the nearest double instead of 97%. Programs that do not use them are the same.",
+  "fixes": "#1058",
+  "bytes": {
+    "dartc": 128
+  }
+}
