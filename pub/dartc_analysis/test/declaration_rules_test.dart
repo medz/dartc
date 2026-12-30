@@ -33,6 +33,29 @@ abstract class Narrow extends Shape {
 abstract class Other extends Shape {
   void set(String value) {} //! 'set' has another type for a covariant parameter than the supertype
 }
+class Sized {
+  void set(int value) {}
+}
+abstract class Loose extends Sized {
+  void set(covariant num value);
+}
+abstract class Taker {
+  void set(Object value);
+}
+class Joined extends Loose implements Taker {}
+abstract class Below extends Joined {
+  void set(int value);
+}
+class Apart extends Sized implements Taker {} //! 'set' has type void Function(int), but the supertype needs void Function(Object)
+class Wide {
+  num size = 0;
+}
+class Slim extends Wide {
+  covariant int size = 1;
+}
+class Slimmer extends Wide {
+  int size = 1; //! 'size' has type int, but the supertype needs num
+}
 class Proxy implements Shape {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
@@ -82,6 +105,9 @@ class Animal { void eat() {} }
 mixin Hunting on Animal {}
 class Cat extends Animal with Hunting {}
 class Trap with Hunting {} //! mixin needs a superclass that implements Animal
+abstract class Says { int say(covariant Object x); }
+mixin Speaking { int say(int x) => x; }
+class Loud extends Says with Speaking {}
 mixin Counting { int count = 0; }
 mixin class Small { const Small(); }
 mixin class Large {

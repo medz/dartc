@@ -138,8 +138,12 @@ final class FormalParameterElement(
 
   /// Whether the function tests what it gets for this, since the caller can
   /// know of a type that admits more.
-  late final bool isChecked = isCovariant || findCovariantByClass(this);
-  late final bool isCovariant = findCovariant(this);
+  late final bool isChecked =
+      isCovariant || isNarrowed(this, owner.enclosingElement);
+  late final bool isCovariant = isDeclaredCovariant(
+    this,
+    owner.enclosingElement,
+  );
 
   /// Whether this is for a parameter of the constructor above.
   bool get isSuper => modifiers.has(.isSuper);
