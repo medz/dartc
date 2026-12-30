@@ -1,0 +1,7 @@
+{
+  "why": "The compiler notes that a dynamic value has elements in a literal that can be a set or a map, and counts them when it finds the type. The programs that the gate measures are the same.",
+  "fixes": "a type error for legal sets and maps with elements of a dynamic value",
+  "bytes": {
+    "dartc": 56
+  }
+}
