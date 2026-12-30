@@ -6,7 +6,7 @@ part of '../dartc_runtime.dart';
 /// function, what the thread runs, what an exhausted stack runs and the stack
 /// that the system does not free. The symbol is that of [currentIsolate].
 const isolateState = 'dartc.isolate';
-const isolateMailbox = 0, isolateMapping = 8, isolateStackBase = 16, _body = 24;
+const isolateMailbox = 0, _mapping = 8, isolateStackBase = 16, _body = 24;
 const _abandon = 32, _stack = 40;
 
 /// The first values of the variables.
@@ -18,7 +18,7 @@ const bindingTemplate = 'dartc.firstBindings';
 /// of [_leftThread], the mailboxes that are empty and that are abandoned, and the
 /// number of the last completion port of Windows.
 const sharedWords = 9;
-const spareIsolateWord = 24, _spareStack = 40;
+const _spareBlock = 24, _spareStack = 40;
 
 /// What a thread of macOS says about the stack that it leaves.
 const _leftThread = 0, _leftStack = 8;
@@ -93,6 +93,8 @@ final class IsolateLayout(
 /// What the calls of [isolateServices] take.
 final isolateCalls = {
   openIsolate: 1,
+  joinLibraryIsolates: 0,
+  disposeLibraryIsolates: 0,
   closeIsolate: 0,
   startIsolate: 3,
   endIsolate: 0,
@@ -102,6 +104,8 @@ final isolateCalls = {
   createThread: 4,
   _leaveThread: 1,
   _attributes: 1,
+  _destroyAttributes: 1,
+  releaseAtUnload: 1,
   _setStackBytes: 2,
   _setStack: 3,
   _setDetached: 2,
@@ -115,6 +119,7 @@ final isolateCalls = {
 List<LirFunction> isolateServices(
   IsolateLayout layout,
   PageServices pages, {
+  bool library = false,
   required SignalHost signals,
   required bool watches,
   required bool resources,
@@ -123,6 +128,7 @@ List<LirFunction> isolateServices(
   final threads = _IsolateThreads(
     layout,
     pages,
+    library: library,
     signals: signals,
     watches: watches,
     symbol: symbol,
@@ -134,6 +140,7 @@ List<LirFunction> isolateServices(
     threads._finish(resources: resources),
     threads._close(),
     threads._release(),
+    if (library) ...[threads._joinChildren(), threads._disposeLibrary()],
     if (watches) threads._exhausted(),
   ];
 }
@@ -141,6 +148,7 @@ List<LirFunction> isolateServices(
 final class _IsolateThreads(
   final IsolateLayout layout,
   final PageServices pages, {
+  required final bool library,
   required final SignalHost signals,
   required final bool watches,
   required final String Function(Declaration) symbol,
@@ -173,16 +181,16 @@ final class _IsolateThreads(
     final fail = f.block(), b = f.block(2);
     fail.end = Return(fail.number(0));
     final shared = entry.data(symbol(sharedWord));
-    final spare = entry.read(shared, spareIsolateWord);
+    final spare = entry.read(shared, _spareBlock);
     entry.branch(spare, claim, map);
     final claimed = claim.call(compareExchange, [
-      claim.offset(shared, spareIsolateWord),
+      claim.offset(shared, _spareBlock),
       spare,
       claim.number(0),
     ]);
     claim.branch(claim.equal(claimed, spare), clear, map);
     const held = IsolateLayout._heapStart + _held;
-    final mapping = clear.read(spare, isolateMapping);
+    final mapping = clear.read(spare, _mapping);
     final heap = clear.read(spare, held);
     clear
       ..call(fillBytes, [
@@ -203,7 +211,7 @@ final class _IsolateThreads(
     final block = b.parameters.first;
     b
       ..write(block, isolateMailbox, entry.parameters.single)
-      ..write(block, isolateMapping, b.parameters.last);
+      ..write(block, _mapping, b.parameters.last);
     if (layout.hasTemplate) {
       b.call(moveBytes, [
         b.offset(block, layout.offsets[bindingData]!),
@@ -211,7 +219,18 @@ final class _IsolateThreads(
         b.number(layout.bindings),
       ]);
     }
-    b.end = Return(block);
+    if (pages.release case final release?) {
+      final register = f.block(), done = f.block();
+      b.branch(entry.parameters.single, done, register);
+      register.branch(
+        register.status(releaseAtUnload, [register.data(release)]),
+        fail,
+        done,
+      );
+      done.end = Return(block);
+    } else {
+      b.end = Return(block);
+    }
     return f.finish();
   }
 
@@ -225,15 +244,18 @@ final class _IsolateThreads(
     done.end = Return(done.number(1));
     final block = entry.call(openIsolate, [mailbox]);
     entry.branch(block, open, fail);
-    open
-      ..write(block, _body, run)
-      ..write(block, _abandon, abandon);
+    open.write(block, _body, run);
     release
       ..call(unmapPages, [
-        release.read(block, isolateMapping),
+        release.read(block, _mapping),
         release.number(2 * layout.bytes),
       ])
       ..end = Jump(fail.edge());
+    if (library) {
+      _startChild(f, open, block, release, done);
+      return f.finish();
+    }
+    open.write(block, _abandon, abandon);
     switch (layout.host) {
       case .linuxKernel:
         _launch(f, open, block, release, done);
@@ -447,13 +469,13 @@ final class _IsolateThreads(
     );
     b.branch(b.less(b.offset(b.read(heap, _held), _chunk), used), free, leave);
     final other = leave.call(compareExchange, [
-      leave.offset(leave.data(symbol(sharedWord)), spareIsolateWord),
+      leave.offset(leave.data(symbol(sharedWord)), _spareBlock),
       leave.number(0),
       block,
     ]);
     leave.branch(other, free, done);
     done.end = Return(done.number(0));
-    final memory = free.read(block, isolateMapping);
+    final memory = free.read(block, _mapping);
     free
       ..call(dropHeap, [])
       ..end = Return(
@@ -476,13 +498,18 @@ final class _IsolateThreads(
         ..write(stack, 16, signals.linux ? zero : disabled)
         ..call(_alternateStack, [stack, zero]);
     }
+    if (library) {
+      b.call(joinLibraryIsolates, []);
+      final node = b.read(block, _abandon);
+      b.add(ReleaseWord(b.offset(node, _finished), b.number(1)));
+    }
     final stack = b.read(block, _stack);
     b.call(closeIsolate, []);
     if (layout.host == .linuxKernel) {
       _leaveStack(f, b, stack);
       return f.finish();
     }
-    if (layout.host == .darwin) {
+    if (!library && layout.host == .darwin) {
       _leaveJoined(f, b, stack);
       return f.finish();
     }

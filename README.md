@@ -305,10 +305,14 @@ dart run call_math.dart
 The caller uses the Dart SDK; the addition runs in the library compiled by dartc.
 
 A library can start isolates with `Isolate.run` and `Isolate.spawn`. Each
-worker isolate has a heap and top-level variables of its own. Work that a
-call schedules runs before the outermost call returns to C, so the caller can
-read its result buffers at once. The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
-shows it.
+worker has its own heap, top-level variables and event loop. The outermost
+call runs the root event loop and waits for all workers, including those
+started by other workers, before returning to C. Close receive ports when
+finished. A worker waiting for a later call to the same library can prevent
+the current call from returning.
+
+The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
+shows how C can read its result buffers as soon as the call returns.
 
 `Isolate.exit` and `Isolate.current.kill` end the Dart code of a library, but not
 the process, which belongs to its host. The call that ends it returns, and from

@@ -29,10 +29,10 @@ void main() {
         CompileOptions(target: target, optimize: false),
       ])
         ('pairs', kind, options, 'threads'),
-    // Isolate.run and Isolate.spawn inside a library, with per-isolate globals.
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
+        CompileOptions(target: target, optimize: false),
         CompileOptions(target: target, collectsAlways: true),
       ])
         ('isolates', kind, options, 'isolates'),
@@ -90,6 +90,60 @@ void main() {
       );
     });
   }
+
+  test('unloading waits for descendants of library isolates', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    await buildForC(
+      File('test/library/unload.dart').absolute.path,
+      .shared,
+      directory: work.path,
+      options: plain,
+    );
+    final caller = '${work.path}/caller.exe';
+    await compileC(['test/library/unload.c', '-o', caller]);
+    await expectResult(
+      caller,
+      (exitCode: 0, stdout: 'done\nunloaded\n' * 3, stderr: ''),
+      arguments: ['${work.path}/unload.${LibraryKind.shared.extension}'],
+    );
+  });
+
+  test('C reads the isolate batch example on return', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final linked = await buildForC(
+      File('example/isolate_batch/batch.dart').absolute.path,
+      .static,
+      directory: work.path,
+      options: plain,
+    );
+    final caller = '${work.path}/caller.exe';
+    await compileC([
+      '-iquote',
+      work.path,
+      'example/isolate_batch/main.c',
+      linked,
+      '-o',
+      caller,
+    ]);
+    await expectRuns(caller, output: 'batch 1: 65 66 0\nbatch 2: 0 90 81\n');
+  });
+
+  test('mobile libraries can start isolates', () async {
+    for (final (platform, kind) in [
+      (Target.androidArm64, LibraryKind.shared),
+      (Target.iosArm64, LibraryKind.static),
+    ]) {
+      final library = await buildLibrary(
+        File('test/library/isolates.dart').absolute.path,
+        kind,
+        CompileOptions(target: platform),
+        name: 'isolates',
+      );
+      expect(library.header, contains('spawn_probe'));
+    }
+  });
 
   test('a library whose isolate ends leaves its host alone', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');

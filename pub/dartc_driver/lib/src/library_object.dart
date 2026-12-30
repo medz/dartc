@@ -12,69 +12,31 @@ final _releaseSymbol = _serviceSymbol(_release);
 /// still running holds the lock, and with it the heap. With a recursive
 /// mutex an exit handler may run on that very thread, inside a C call.
 /// Only an empty chain permits releasing the heap.
-Fragment _releaseHeap(
-  Target target,
-  _ExportPlan plan, {
-  IsolateLayout? isolates,
-}) {
+Fragment _releaseHeap(Target target, _ExportPlan plan) {
+  final isolates = plan.isolates;
   final builder = WordBuilder(_release);
-  if (isolates == null) {
-    final entry = builder.block(), acquired = builder.block();
-    final done = builder.block();
-    final lock = entry.add(DataAddress(_exportMutex));
-    final status = entry.add(CallDirect(_tryLock, [lock]));
-    entry.end = Branch(
-      entry.add(ZeroExtendI32(status)),
-      done.edge(),
-      acquired.edge(),
-    );
-    var release = acquired;
-    if (plan.reentrant) {
-      final active = builder.block();
-      release = builder.block();
-      final link = acquired.add(DataAddress(suspendedFrames));
-      acquired.end = Branch(
-        acquired.add(LoadWord(link, .word)),
-        active.edge(),
-        release.edge(),
-      );
-      active
-        ..add(CallDirect(exportUnlock, [lock]))
-        ..end = Jump(done.edge());
-      release.add(StoreWord(link, release.number(releasedFrames), .word));
-    }
-    release
-      ..add(CallDirect(disposeHeap, []))
-      ..end = Jump(done.edge());
-    done.end = Return(done.number(0));
-    return emitNativeFunction(
-      target,
-      builder.finish(),
-      _releaseSymbol,
-      plan.service,
-      hostLinked: true,
-    );
-  }
-  final entry = builder.block(), done = builder.block();
-  final tries = builder.block(), acquired = builder.block();
-  final restore = builder.block(1);
+  final entry = builder.block(), acquired = builder.block();
+  final done = builder.block();
   done.end = Return(done.number(0));
-  restore
-    ..add(SwapIsolate(restore.parameters.single))
-    ..end = Jump(done.edge());
-  // No root isolate was opened, so no isolate memory exists to release.
-  final slot = entry.add(DataAddress(_serviceSymbol(libraryRootIsolate)));
-  final root = entry.add(LoadWord(slot, .word));
-  entry.end = Branch(root, tries.edge(), done.edge());
-  final outer = tries.add(SwapIsolate(root));
+  var tries = entry, finish = done;
+  if (isolates != null) {
+    tries = builder.block();
+    finish = builder.block();
+    final slot = entry.add(DataAddress(_serviceSymbol(libraryRootIsolate)));
+    final root = entry.add(LoadWord(slot, .word));
+    entry.end = Branch(root, tries.edge(), done.edge());
+    final outer = tries.add(SwapIsolate(root));
+    finish
+      ..add(SwapIsolate(outer))
+      ..end = Jump(done.edge());
+  }
   final lock = tries.add(DataAddress(_exportMutex));
   final status = tries.add(CallDirect(_tryLock, [lock]));
   tries.end = Branch(
     tries.add(ZeroExtendI32(status)),
-    restore.edge([outer]),
+    finish.edge(),
     acquired.edge(),
   );
-  final cleanSpare = builder.block(), unmapRoot = builder.block();
   var dispose = acquired;
   if (plan.reentrant) {
     final active = builder.block();
@@ -87,45 +49,20 @@ Fragment _releaseHeap(
     );
     active
       ..add(CallDirect(exportUnlock, [lock]))
-      ..end = Jump(restore.edge([outer]));
+      ..end = Jump(finish.edge());
     dispose.add(StoreWord(link, dispose.number(releasedFrames), .word));
   }
-  dispose.add(CallDirect(disposeHeap, []));
-  final shared = dispose.add(DataAddress(_serviceSymbol(sharedWord)));
-  final spare = dispose.add(LoadWord(shared, .word, spareIsolateWord));
-  dispose.end = Branch(spare, cleanSpare.edge(), unmapRoot.edge());
-
-  // An isolate that ended left its block and heap in the shared word for the
-  // next one. Unmap both before the image goes away.
-  final spareMapping = cleanSpare.add(LoadWord(spare, .word, isolateMapping));
-  final previous = cleanSpare.add(SwapIsolate(spare));
-  cleanSpare
-    ..add(CallDirect(dropHeap, []))
-    ..add(StoreWord(shared, cleanSpare.number(0), .word, spareIsolateWord))
+  dispose
     ..add(
-      CallDirect(unmapPages, [
-        spareMapping,
-        cleanSpare.number(2 * isolates.bytes),
-      ]),
+      CallDirect(isolates == null ? disposeHeap : disposeLibraryIsolates, []),
     )
-    ..add(SwapIsolate(previous))
-    ..end = Jump(unmapRoot.edge());
-
-  final rootMapping = unmapRoot.add(LoadWord(root, .word, isolateMapping));
-  unmapRoot
-    ..add(
-      CallDirect(unmapPages, [
-        rootMapping,
-        unmapRoot.number(2 * isolates.bytes),
-      ]),
-    )
-    ..end = Jump(restore.edge([outer]));
+    ..end = Jump(finish.edge());
   return emitNativeFunction(
     target,
     builder.finish(),
     _releaseSymbol,
     plan.service,
-    isolated: isolates.offsets,
+    isolated: isolates?.offsets ?? const {},
     hostLinked: true,
   );
 }
@@ -142,13 +79,13 @@ final class _ExportPlan(
   Map<Declaration, MirFunction> bodies,
   Map<Declaration, ForeignPrototype> abis,
   Map<Declaration, ForeignPrototype> callbacks, {
-  required bool heap,
+  required final bool heap,
   required bool bindings,
   required bool allReturn,
   required final Host host,
   required final bool inlineLocks,
   required Set<Declaration> pure,
-  required bool rootIsolate,
+  required final IsolateLayout? isolates,
 }) {
   /// A call that never returns can keep subsequent host calls from
   /// returning, even in a library with no mutable bindings.
@@ -179,6 +116,15 @@ final class _ExportPlan(
         : id,
   );
 
+  Iterable<String> get imports sync* {
+    if (serialized) {
+      yield service(wordLocks ? linuxContend : exportLock);
+      yield service(wordLocks ? linuxWakeContender : exportUnlock);
+    }
+    if (heap) yield service(_tryLock);
+    if (isolates != null || heap && reentrant) yield abortProcess.name;
+  }
+
   /// The lock of [service] before its first use.
   Uint8List lock() => host.hasOwnServices
       ? Uint8List(reentrant ? systemRecursiveBytes : _lockBytes)
@@ -191,9 +137,10 @@ final class _ExportPlan(
   }
 
   this {
+    final rootIsolate = isolates != null;
     final roots = abis.keys;
     reentrant = bodies.values.any((f) => _hasOp(f, (op) => op is ForeignCall));
-    serialized = bindings || !allReturn || heap;
+    serialized = rootIsolate || bindings || !allReturn || heap;
     final shared = heap ? _collecting(bodies) : const <Declaration>{};
     final rewinds = {
       if (heap)
@@ -219,15 +166,14 @@ final class _ExportPlan(
     CEntry enter(
       Declaration id,
       ForeignPrototype? prototype, {
-      bool export = false,
+      bool context = false,
     }) {
       // Every export of a library that starts isolates enters its root isolate
       // under the lock, which also orders who opens it first.
-      final root = rootIsolate && export;
       return (
         prototype: prototype,
         mutex:
-            root ||
+            rootIsolate ||
                 (serialized &&
                     !(allReturn && independent.contains(id)) &&
                     !ordered.contains(id))
@@ -236,17 +182,21 @@ final class _ExportPlan(
         wordLock: wordLocks,
         reentrantHeap: heap && reentrant,
         rewinds: rewinds.contains(id),
-        isolate: root ? .libraryRoot : .current,
+        isolate: !rootIsolate
+            ? .current
+            : context
+            ? .ofContext
+            : .libraryRoot,
       );
     }
 
     for (final MapEntry(key: id, value: abi) in callbacks.entries) {
-      entered[id] = enter(id, abi);
+      entered[id] = enter(id, abi, context: abi.context);
     }
     final called = {for (final body in bodies.values) ...body.callees};
     for (final MapEntry(key: id, value: abi) in abis.entries) {
       final observe = ordered.contains(id);
-      final entry = enter(id, _direct(abi) ? null : abi, export: true);
+      final entry = enter(id, _direct(abi) ? null : abi);
       if (entry.prototype == null &&
           entry.mutex == null &&
           !entry.rewinds &&
@@ -270,7 +220,6 @@ final class _CEntries(
   final Map<Declaration, String> symbols,
   final Map<Declaration, ForeignPrototype> abis,
   final _ExportPlan plan,
-  final Map<String, int> isolated,
 ) {
   final names = <String, String>{};
   final wrappers = <Fragment>[];
@@ -309,7 +258,7 @@ final class _CEntries(
           lir,
           symbol,
           (d) => symbols[d] ?? plan.service(d),
-          isolated: isolated,
+          isolated: plan.isolates?.offsets ?? const {},
           hostLinked: true,
         ),
       );
@@ -327,43 +276,47 @@ final class _CEntries(
       _waitToPublish: 1,
       abortProcess: 0,
       openIsolate: 1,
+      joinLibraryIsolates: 0,
     });
     return true;
   }
 }
 
 extension on _Codegen {
+  _ManagedHeap? _libraryHeap(
+    Map<int, HeapLayout> layouts,
+    _Bindings bindings,
+    _ExportPlan plan,
+    bool collectsAlways,
+  ) => layouts.isEmpty
+      ? null
+      : _ManagedHeap(
+          layouts,
+          everyAllocation: collectsAlways,
+          roots: HeapRoots(
+            suspended: plan.reentrant ? suspendedFrames : null,
+            globals: bindings.roots,
+          ),
+          release: _releaseSymbol,
+        );
+
   NativeObject _libraryObject(
     _CompiledCode code,
     _CEntries entries, {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
     required bool collectsAlways,
-    required IsolateLayout? isolates,
-    required bool watches,
   }) {
+    final isolates = entries.plan.isolates;
     final isolated = isolates?.offsets ?? const <String, int>{};
-    final rootIsolate = isolates != null;
-    final heap = layouts.isEmpty
-        ? null
-        : _ManagedHeap(
-            layouts,
-            everyAllocation: collectsAlways,
-            roots: HeapRoots(
-              suspended: entries.plan.reentrant ? suspendedFrames : null,
-              globals: bindings.roots,
-            ),
-            release: _releaseSymbol,
-          );
+    final heap = _libraryHeap(layouts, bindings, entries.plan, collectsAlways);
     entries.standalone();
     final names = entries.names.keys.toList()..sort();
     code.fragments.addAll(entries.wrappers);
     if (heap != null) {
-      code.fragments.add(
-        _releaseHeap(target, entries.plan, isolates: isolates),
-      );
+      code.fragments.add(_releaseHeap(target, entries.plan));
     }
-    final (called, places) = _serveLibrary(code, isolates, watches);
+    final (called, places) = _serveLibrary(code, isolates);
     isaOf(target).pack(code.fragments);
     final image = _assembleProgram(
       target,
@@ -393,7 +346,7 @@ extension on _Codegen {
         ...image.zeroFill,
         ...places,
         ..._runtimeStorage(called),
-        if (rootIsolate) _serviceSymbol(libraryRootIsolate): 8,
+        if (isolates != null) _serviceSymbol(libraryRootIsolate): 8,
       },
       objects: {
         isolates == null ? bindingData : bindingTemplate: ?initial,
@@ -406,21 +359,7 @@ extension on _Codegen {
             writable: true,
           ),
       },
-      // An entered body calls the lock functions itself.
-      externals: {
-        ...code.imports,
-        if (entries.plan.serialized) ...[
-          if (entries.plan.wordLocks) ...[
-            entries.plan.service(linuxContend),
-            entries.plan.service(linuxWakeContender),
-          ] else ...[
-            entries.plan.service(exportLock),
-            entries.plan.service(exportUnlock),
-          ],
-        ],
-        if (heap != null) entries.plan.service(_tryLock),
-        if (heap != null && entries.plan.reentrant) abortProcess.name,
-      }.toList(),
+      externals: {...code.imports, ...entries.plan.imports}.toList(),
       alignment: heap == null ? 4 : 8,
     );
     return _closedObject(object, target, isCommand: false);
@@ -431,7 +370,6 @@ extension on _Codegen {
   (Set<String>, Map<String, int>) _serveLibrary(
     _CompiledCode code,
     IsolateLayout? isolates,
-    bool watches,
   ) {
     final isolated = isolates?.offsets ?? const <String, int>{};
     Fragment compile(LirFunction f) => _compileService(
@@ -447,20 +385,15 @@ extension on _Codegen {
     if (called.contains(_serviceSymbol(registerResource))) {
       called.add(_serviceSymbol(closeResourcesAtExit));
     }
-    if (isolates != null) {
-      final services = isolateServices(
-        isolates,
-        _pages(hostOf(target)),
-        signals: _signalHost(target),
-        watches: watches,
-        resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
-        symbol: _serviceSymbol,
-      ).map(compile).toList();
-      for (final service in services) {
-        called.addAll(service.relocations.map((r) => r.symbol));
-      }
-      code.fragments.addAll(services);
-    }
+    _addIsolates(
+      code,
+      called,
+      target,
+      compile,
+      isolates,
+      library: true,
+      watches: false,
+    );
     _addHelpers(
       code,
       called,

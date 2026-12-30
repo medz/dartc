@@ -125,7 +125,6 @@ extension on _Lowering {
     return CallDirect(threadValue, [key]);
   }
 
-  /// Takes the lock [entry] names, if any.
   void _lock(CEntry entry) {
     if (entry.mutex case final mutex?) {
       final lock = _add(DataAddress(mutex));
@@ -158,9 +157,34 @@ extension on _Lowering {
     final root = _fresh();
     _split(Branch(held, Edge(join, [held]), Edge(open)), open, const []);
     final made = _add(CallDirect(openIsolate, [_number(0)]));
+    final stop = _label(), save = _label();
+    _split(Branch(made, Edge(save), Edge(stop)), stop, const []);
+    _add(CallDirect(abortProcess, []));
+    _split(Jump(Edge(stop)), save, const [], cold: true);
     _add(StoreWord(slot, made, .word));
     _split(Jump(Edge(join, [made])), join, [root]);
     return root;
+  }
+
+  /// A worker calling C can receive a callback while the root waits for it
+  /// with the export lock held. Only the root takes that lock.
+  void _onRoot(CEntry entry, void Function() action) {
+    if (entry.isolate != .ofContext || entry.mutex == null) {
+      action();
+      return;
+    }
+    final root = _add(
+      LoadWord(_add(DataAddress(symbol!(libraryRootIsolate))), .word),
+    );
+    final here = _add(DataAddress(isolateState));
+    final take = _label(), done = _label();
+    _split(
+      Branch(_add(EqualI64(here, root)), Edge(take), Edge(done)),
+      take,
+      const [],
+    );
+    action();
+    _split(Jump(Edge(done)), done, const []);
   }
 
   /// Takes the lock before anything reads heap state, then notes where
@@ -187,8 +211,10 @@ extension on _Lowering {
         .libraryRoot => throw StateError('Handled above'),
       };
       outer = isolate == null ? null : _add(SwapIsolate(_add(isolate)));
-      _lock(entry);
-      _checkReleased(entry);
+      _onRoot(entry, () {
+        _lock(entry);
+        _checkReleased(entry);
+      });
     }
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
     _entered = (
@@ -215,12 +241,23 @@ extension on _Lowering {
       _split(Jump(Edge(exit)), exit, const []);
     }
     if (entered.mutex case final mutex?) {
-      final lock = _add(DataAddress(mutex));
-      if (entered.wordLock) {
-        _releaseWord(lock);
-      } else {
-        _add(CallDirect(exportUnlock, [lock]));
-      }
+      _onRoot(entry!, () {
+        if (entry!.isolate == .libraryRoot || entry!.isolate == .ofContext) {
+          final frames = _add(
+            LoadWord(_add(DataAddress(suspendedFrames)), .word),
+          );
+          final wait = _label(), done = _label();
+          _split(Branch(frames, Edge(done), Edge(wait)), wait, const []);
+          _add(CallDirect(joinLibraryIsolates, []));
+          _split(Jump(Edge(done)), done, const []);
+        }
+        final lock = _add(DataAddress(mutex));
+        if (entered.wordLock) {
+          _releaseWord(lock);
+        } else {
+          _add(CallDirect(exportUnlock, [lock]));
+        }
+      });
     }
     if (entered.isolate case final outer?) {
       if (entry!.isolate == .fresh) _add(CallDirect(closeIsolate, []));

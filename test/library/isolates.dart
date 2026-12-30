@@ -12,7 +12,7 @@ final List<String> _kept = <String>[];
 int _workerValue(int x) {
   _workerCalls++;
   final scratch = List<int>.generate(8, (i) => i + x);
-  return _workerCalls * 1000 + x + scratch.length * 0;
+  return _workerCalls * 1000 + scratch.first;
 }
 
 @Export<Void Function(Pointer<Uint8>, Uint32, Pointer<Uint8>, Pointer<Int64>)>(
@@ -94,8 +94,7 @@ Future<void> _runError(Pointer<Int64> out, int fail) async {
   }
 }
 
-// Two isolates wait for each other's signal before either ends: they can only
-// finish if they run at the same time.
+// Neither worker can finish until both have opened their ports.
 void _heldWorker(List<Object?> args) {
   final root = args[0] as SendPort;
   final id = args[1] as int;
@@ -137,4 +136,67 @@ Future<void> _parallel(Pointer<Int64> out) async {
   await ready.future;
   out.value = done.length;
   inbox.close();
+}
+
+int _entries = 0;
+
+@Export<Int64 Function()>(symbol: 'first_call')
+int firstCall() => ++_entries;
+
+typedef Step = Int64 Function(Int64);
+late final NativeCallable<Step> _step;
+
+@Export<Pointer<NativeFunction<Step>> Function()>(symbol: 'make_step')
+Pointer<NativeFunction<Step>> makeStep() {
+  _step = NativeCallable<Step>.isolateLocal(
+    (int n) => _entries + n,
+    exceptionalReturn: -1,
+  )..keepIsolateAlive = false;
+  return _step.nativeFunction;
+}
+
+@Export<Void Function()>(symbol: 'close_step')
+void closeStep() => _step.close();
+
+@Export<Void Function(Pointer<Int64>)>(symbol: 'worker_callback')
+void workerCallback(Pointer<Int64> out) {
+  Isolate.run(() {
+    final step = makeStep().asFunction<int Function(int)>();
+    final value = step(42);
+    closeStep();
+    return value;
+  }).then((value) => out.value = value);
+}
+
+void _fail(int _) => throw StateError('failed');
+
+@Export<Void Function(Pointer<Int64>)>()
+void lifecycle(Pointer<Int64> out) {
+  final messages = ReceivePort();
+  out.value = 0;
+  try {
+    messages.sendPort.send(messages);
+  } on ArgumentError {
+    out.value = 4;
+  }
+  messages.listen((message) {
+    if (message == null) {
+      out.value += 2;
+      messages.close();
+    } else if (message is List && message.first.toString().contains('failed')) {
+      out.value++;
+    }
+  });
+  Isolate.spawn(
+    _fail,
+    0,
+    onError: messages.sendPort,
+    onExit: messages.sendPort,
+  );
+}
+
+@Export<Void Function()>(symbol: 'end_root')
+void endRoot() {
+  Isolate.spawn(_echo, ReceivePort().sendPort);
+  Isolate.exit();
 }

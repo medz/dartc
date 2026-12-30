@@ -1,16 +1,31 @@
 #include "isolates.h"
 #include <inttypes.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 
-static void *landing(void *ignored) {
-  int64_t value = 0;
-  run_error(&value, 0);
-  return (void *)(intptr_t)value;
+static atomic_int ready;
+
+static void *landing(void *result) {
+  ready++;
+  while (ready < 2) {}
+  *(int64_t *)result = first_call();
+  return NULL;
 }
 
 int main(void) {
+  // Every host thread enters the same root isolate, one at a time.
+  pthread_t threads[2];
+  int64_t values[2] = {0};
+  for (int i = 0; i < 2; i++) {
+    if (pthread_create(&threads[i], NULL, landing, &values[i])) return 1;
+  }
+  for (int i = 0; i < 2; i++) {
+    if (pthread_join(threads[i], NULL)) return 1;
+  }
+  int first = values[0] < values[1] ? 0 : 1;
+  printf("threads: %" PRId64 " %" PRId64 "\n", values[first], values[1 - first]);
   uint8_t input[3] = {'a', 'B', '!'};
   for (int call = 0; call < 2; call++) {
     uint8_t upper[3] = {0xff, 0xff, 0xff};
@@ -34,16 +49,14 @@ int main(void) {
   parallel_probe(&value);
   printf("parallel: %" PRId64 "\n", value);
 
-  // Every host thread enters the same root isolate, one at a time.
-  pthread_t threads[2];
-  void *values[2] = {0};
-  for (int i = 0; i < 2; i++) {
-    if (pthread_create(&threads[i], NULL, landing, NULL)) return 1;
-  }
-  for (int i = 0; i < 2; i++) {
-    if (pthread_join(threads[i], &values[i])) return 1;
-  }
-  printf("threads: %" PRId64 " %" PRId64 "\n",
-         (int64_t)(intptr_t)values[0], (int64_t)(intptr_t)values[1]);
+  int64_t (*step)(int64_t) = make_step();
+  printf("callback: %" PRId64 "\n", step(5));
+  close_step();
+  worker_callback(&value);
+  printf("worker callback: %" PRId64 "\n", value);
+  lifecycle(&value);
+  printf("exit: %" PRId64 "\n", value);
+  end_root();
+  if (first_call() != 0) return 1;
   return 0;
 }

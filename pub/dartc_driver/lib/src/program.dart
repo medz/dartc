@@ -118,20 +118,15 @@ _Arguments _argumentsOf(MirFunction main) {
     code.fragments.insert(0, entry);
     called.addAll(entry.relocations.map((r) => r.symbol));
   }
-  if (isolates != null) {
-    final services = isolateServices(
-      isolates,
-      _pages(hostOf(target)),
-      signals: _signalHost(target),
-      watches: watches,
-      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
-      symbol: _serviceSymbol,
-    ).map(compile).toList();
-    for (final service in services) {
-      called.addAll(service.relocations.map((r) => r.symbol));
-    }
-    code.fragments.addAll(services);
-  }
+  _addIsolates(
+    code,
+    called,
+    target,
+    compile,
+    isolates,
+    library: false,
+    watches: watches,
+  );
   _addHelpers(
     code,
     called,

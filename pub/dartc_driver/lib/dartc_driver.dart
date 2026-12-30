@@ -292,7 +292,7 @@ final class ObjectPlan({
   /// C passes native values and borrows no Dart objects across an
   /// export call. The collector stops at the C caller or resumes at the
   /// suspended Dart caller when C has entered the same library again.
-  /// The library owns one heap, and its export lock orders every entry.
+  /// The export lock orders calls into the root isolate.
   Future<NativeObject> library() async {
     final roots = _exports.keys;
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
@@ -321,8 +321,6 @@ final class ObjectPlan({
     final isolates = hasIsolates
         ? _code._isolateLayout(layout, thread, null)
         : null;
-    // A library leaves stack exhaustion to its host, as it does without isolates.
-    const watches = false;
     final plan = _ExportPlan(
       bodies,
       abis,
@@ -333,7 +331,7 @@ final class ObjectPlan({
       host: hostOf(_code.target),
       inlineLocks: _code.target == .linuxX64,
       pure: pure,
-      rootIsolate: hasIsolates,
+      isolates: isolates,
     );
     final (code, _, _) = await _code._compile(
       roots,
@@ -345,8 +343,7 @@ final class ObjectPlan({
       entered: {...plan.entered, ...threads},
       exports: plan,
       isolates: isolates,
-      thread: hasIsolates ? thread : CallbackThread.darwin,
-      threadWord: null,
+      thread: thread,
     );
     return _code._libraryObject(
       code,
@@ -356,13 +353,10 @@ final class ObjectPlan({
         _code.symbols,
         abis,
         plan,
-        isolates?.offsets ?? const {},
       ),
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,
-      isolates: isolates,
-      watches: watches,
     );
   }
 }
