@@ -32,10 +32,8 @@ external set seed(int value);
 @Native<Int Function()>(symbol: 'rand')
 external int get random;
 
-// official: Dart 3.14.5 refuses this, but lets a getter call a function. An
-// external variable is short for an external getter and setter, see
-// accepted/2.12/abstract-external-fields/feature-specification.md in
-// dart-lang/language.
+// An external variable is short for an external getter and setter.
+// official: Dart 3.14.5 refuses this, but lets a getter call a function (#1054).
 @Native<Int Function()>(symbol: 'rand')
 external final int next;
 
