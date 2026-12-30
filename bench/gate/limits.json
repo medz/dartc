@@ -6,11 +6,13 @@
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 1783936
+      "lowest": 1783744
     },
     "dartc": {
       "start": 6049652,
-      "lowest": 4677380
+      "lowest": 4677380,
+      "loan": 332170,
+      "owed": 332170
     },
     "hello": {
       "start": 1344,
@@ -58,21 +60,43 @@
     }
   },
   "counted": [
+    "call-objects-as-functions.json",
     "cases-of-dynamic.json",
+    "collection-without-heap.json",
+    "concurrent-native-ports.json",
+    "constant-constructors.json",
+    "contravariant-reads.json",
+    "covariant-reads.json",
+    "create.json",
     "digest-next-nonce.json",
+    "dynamic-spreads.json",
+    "equal-instantiations.json",
     "functions-in-patterns.json",
+    "generic-combinations.json",
+    "handles-of-any-type.json",
+    "inherited-covariance.json",
+    "isolate-ends-in-library.json",
+    "isolates-and-c.json",
     "judged-by-the-spec.json",
+    "kept-conditions.json",
     "key-log-failure.json",
     "keys-and-certificates-in-dart.json",
     "known-parts-of-bounds.json",
+    "late-initializer-locals.json",
+    "mixin-applications-as-mixins.json",
     "names-of-annotations.json",
     "names-of-late-objects.json",
+    "objects-in-generic-code.json",
     "operators-of-extension-types.json",
+    "packages-without-version.json",
+    "packages.json",
     "parts-with-imports.json",
+    "pub-get.json",
     "shared-ipv6-servers.json",
     "skip-reads-no-skipped-element.json",
     "tls-for-android.json",
     "tls-servers-for-android.json",
-    "unquoted-imports.json"
+    "unquoted-imports.json",
+    "zones-of-listeners.json"
   ]
 }
