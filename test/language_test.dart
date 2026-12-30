@@ -95,8 +95,7 @@ void main() {
         final exe = await _compile('late_loops', optimize);
         await expectResult(exe, (
           exitCode: 0,
-          stdout:
-              '[0, 1, 4]\n[0, 1, 4]\n[0, 1, 2]\n[0, 1, 2]\n[1, 12]\n[1, 12]\n',
+          stdout: '[0, 1, 4]\n[0, 1, 4]\n[0, 1, 2]\n[0, 1, 2]\n[1, 12]\n[1, 12]\n7\n7\n',
           stderr: '',
         ));
       });

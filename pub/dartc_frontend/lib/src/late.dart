@@ -55,11 +55,14 @@ extension on _Builder {
       return _held(late);
     }
     return _choose(given, () => _held(late), () {
-      final kind = late.kind as _Late, outside = _locals.length;
+      final kind = late.kind as _Late;
+      final outside = _locals.length, retained = _bindings;
       final value = _as(
         _evaluated(initializer, slot.variable.type),
         kind.value,
       );
+      _lastUses(retained);
+      _retained?.length = retained;
       _locals.keys.skip(outside).toList().forEach(_locals.remove);
       if (slot.variable.isFinal) _unwritten(slot);
       slot.store(_given(kind, value));

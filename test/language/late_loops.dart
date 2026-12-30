@@ -1,6 +1,10 @@
 // Each read of a late variable can be the first, so all of them have code for
 // its initializer.
 
+import 'dart:ffi' show Finalizable;
+
+class Lease(final int id) implements Finalizable;
+
 List<int> values(List<int Function()> functions) => [
   for (final function in functions) function(),
 ];
@@ -31,4 +35,10 @@ void main() {
   functions(isFirst: true);
   functions(isFirst: false);
   nested();
+  late final lease = switch (Lease(7)) {
+    final lease => lease.id,
+  };
+  if (squares.length > 3) print(lease + 1);
+  print(lease);
+  print(lease);
 }
