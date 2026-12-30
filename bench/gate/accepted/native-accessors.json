@@ -1,7 +1,7 @@
 {
-  "why": "An external getter or setter whose annotation names the type of a function calls the function, and is refused if the signatures do not match. Without that, a getter for a pointer read the machine code of the function.",
+  "why": "An external getter or setter whose annotation names the type of a function calls the function, and is refused if the signatures do not match. Without that, a getter for a pointer read the machine code of the function. That took 64 bytes before #1060, which made dartc 464 bytes smaller alone, but not together with this change.",
   "fixes": "https://github.com/medz/dartc/issues/1054",
   "bytes": {
-    "dartc": 64
+    "dartc": 544
   }
 }
