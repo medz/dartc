@@ -69,9 +69,7 @@ extension on _Builder {
       return _globalPlace(setter, getter);
     }
     final receiver = _receiver(target);
-    if (setter == null &&
-        target != null &&
-        source.type(target) is DynamicType) {
+    if (setter == null && target != null && _isDynamic(source.type(target))) {
       return _Place(
         model.dynamicType,
         () => _dynamicField(receiver, name),
@@ -104,7 +102,7 @@ extension on _Builder {
     if (kind is _Instances ||
         kind == _Value.string ||
         _isExtension(writes ?? reads) ||
-        source.type(target) is DynamicType) {
+        _isDynamic(source.type(target))) {
       return _memberPlace(target, index, receiver, reads, writes);
     }
     if (kind is! _Memory && kind is! _Storage) {

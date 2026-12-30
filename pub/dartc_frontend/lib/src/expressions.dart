@@ -274,7 +274,7 @@ extension on _Builder {
       if (known != null) return known;
     }
     switch (resolved) {
-      case null when target != null && source.type(target) is DynamicType:
+      case null when target != null && _isDynamic(source.type(target)):
         return _dynamicField(receiver, name);
       case final GetterElement get when _instanceMember(get):
         return _field(receiver, target, get, on: type, name: node);
@@ -284,6 +284,14 @@ extension on _Builder {
         throw const _OutsideSlice();
     }
   }
+
+  /// Whether any member can be asked of a value of [type], which is dynamic
+  /// or a type variable with such a bound.
+  /// [Bounded types](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13128-L13135)
+  bool _isDynamic(DartType type) => switch (type) {
+    TypeParameterType(:final element) => _isDynamic(element.bound),
+    _ => type is DynamicType,
+  };
 
   bool _instanceMember(ExecutableElement e) =>
       _hasReceiver(e) && !_isExtension(e);
