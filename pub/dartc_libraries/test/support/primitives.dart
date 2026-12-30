@@ -478,6 +478,7 @@ int codeForThreads<T extends Function>(Function function) =>
 int signalReturn() => throw UnsupportedError('Code of the compiler');
 int currentIsolate() => 0;
 bool endsEarly() => false;
+bool interrupts() => false;
 int sharedWord() => _shared.address;
 final _shared = _allocate(9, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');

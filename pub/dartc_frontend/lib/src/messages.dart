@@ -76,6 +76,12 @@ extension on _Builder {
         _Value.boolean,
         (f, _) => f._flag(sources._startsIsolates || sources._endsLibrary),
       ),
+      'interrupts' => _defer(
+        Declaration(library: 'dartc:isolates', name: 'interrupts'),
+        const [],
+        _Value.boolean,
+        (f, _) => f._flag(sources._startsIsolates && sources._interrupts),
+      ),
       'messageShape' => _defer(
         _messageShape,
         [_as(args.single, _Value.integer)],
@@ -168,6 +174,10 @@ extension on _Builder {
 }
 
 extension on LibraryMir {
+  /// Whether some code can end another isolate while that runs.
+  bool get _interrupts =>
+      _ask(() => [_instances.containsKey(interruptIsolate)]).single;
+
   List<Constant> get _madeConstants => _ask(_constants.made.keys.toList);
 
   List<(int tag, int shape)> get _messageShapes => _ask(() {

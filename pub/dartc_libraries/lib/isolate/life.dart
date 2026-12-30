@@ -42,12 +42,21 @@ final class _Life._(
   static _Life get current => _known ??= _Life._(true, 'main');
 
   this {
-    onControl = (message) => _obey(_open(message));
+    onControl = (message) {
+      _obeys = true;
+      _obey(_open(message));
+      _obeys = false;
+    };
+    afterEvent = takeControls;
     onUndelivered = _refuse;
     onUncaughtError = _uncaught;
   }
 
   late final isolate = Isolate._(mailbox, _name);
+
+  /// Whether a command is read or obeyed, which code that looks for one must not
+  /// do again: it could be the one that it waits for.
+  static var _obeys = false;
 
   final _pauses = <Object?>{};
   var _errorsAreFatal = true;
@@ -119,6 +128,7 @@ final class _Life._(
       _pauses.add(isolate.pauseCapability);
       awaitControls(() => _pauses.isEmpty);
     }
+    _obeys = false;
     Zone.root.runGuarded(start.body);
   }
 
@@ -135,6 +145,15 @@ final class _Life._(
     if (isLibrary && _isMain) _leaveLibrary();
     endIsolate();
   }
+}
+
+/// Obeys the commands up to the one that ends the isolate, which has come. If
+/// others can interrupt it, the compiler has code look for that and call this:
+/// that of the program, and that of the libraries which iterates.
+void _obeyNow() {
+  if (_Life._obeys) return;
+  awaitControls(() => false);
+  _Life.current.end();
 }
 
 /// Whether the isolate that C enters has ended. It keeps its memory until the
@@ -176,6 +195,7 @@ void _disposeMailboxes() {
 void _runIsolate(int mailbox) {
   if (servesHandles()) joinThread();
   onControl = (message) {
+    _Life._obeys = true;
     final start = _open(message) as _Start;
     (_Life._known = _Life._(false, start.name))._begin(start);
   };

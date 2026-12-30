@@ -90,6 +90,7 @@ int _open(int address) {
   }
   final life = loadInt64(address + _numbers);
   store64(address + _life, life);
+  if (interrupts()) _freeHome(address, _unknown, _takeHome(address));
   store64(address + _numbers, life + 2);
   store64(address + _waits, 0);
   store64(address, loadInt64(address + _firstMessage));
@@ -120,6 +121,7 @@ void _releaseMailbox(int address) {
 void abandonMailbox(int mailbox) {
   final message = _closePlace(mailbox);
   final control = _closePlace(controlsOf(mailbox));
+  if (interrupts()) _leaveHome(mailbox);
   if (_Mailbox._isClosing) return;
   final known = _Mailbox._known!;
   store64(mailbox + _lastMessage, message);
@@ -151,4 +153,44 @@ void _clear(int address, void Function(int message) refuse) {
     controlled.empty(loadInt64(address + _lastControl), refuse),
   );
   _leave(address);
+}
+
+// The home of a mailbox is what its isolate has for itself, or one of these. Its
+// lowest bit tells that some thread uses it, which others wait for.
+const _unknown = 0;
+const _interrupted = 2;
+
+int _takeHome(int mailbox) {
+  while (true) {
+    final home = loadShared(mailbox + _home);
+    if (home & 1 == 0 &&
+        compareExchange(mailbox + _home, home, home | 1) == home) {
+      return home;
+    }
+    sleep(1000);
+  }
+}
+
+/// Puts [home] in the place of the one [taken].
+void _freeHome(int mailbox, int home, int taken) =>
+    compareExchange(mailbox + _home, taken | 1, home);
+
+/// Lets others interrupt this isolate from now on. One may have tried before.
+void _tellHome(int mailbox) {
+  final own = currentIsolate(), known = _takeHome(mailbox);
+  if (known == _interrupted) store64(own + interruption, 1);
+  _freeHome(mailbox, own, known);
+}
+
+/// Nobody touches what the isolate has for itself after this.
+void _leaveHome(int mailbox) =>
+    _freeHome(mailbox, _interrupted, _takeHome(mailbox));
+
+/// Has the isolate with that [life] end as soon as it asks [isInterrupted], if
+/// it still has the [mailbox].
+void interruptIsolate(int mailbox, int life) {
+  final home = _takeHome(mailbox);
+  final isIt = lifeOf(mailbox) == life;
+  if (isIt && home > _interrupted) store64(home + interruption, 1);
+  _freeHome(mailbox, isIt && home == _unknown ? _interrupted : home, home);
 }

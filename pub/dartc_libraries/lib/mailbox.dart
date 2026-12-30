@@ -135,7 +135,8 @@ bool forgetPlace(int mailbox, int number) {
 // and then for its thread alone what it waits with and the first place of each.
 // Then come what C has for its receivers and whether C has it itself, the next
 // number and that of its isolate, the last place of each that an exhausted stack
-// leaves, and the next mailbox in a list of those without a thread.
+// leaves, the next mailbox in a list of those without a thread, and what the
+// isolate has for itself, by which others interrupt it.
 //
 // A chunk starts at a multiple of its size, with a bit for each word of it. That
 // of the first word of a message is one once the message is written. The bits for
@@ -155,7 +156,8 @@ const _life = 96;
 const _lastMessage = 104;
 const _lastControl = 112;
 const _next = 120;
-const _mailboxBytes = 128;
+const _home = 128;
+const _mailboxBytes = 136;
 const _mapBytes = chunkBytes >> 6;
 
 /// The spare chunks of a queue take a mebibyte at most.
@@ -343,6 +345,7 @@ final class _Mailbox._(final int address) extends Watcher {
 
   this : super(loadInt64(address + _reader)) {
     watch(forReading: true, forWriting: false);
+    if (interrupts()) _tellHome(address);
   }
 
   static _Mailbox? _known;
@@ -372,7 +375,6 @@ final class _Mailbox._(final int address) extends Watcher {
     while (_messages.next != end && _messages.isReady) {
       if (_messages.next == end) break;
       _messages.take(_deliver);
-      _takeControls();
     }
   }
 
@@ -424,7 +426,6 @@ final class _Mailbox._(final int address) extends Watcher {
   void _takeControls() {
     while (_controlled.isReady) {
       _controlled.take(_control);
-      runTasks();
     }
   }
 
@@ -463,9 +464,18 @@ final class _Mailbox._(final int address) extends Watcher {
 void adoptMailbox(int mailbox, bool Function() hasStarted) {
   final known = _Mailbox._known = _Mailbox._(mailbox);
   awaitControls(hasStarted);
+  runTasks();
   known
     ..handle()
     ..rest();
+}
+
+/// Handles the control messages that have come. A pause among them ends the wait
+/// for messages, of which some can have come by then.
+void takeControls() {
+  final mailbox = _Mailbox.instance, isArmed = mailbox._isArmed;
+  mailbox._takeControls();
+  if (isArmed && !mailbox._isArmed) mailbox.readAgain();
 }
 
 /// Handles control messages, and nothing else, until [isOver]. Only the start and
@@ -478,7 +488,9 @@ void awaitControls(bool Function() isOver) {
       clearWait(mailbox.file);
     }
     mailbox._isArmed = false;
-    mailbox._takeControls();
+    while (!isOver() && mailbox._controlled.isReady) {
+      mailbox._controlled.take(mailbox._control);
+    }
   }
 }
 
@@ -495,6 +507,7 @@ void closeRootMailbox() {
 void closeMailbox() {
   _Mailbox._isClosing = true;
   final mailbox = _Mailbox.instance, address = mailbox.address;
+  if (interrupts()) _leaveHome(address);
   final messages = mailbox._messages.close((message) {
     final number = loadInt64(message + 8);
     if (number < 0) return;

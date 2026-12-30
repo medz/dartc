@@ -36,7 +36,19 @@ void scheduleFirst(Task task) {
   _last ??= task;
 }
 
-/// Runs the tasks that wait and those they schedule.
+/// The word of what an isolate has for itself that is one once it has to end at
+/// once. Before, it is the address of code or zero.
+const interruption = 24;
+
+/// Whether another isolate has asked for the end of this one.
+bool get isInterrupted =>
+    interrupts() && loadShared(currentIsolate() + interruption) == 1;
+
+/// Handles what others ask of the isolate, for which it does not wait for the
+/// next event. Null if nobody can.
+void Function()? afterEvent;
+
+/// Runs the tasks that wait and those they schedule. That ends an event.
 void runTasks() {
   for (var task = _first; task != null; task = _first) {
     final next = task.next;
@@ -45,7 +57,10 @@ void runTasks() {
     task
       ..next = null
       ..run();
+    // Such tasks can go on for ever.
+    if (isInterrupted) break;
   }
+  afterEvent?.call();
 }
 
 /// Something to do at a time of [monotonicNanoseconds].

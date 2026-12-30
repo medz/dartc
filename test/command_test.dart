@@ -389,6 +389,13 @@ void main() {
       'main.dart:1:35: error: not supported yet: calling an external function',
     ),
     (
+      'a getter that cannot call its function of C',
+      "import 'dart:ffi'; void main() => print(f); "
+          '@Native<Pointer<Void> Function(Size)>() '
+          'external Pointer<Void> get f;',
+      'main.dart:1:41: error: not supported yet: ',
+    ),
+    (
       'a class with too many combinations of numbers',
       'class C<A, B, D>(final Object? value); '
           'void each(void Function<T>() f) { '

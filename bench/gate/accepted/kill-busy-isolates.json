@@ -1,0 +1,15 @@
+{
+  "why": "Isolate.kill with the priority immediate ends an isolate that never returns to its event loop, as it did up to 0.7.0, and a kill takes effect before timers that are due. The compiler learns which loops and functions have to look for the first, in programs that ask for it alone, and holds more source of the libraries. Every program with an event loop looks for requests after each event, which takes 8 bytes and 10 instructions in the smallest one. A build reads the longer source of the libraries, for which the changes since the release had left no room.",
+  "fixes": "#1057",
+  "bytes": {
+    "dartc": 14100,
+    "dart_style": 160,
+    "medium": 8
+  },
+  "instructions": {
+    "run medium": 10,
+    "build hello": 250000,
+    "build hello again": 250000,
+    "build medium again": 5400000
+  }
+}

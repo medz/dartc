@@ -9,6 +9,10 @@ const isolateState = 'dartc.isolate';
 const isolateMailbox = 0, _mapping = 8, isolateStackBase = 16, _body = 24;
 const _abandon = 32, _stack = 40;
 
+/// The word of what a thread runs, once it has started, is one if another isolate
+/// has asked for the end of this one.
+const isolateInterruption = _body;
+
 /// The first values of the variables.
 const bindingTemplate = 'dartc.firstBindings';
 

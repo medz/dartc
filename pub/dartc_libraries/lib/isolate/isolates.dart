@@ -140,10 +140,17 @@ final class Isolate {
 
   void kill({int priority = beforeNextEvent}) {
     _tell(.kill, terminateCapability);
-    // The event loop of a library only looks for messages if something waits.
-    if (isLibrary && terminateCapability == current.terminateCapability) {
-      holdProgram();
-    }
+    if (priority == immediate) _interrupt();
+  }
+
+  /// Has the isolate obey now, and not only once its code returns.
+  void _interrupt() {
+    final port = controlPort;
+    if (port is! _SendPort) return;
+    final _SendPort(_mailbox: box, _id: id) = port;
+    if (terminateCapability != _Capability._(box, ~id + 1)) return;
+    if (box == mailbox && id == controlNumberOf(box)) _obeyNow();
+    interruptIsolate(box, ~id);
   }
 
   void ping(
