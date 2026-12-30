@@ -8,6 +8,8 @@
   },
   "instructions": {
     "run medium": 10,
+    "build hello": 250000,
+    "build hello again": 250000,
     "build medium again": 5400000
   }
 }
