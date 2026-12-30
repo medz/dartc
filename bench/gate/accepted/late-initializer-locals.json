@@ -2,6 +2,6 @@
   "why": "The compiler forgets the variables that the initializer of a late variable declares once it has built the code of a read, since the next read builds that code again. The rest is the layout of tables. The programs that the gate measures are the same.",
   "fixes": "wrong results of functions made in the initializer of a late variable",
   "bytes": {
-    "dartc": 336
+    "dartc": 552
   }
 }
