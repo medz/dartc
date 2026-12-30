@@ -1,0 +1,7 @@
+{
+  "why": "The compiler first asks whether a member gives a narrower type to an object with narrower type arguments, which most do, and only then looks for the arguments that the objects have. The programs that the gate measures are the same.",
+  "fixes": "legal programs that were refused after the test of functions read through wider type arguments",
+  "bytes": {
+    "dartc": 352
+  }
+}
