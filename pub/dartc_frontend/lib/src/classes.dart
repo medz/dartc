@@ -196,6 +196,7 @@ final class _Member(
       identical(this, other) ||
       other is _Member &&
           other.routine == routine &&
+          other.routine.inherited == routine.inherited &&
           other.field == field &&
           other.handler == handler;
 
@@ -251,12 +252,13 @@ final class const _FieldOf(final FieldElement field, [final int nth = 0]) {
   int get hashCode => field.hashCode * 31 + nth;
 }
 
-/// The `element` of a `layer` that implements something, and the `field` that
-/// it stands for.
+/// The `element` of a `layer` that implements something, the `field` that it
+/// stands for, and its type if the class changes that where it is `inherited`.
 typedef _Implementation = ({
   ExecutableElement element,
   _Layer layer,
   _Field? field,
+  FunctionType? inherited,
 });
 
 /// Where names mean something else than for all: private ones of a [library],
@@ -417,13 +419,14 @@ final class _Class(
     List<DartType>? own,
   ) {
     if (found == null) return _forwarder(message, own);
-    final (element: e, :layer, :field) = found;
+    final (element: e, :layer, :field, :inherited) = found;
     return _Member(
       _Routine(
         e,
         [..._given(layer.type, own), ...message.types],
         nth: layer.nth,
         place: field?.kind is _Late ? field : null,
+        inherited: inherited,
       ),
       field: field,
     );
@@ -455,7 +458,19 @@ final class _Class(
             fields[_FieldOf(f, layer.nth)],
           _ => null,
         };
-        return (element: e, layer: layer, field: field);
+        return (
+          element: e,
+          layer: layer,
+          field: field,
+          inherited: layer == layers[from] || e.formalParameters.isEmpty
+              ? null
+              : inheritedType(e, [
+                  if (after == null)
+                    element
+                  else
+                    for (final l in layers.skip(from)) l.type.element,
+                ]),
+        );
       }
     }
     return null;

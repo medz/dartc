@@ -205,7 +205,11 @@ final class _Closures(final LibraryMir sources) {
 
   _Target target(_Routine routine, [_Kind? bound]) {
     if (bound != null && bound is! _Functions) routine = routine.closurized;
-    return _targets[(routine, bound?.key)] ??= _makeTarget(routine, bound);
+    final key = switch (routine.inherited) {
+      final type? => '${bound?.key} ${type.key}',
+      null => bound?.key,
+    };
+    return _targets[(routine, key)] ??= _makeTarget(routine, bound);
   }
 
   _Target _makeTarget(_Routine routine, _Kind? bound) {
@@ -251,7 +255,7 @@ final class _Closures(final LibraryMir sources) {
     if (routine.alias case final alias? when routine.types.isEmpty) {
       return constructorType(e as ConstructorElement, alias);
     }
-    final type = sources._functionTypeOf(e);
+    final type = routine.inherited ?? sources._functionTypeOf(e);
     final outer = routine.parameters.length - type.typeParameters.length;
     final own = routine.types.skip(outer).toList();
     return routine.resolve(own.isEmpty ? type : type.instantiate(own));

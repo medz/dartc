@@ -453,8 +453,7 @@ external void addExternalBytes(int count);
 /// references that it cleared.
 external int collections();
 
-/// Nanoseconds of a clock that never goes back, and microseconds since the
-/// start of 1970 in UTC.
+/// Nanoseconds of a clock that only goes on, and microseconds since 1970 UTC.
 external int monotonicNanoseconds();
 external int wallMicroseconds();
 
@@ -468,10 +467,10 @@ external int compareExchange(int address, int expected, int value);
 /// read comes before an earlier [compareExchange] of the same thread.
 external int loadShared(int address);
 
-/// Whether some code of the program lets C send objects.
+/// Whether an isolate can end before the process, and whether some code lets C
+/// send objects or have handles.
+external bool endsEarly();
 external bool receivesFromC();
-
-/// Whether some code of the program lets C have handles.
 external bool servesHandles();
 
 /// Memory of C, which stays until [freeMemory].
@@ -575,12 +574,13 @@ external Never throwAgain(Object error, Object trace);
 /// operation that may allocate, while [bytes] is alive.
 external int addressOf(Bytes bytes);
 
-/// What the program is compiled for. Darwin is the system below macOS and iOS,
-/// as Linux is below Android.
+/// What this is compiled for, and whether it is a library that C enters. Darwin
+/// is the system below macOS and iOS, as Linux is below Android.
 external bool get isDarwin;
 external bool get isMobile;
 external bool get isWindows;
 external bool get isArm64;
+external bool get isLibrary;
 
 /// Writes [line] and a line feed to standard output in UTF-8.
 external void writeLine(String line);

@@ -98,7 +98,7 @@ extension on _Builder {
           target.typeOf(p),
           actual[i],
           isOpen: isOpen,
-          checks: checks ?? dynamicCall,
+          checks: (checks ?? dynamicCall) || target.inherited != null,
           isOwn: isOwn,
         ),
     ];
@@ -257,13 +257,13 @@ extension on _Builder {
     if (type is! FunctionType) return true;
     final parameters = _parametersFor(args, type.formalParameters);
     return args.indexed.every((a) {
-      final own = parameters[a.$1].type;
+      final own = parameters[a.$1]!.type;
       return own is TypeParameterType || _proves(a.$2.value, own);
     });
   }
 
-  /// Which of [formals] takes each of [args].
-  List<Parameter> _parametersFor(
+  /// Which of [formals] takes each of [args], or null where none does.
+  List<Parameter?> _parametersFor(
     List<_Argument> args,
     List<Parameter> formals,
   ) {
@@ -271,8 +271,8 @@ extension on _Builder {
     return [
       for (final a in args)
         a.name == null
-            ? (positional..moveNext()).current
-            : formals.firstWhere((p) => p.name == a.name),
+            ? (positional.moveNext() ? positional.current : null)
+            : formals.where((p) => p.name == a.name).firstOrNull,
     ];
   }
 

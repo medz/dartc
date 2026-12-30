@@ -186,9 +186,10 @@ extension on _Builder {
     _SuperOf? after,
     _Kind? held,
   }) {
+    // An expression has a static type, which can hide what `this` has.
     final isOwn =
         message.isOwn ||
-        _isThis(receiver) ||
+        receiver.type == null && _isThis(receiver) ||
         _isProven(receiver, message, args);
     message = _with(message, message.types, isOwn: isOwn);
     final value = _sent(receiver, message, args, result, after, held);
@@ -584,7 +585,7 @@ extension on _Builder {
       routine.typeOf(p),
       args.single.value,
       isOpen: false,
-      checks: dynamicCall,
+      checks: dynamicCall || routine.inherited != null,
       isOwn: isOwn,
     );
     _writeField(self.word, field, value);

@@ -9,10 +9,10 @@ var _openTable = 0;
 var _openPlaces = 0;
 var _openCount = 0;
 
-/// Lets [file] end with this isolate, unless it is an error. A program without
-/// other isolates needs no table.
+/// Lets [file] end with this isolate, unless it is an error. If none ends
+/// before the process, there is no table.
 int _own(int file) {
-  if (currentIsolate() == 0 || file < 0) return file;
+  if (!endsEarly() || file < 0) return file;
   if (2 * _openCount >= _openPlaces) _growOpenTable();
   store64(_openPlaceOf(file), ~file);
   _openCount++;
@@ -45,7 +45,7 @@ int _openPlaceOf(int file) {
 
 /// Forgets [file], which may be one that no isolate owns.
 void _disown(int file) {
-  if (currentIsolate() == 0 || _openCount == 0) return;
+  if (!endsEarly() || _openCount == 0) return;
   final table = _openTable, mask = 8 * _openPlaces - 1;
   var free = _openPlaceOf(file) - table;
   if (loadInt64(table + free) == 0) return;
@@ -65,7 +65,7 @@ void _disown(int file) {
 /// uses none, so it also serves one whose stack is exhausted.
 void closeOpenFiles() {
   closeSignals();
-  if (_openCount == 0) return;
+  if (_openPlaces == 0) return;
   final table = _openTable, end = table + 8 * _openPlaces;
   for (var at = table; at < end; at += 8) {
     final entry = loadInt64(at);

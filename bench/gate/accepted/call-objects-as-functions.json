@@ -1,0 +1,7 @@
+{
+  "why": "The compiler tells the type of the receiver where an object with a method call becomes a function, and takes the parameters of a call from the type of the function where the bound of a type variable has fewer. Both crashed before. The programs that the gate measures are the same.",
+  "fixes": "crashes of valid programs that call objects and type variables",
+  "bytes": {
+    "dartc": 936
+  }
+}

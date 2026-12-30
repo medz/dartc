@@ -27,6 +27,40 @@ void main() {
         }
       });
 
+      // A parameter is covariant for all calls of a member if it is in any
+      // [superinterface](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2586-L2621)
+      // of the class, though the class that declares the member has none.
+      test('inherited members check what their interfaces promise', () async {
+        final exe = await _compile('covariance', optimize);
+        const taken = '[2, 2, -1, 8, 1, 3]\n[2, 2, 6, 6]\n';
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              '$taken$taken[2, 3, [a], [b]]\n[]\n'
+              '[true, false]\n[true, true]\n[false, true, true, true]\n'
+              '[true, false]\n',
+          stderr: '',
+        ));
+      });
+
+      // A class that is `Object` with one mixin is a
+      // [mixin class](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L842-L848)
+      // too, and has the members of that mixin where it is mixed in.
+      test('mixin classes bring the members of their mixins', () async {
+        final exe = await _compile('mixin_classes', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              '[42, 2, first int, [3], int, true int]\n'
+              '[42, 2, first List<Map<String, int>>, [[{a: 1}]], '
+              'List<Map<String, int>>, true, true, false, true, true]\n'
+              '[43, 44, 42, 84, 43]\n'
+              '[84, label, true, true]\n'
+              'TypeError\n',
+          stderr: '',
+        ));
+      });
+
       // [`==` with null](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16463-L16467)
       // asks what `identical` does. A variable is true only where the condition
       // that it keeps was, so what was assigned there can be read.
@@ -35,6 +69,22 @@ void main() {
         await expectResult(exe, (
           exitCode: 0,
           stdout: '[null, null, THREE]\n[-1.0, -1.0, 3.0]\n[-1, 4, -1, 4]\n',
+          stderr: '',
+        ));
+      });
+
+      // An object with a method `call` gives that where a
+      // [function](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1186-L1221)
+      // is wanted, and a type variable can stand for a function that takes more
+      // than its bound says.
+      test('objects and type variables stand for functions', () async {
+        final exe = await _compile('call_objects', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              '[(true, -), (false, b), (true, -)]\n[true, true, true]\nm\n'
+              'sub\n3\nsub\n{1: a}\n{1: a}\nw\n[1, 2, 3]\n[4, 5, 6]\n'
+              '[x, 7]\n1.5\nTypeError\n24 and 42\nx-42\n3\n12\n13\n',
           stderr: '',
         ));
       });

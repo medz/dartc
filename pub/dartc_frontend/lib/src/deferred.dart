@@ -155,6 +155,12 @@ extension on LibraryMir {
     ];
   }).single;
 
+  void _redirectPrint() {
+    if (_redirectsPrint) return;
+    _redirectsPrint = true;
+    _printing.forEach(_wait);
+  }
+
   bool get _receivesFromC => _ask(() => [receivesFromC]).single;
 
   bool get _servesHandles => _ask(() => [servesHandles]).single;
