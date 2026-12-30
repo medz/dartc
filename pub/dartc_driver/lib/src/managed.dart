@@ -287,7 +287,11 @@ Map<String, int> _programStorage(
     if (names(caughtObject)) caughtObject: 8,
     if (names(traceOwner)) traceOwner: 8,
     if (names(_serviceSymbol(sharedWord)))
-      _serviceSymbol(sharedWord): sharedWords * 8,
+      _serviceSymbol(sharedWord):
+          (isEmbedded && heap?.release != null
+              ? librarySharedWords
+              : sharedWords) *
+          8,
     for (final MapEntry(key: symbol, value: bytes) in isaOf(
       target,
     ).storage.entries)

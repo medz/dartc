@@ -294,7 +294,7 @@ final class ObjectPlan({
   /// suspended Dart caller when C has entered the same library again.
   /// The export lock orders calls into the root isolate.
   Future<NativeObject> library() async {
-    final roots = _exports.keys;
+    final roots = [..._exports.keys, ?_front.libraryCleanup];
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
     final (:turns, :threads) = _callbacks(bodies);
@@ -332,6 +332,7 @@ final class ObjectPlan({
       inlineLocks: _code.target == .linuxX64,
       pure: pure,
       isolates: isolates,
+      cleanup: _front.libraryCleanup,
     );
     final (code, _, _) = await _code._compile(
       roots,

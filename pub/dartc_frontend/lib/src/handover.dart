@@ -11,6 +11,7 @@ extension on LibraryMir {
     return ProgramFacts(
       start: start,
       eventLoop: eventLoop,
+      libraryCleanup: libraryCleanup,
       entries: entries,
       constants: constants,
       failures: _failures.made,

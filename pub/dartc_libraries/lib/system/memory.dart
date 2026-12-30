@@ -48,6 +48,30 @@ int keepMemory(int bytes) {
 
 var _kept = 0;
 
+// A closed mailbox can still have senders. Its address and the records
+// for its waits must last until all workers have left the library.
+int get _mailboxMemory => sharedWord() + 72;
+
+int keepMailboxMemory(int bytes) {
+  if (!isLibrary || currentIsolate() == 0) return keepMemory(bytes);
+  final node = needMemory(8 + bytes);
+  Bytes.at(node + 8, bytes).fill(0, bytes, 0);
+  while (true) {
+    final first = loadInt64(_mailboxMemory);
+    store64(node, first);
+    if (compareExchange(_mailboxMemory, first, node) == first) return node + 8;
+  }
+}
+
+void freeMailboxMemory() {
+  var node = loadInt64(_mailboxMemory);
+  while (node != 0) {
+    final next = loadInt64(node);
+    freeMemory(node);
+    node = next;
+  }
+}
+
 /// Gives back all that one call of [mapMemory] gave.
 void unmapMemory(int address, int bytes) {
   isWindows ? _unmapWindows(address) : _unmap(address, bytes);

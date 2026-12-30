@@ -12,7 +12,11 @@ final _releaseSymbol = _serviceSymbol(_release);
 /// still running holds the lock, and with it the heap. With a recursive
 /// mutex an exit handler may run on that very thread, inside a C call.
 /// Only an empty chain permits releasing the heap.
-Fragment _releaseHeap(Target target, _ExportPlan plan) {
+Fragment _releaseHeap(
+  Target target,
+  _ExportPlan plan,
+  Map<Declaration, String> symbols,
+) {
   final isolates = plan.isolates;
   final builder = WordBuilder(_release);
   final entry = builder.block(), acquired = builder.block();
@@ -50,6 +54,12 @@ Fragment _releaseHeap(Target target, _ExportPlan plan) {
     active
       ..add(CallDirect(exportUnlock, [lock]))
       ..end = Jump(finish.edge());
+  }
+  if (plan.cleanup case final cleanup?) {
+    dispose.add(CallDirect(cleanup, []));
+  }
+  if (plan.reentrant) {
+    final link = dispose.add(DataAddress(suspendedFrames));
     dispose.add(StoreWord(link, dispose.number(releasedFrames), .word));
   }
   dispose
@@ -61,7 +71,7 @@ Fragment _releaseHeap(Target target, _ExportPlan plan) {
     target,
     builder.finish(),
     _releaseSymbol,
-    plan.service,
+    (id) => symbols[id] ?? plan.service(id),
     isolated: isolates?.offsets ?? const {},
     hostLinked: true,
   );
@@ -86,6 +96,7 @@ final class _ExportPlan(
   required final bool inlineLocks,
   required Set<Declaration> pure,
   required final IsolateLayout? isolates,
+  required final Declaration? cleanup,
 }) {
   /// A call that never returns can keep subsequent host calls from
   /// returning, even in a library with no mutable bindings.
@@ -314,7 +325,7 @@ extension on _Codegen {
     final names = entries.names.keys.toList()..sort();
     code.fragments.addAll(entries.wrappers);
     if (heap != null) {
-      code.fragments.add(_releaseHeap(target, entries.plan));
+      code.fragments.add(_releaseHeap(target, entries.plan, symbols));
     }
     final (called, places) = _serveLibrary(code, isolates);
     isaOf(target).pack(code.fragments);

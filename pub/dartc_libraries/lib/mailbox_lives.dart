@@ -14,6 +14,12 @@ int get _abandonedPlace => sharedWord() + 56;
 /// Numbers from here on could reach [noSuchReceiver] in one more isolate.
 const _mostNumbers = 1 << 30;
 
+void freeMailboxes() {
+  final spare = loadInt64(_sparePlace);
+  if (spare != 0) _releaseMailbox(spare);
+  freeMailboxMemory();
+}
+
 /// Takes all that [place] holds, of which nobody else gets anything.
 int _takeAll(int place) {
   while (true) {
@@ -35,7 +41,7 @@ void _push(int place, int mailbox) {
 /// tells a message for that from one for the next.
 int _takeWords() {
   final first = _takeAll(_emptyPlace);
-  if (first == 0) return keepMemory(_mailboxBytes);
+  if (first == 0) return keepMailboxMemory(_mailboxBytes);
   var others = loadInt64(first + _next);
   while (others != 0 && compareExchange(_emptyPlace, 0, others) != 0) {
     final next = loadInt64(others + _next);
@@ -91,11 +97,17 @@ int _open(int address) {
   return address;
 }
 
-/// Leaves what the closed mailbox at [address] has to the next one, unless
-/// another did that already. The host of a library can go on long after that,
-/// so there it is given back.
+/// Keep one set of queues and waits for reuse. Only a library that starts
+/// workers has a hook to release the spare when its image is unloaded.
 void _leave(int address) {
-  if (!isLibrary && compareExchange(_sparePlace, 0, address) == 0) return;
+  if ((!isLibrary || currentIsolate() != 0) &&
+      compareExchange(_sparePlace, 0, address) == 0) {
+    return;
+  }
+  _releaseMailbox(address);
+}
+
+void _releaseMailbox(int address) {
   _freeChunk(loadInt64(address + _firstMessage));
   _freeChunk(loadInt64(address + _firstControl));
   closeWait(loadInt64(address + _reader), loadInt64(address + _signal));

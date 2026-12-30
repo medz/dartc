@@ -50,7 +50,7 @@ final _records = <int>[];
 /// given.
 int _openRecord(int kind, int object, [int? event]) {
   final record = _records.isEmpty
-      ? keepMemory(_recordBytes)
+      ? keepMailboxMemory(_recordBytes)
       : _records.removeLast();
   store64(record, event ?? object);
   store64(record + _recordObject, object);

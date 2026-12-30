@@ -18,6 +18,9 @@ const bindingTemplate = 'dartc.firstBindings';
 /// of [_leftThread], the mailboxes that are empty and that are abandoned, and the
 /// number of the last completion port of Windows.
 const sharedWords = 9;
+
+/// A library also keeps the list of allocations that outlive a mailbox.
+const librarySharedWords = sharedWords + 1;
 const _spareBlock = 24, _spareStack = 40;
 
 /// What a thread of macOS says about the stack that it leaves.

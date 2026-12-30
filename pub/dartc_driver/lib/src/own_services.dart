@@ -15,6 +15,7 @@ NativeObject _closedObject(
     target,
     imports,
     workers: defines(threadMain),
+    libraryIsolates: defines(joinLibraryIsolates),
     resources: defines(closeResourcesAtExit),
     isCommand: isCommand,
   );
@@ -36,6 +37,7 @@ List<Fragment> _ownFunctions(
   Target target,
   Set<String> imports, {
   bool workers = false,
+  bool libraryIsolates = false,
   bool resources = false,
   bool isCommand = false,
 }) {
@@ -52,8 +54,12 @@ List<Fragment> _ownFunctions(
   final bodies = system.bodies(
     symbol: symbol,
     isCommand: isCommand,
+    // An unloadable library using pthreads can use the host allocator.
+    // Private size classes would keep their pages after the image is gone.
     foreign:
-        imports.contains(openLibrary.name) || imports.contains(findSymbol.name),
+        libraryIsolates ||
+        imports.contains(openLibrary.name) ||
+        imports.contains(findSymbol.name),
     workers: workers,
     resources: resources,
   );
