@@ -89,6 +89,17 @@ void main() {
         ));
       });
 
+      // Whichever read of a late variable comes first evaluates the whole
+      // initializer, whose loops have [a new variable each time](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18471-L18509).
+      test('loops can give late variables their values', () async {
+        final exe = await _compile('late_loops', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout: '[0, 1, 4]\n[0, 1, 4]\n[0, 1, 2]\n[0, 1, 2]\n[1, 12]\n[1, 12]\n7\n7\n',
+          stderr: '',
+        ));
+      });
+
       // [For](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18471-L18509),
       // [while and do](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18698-L18773):
       // a continue still runs the updates or a do loop's test, a break skips
