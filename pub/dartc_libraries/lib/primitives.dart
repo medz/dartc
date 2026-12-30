@@ -467,9 +467,10 @@ external int compareExchange(int address, int expected, int value);
 /// read comes before an earlier [compareExchange] of the same thread.
 external int loadShared(int address);
 
-/// Whether an isolate can end before the process, and whether some code lets C
-/// send objects or have handles.
+/// Whether an isolate can end before the process, or another one can end it as
+/// it runs, and whether some code lets C send objects or have handles.
 external bool endsEarly();
+external bool interrupts();
 external bool receivesFromC();
 external bool servesHandles();
 
@@ -512,16 +513,15 @@ external int callFunction(
 /// the program.
 external int codeForThreads<T extends Function>(Function function);
 
-/// The address of the code of Linux that a handler of a signal returns to.
+/// The address of the code that a handler of a signal of Linux returns to.
 external int signalReturn();
 
 /// The address of the code that `Trampoline` copies.
 external int trampolines();
 
-/// The address of what the isolate has for itself, in a program that starts any.
+/// The address of what the isolate has for itself, in a program that starts any,
+/// and that of the words that all isolates share. They start with zeros.
 external int currentIsolate();
-
-/// The address of the words that all isolates share. They start with zeros.
 external int sharedWord();
 
 /// In a split program, the places of its modules, what tells which of them each

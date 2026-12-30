@@ -18,6 +18,10 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/lives.dart'));
   });
 
+  test('a kill ends busy isolates at once and those with due timers', () async {
+    await expectRuns(await buildByCommand('test/isolates/killed.dart'));
+  });
+
   test('each isolate has its own values of the variables', () async {
     await expectRuns(
       await buildByCommand('test/isolates/own_values.dart'),

@@ -43,6 +43,7 @@ final class _Life._(
 
   this {
     onControl = (message) => _obey(_open(message));
+    afterEvent = takeControls;
     onUndelivered = _refuse;
     onUncaughtError = _uncaught;
   }
@@ -135,6 +136,14 @@ final class _Life._(
     if (isLibrary && _isMain) _leaveLibrary();
     endIsolate();
   }
+}
+
+/// Obeys the commands up to the one that ends the isolate, which has come. If
+/// others can interrupt it, the compiler has all code but that of the libraries,
+/// which others can depend on to finish, look for that and call this.
+Never _obeyNow() {
+  awaitControls(() => false);
+  _Life.current.end();
 }
 
 /// Whether the isolate that C enters has ended. It keeps its memory until the
