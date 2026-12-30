@@ -119,6 +119,12 @@ enum Place {
   first;
   int get index => 1; //! an enum cannot override 'index'
 }
+abstract interface class Counted { int get count; }
+mixin class Named = Object with Counting;
+mixin class Renamed = Object with Named;
+class Counter with Renamed implements Counted {}
+enum Size with Renamed { small } //! an enum cannot mix in fields
+mixin class Two = Object with Counting, Named; //! a mixin class must extend Object
 class Made implements Enum {} //! only an enum or an abstract class can implement Enum
 class Tint extends Color {} //! an enum cannot be a supertype
 ''');
