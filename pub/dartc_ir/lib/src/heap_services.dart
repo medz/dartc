@@ -64,6 +64,21 @@ const wordOfReference = Declaration(library: 'dartc:runtime', name: 'wordOf');
 const referenceOfWord = Declaration(library: 'dartc:runtime', name: 'valueOf');
 
 /// Starts a thread for another isolate, and ends the thread of this one.
+/// What has another isolate end while it runs, what this one calls then, and the
+/// method of `Isolate` that needs both unless its priority is 1.
+const interruptIsolate = Declaration(
+  library: 'package:dartc_libraries/mailbox.dart',
+  name: 'interruptIsolate',
+);
+const endInterrupted = Declaration(
+  library: 'dart:isolate/internal.dart',
+  name: '_obeyNow',
+);
+const killIsolate = Declaration(
+  library: 'dart:isolate/internal.dart',
+  name: 'Isolate.kill<object>',
+);
+
 const startIsolate = Declaration(
   library: 'dartc:runtime',
   name: 'startIsolate',

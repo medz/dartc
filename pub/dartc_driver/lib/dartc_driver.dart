@@ -71,6 +71,7 @@ part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/interrupts.dart';
 part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
@@ -221,6 +222,9 @@ final class ObjectPlan({
     _read = null;
     final root = _front.start!;
     final selected = _select([root], start: root);
+    if (_front.startsIsolates && selected.values.any(_interrupts)) {
+      _pollInterrupts(selected);
+    }
     // The functions as the front end gave them are dead now too.
     collectNext();
     final reached = _complete(selected, [root]);
