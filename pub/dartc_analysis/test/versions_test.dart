@@ -36,6 +36,10 @@ class B with Comparable<B> {
 class C extends Comparable<C> {
   int compareTo(C other) => 0;
 }
+class Named = Object with Plain;
+class Twice = Object with Plain, Named;
+class A2 with Named {}
+class A3 with Twice {} //! class is not a mixin
 class D with Made {} //! class is not a mixin
 class E with Below {} //! class is not a mixin
 class F implements int {} //! a final class cannot be a supertype in another library

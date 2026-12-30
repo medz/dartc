@@ -43,6 +43,24 @@ void main() {
         ));
       });
 
+      // A class that is `Object` with one mixin is a
+      // [mixin class](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L842-L848)
+      // too, and has the members of that mixin where it is mixed in.
+      test('mixin classes bring the members of their mixins', () async {
+        final exe = await _compile('mixin_classes', optimize);
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout:
+              '[42, 2, first int, [3], int, true int]\n'
+              '[42, 2, first List<Map<String, int>>, [[{a: 1}]], '
+              'List<Map<String, int>>, true, true, false, true, true]\n'
+              '[43, 44, 42, 84, 43]\n'
+              '[84, label, true, true]\n'
+              'TypeError\n',
+          stderr: '',
+        ));
+      });
+
       // [`==` with null](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16463-L16467)
       // asks what `identical` does. A variable is true only where the condition
       // that it keeps was, so what was assigned there can be read.
