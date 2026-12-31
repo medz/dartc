@@ -1,0 +1,7 @@
+{
+  "why": "dartc brings libraries of its own, dartc:ffi first, and holds the source of it. The maintainer granted the new features of 0.10.0 100000 bytes of the compiler. The programs that the gate measures are the same.",
+  "fixes": "the libraries of dartc:, 928 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 928
+  }
+}
