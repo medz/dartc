@@ -307,9 +307,11 @@ The caller uses the Dart SDK; the addition runs in the library compiled by dartc
 A library can start isolates with `Isolate.run` and `Isolate.spawn`. Each
 worker has its own heap, top-level variables and event loop. The outermost
 call runs the root event loop and waits for all workers, including those
-started by other workers, before returning to C. Close receive ports when
-finished. A worker waiting for a later call to the same library can prevent
-the current call from returning.
+started by other workers, before returning to C. A worker that keeps a receive
+port open does not end, so the call does not return until the port is closed or
+the worker is killed. A worker must not call C code that calls an export of the
+same library: that export waits for the current call, which waits for the
+worker, and neither ends.
 
 The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
 shows how C can read its result buffers as soon as the call returns.
