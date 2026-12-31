@@ -28,6 +28,12 @@ d(); //# 02: continued''');
     expect(variants['02']!.outcomes, {'compile-time error'});
   });
 
+  test('a program that only marks warnings has to build', () {
+    expect(marksErrors('  // [analyzer] STATIC_WARNING.DEAD_CODE'), isFalse);
+    expect(marksErrors('  // [analyzer] SYNTACTIC_ERROR.EXPECTED'), isTrue);
+    expect(marksErrors('  // [cfe] Not a type.'), isTrue);
+  });
+
   test('a change runs the tests of each library that holds or imports it', () {
     expect(affectedAreas(['io/socket.dart']), {'standalone'});
     expect(

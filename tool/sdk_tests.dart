@@ -1,9 +1,10 @@
-/// Runs the tests of the standard libraries that the Dart SDK has, and reports
-/// what dartc fails and why. `CONTRIBUTING.md` says how to judge a failure.
+/// Runs the tests of the language and of the standard libraries that the Dart
+/// SDK has, and reports what dartc fails and why. `CONTRIBUTING.md` says how to
+/// judge a failure.
 ///
 /// It takes the tests of the latest stable release. Without the names of tests
 /// it runs those that changed since the results it was given, and those of the
-/// libraries that dartc changed since then.
+/// libraries that dartc changed since then, or of the language if its front did.
 library;
 
 import 'dart:io';
@@ -85,21 +86,25 @@ List<UpstreamTest> _named(List<UpstreamTest> tests, List<String> names) {
   ];
 }
 
-/// The tests that differ from those in [before], those of the libraries that
-/// dartc changed since, and those whose failure has an issue, since a change
-/// elsewhere may have fixed them.
+/// The tests that differ from those in [before], those of what dartc changed
+/// since, and those whose failure has an issue, since a change elsewhere may
+/// have fixed them.
 List<UpstreamTest> _changed(
   List<UpstreamTest> tests,
   Results before,
   Map<String, Judgment> judgments,
 ) {
   final failing = unsettled(before, judgments);
-  final changes = _git([
-    ...['diff', '--name-only', before.dartc, 'HEAD', '--', libraries.root],
+  Iterable<String> changes(List<String> paths) => _git([
+    ...['diff', '--name-only', before.dartc, 'HEAD', '--', ...paths],
   ]).split('\n').where((path) => path.isNotEmpty);
-  final areas = libraries.affectedAreas(
-    changes.map((path) => path.substring(libraries.root.length + 1)),
-  );
+  final areas = {
+    ...libraries.affectedAreas([
+      for (final path in changes([libraries.root]))
+        path.substring(libraries.root.length + 1),
+    ]),
+    if (changes(libraries.front).isNotEmpty) 'language',
+  };
   return [
     for (final test in tests)
       if (before.tests[test.name]?.digest != test.digest ||
