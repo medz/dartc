@@ -1,5 +1,6 @@
-/// Packages a release: the compiler in a reproducible archive, and a catalog
-/// of the build IDs to match before symbolizing an address.
+/// Packages a release: the compiler in a reproducible archive, also in the one
+/// format that a Dart program can read without more code, and a catalog of the
+/// build IDs to match before symbolizing an address.
 library;
 
 import 'dart:convert';
@@ -8,8 +9,9 @@ import 'dart:typed_data';
 
 import 'package:dartc_digest/dartc_digest.dart';
 
-/// Writes [executable] as the release archive [output] with fixed metadata,
-/// and beside it the catalog of its build IDs with those of [library].
+/// Writes [executable] as the release archive [output] with fixed metadata.
+/// Beside it come the executable alone, compressed by gzip, and the catalog of
+/// its build IDs with those of [library].
 Future<void> writeRelease(File executable, File library, File output) async {
   final target = executable.parent.path.split('/').last;
   final version = RegExp(
@@ -20,6 +22,9 @@ Future<void> writeRelease(File executable, File library, File output) async {
     for (final file in [executable, library]) _artifact(file, target),
   ];
   await _archive(executable, output);
+  File(
+    '${output.parent.path}/dartc-$target.gz',
+  ).writeAsBytesSync(GZipCodec(level: 9).encode(executable.readAsBytesSync()));
   File('${output.parent.path}/dartc-$target.json').writeAsStringSync(
     '${const JsonEncoder.withIndent('  ').convert({'release': version, 'target': target, 'symbols': 'embedded', 'archive_sha256': _sha256(output), 'artifacts': artifacts})}\n',
   );

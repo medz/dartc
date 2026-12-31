@@ -36,7 +36,7 @@ none of their own, or both. That is a test of what few programs need.
 With --release, it archives the compiler for every target that runs it, or for
 the given one, with xz and builds its shared library:
 build/standalone/<target>/dartc,
-build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/.''';
+build/standalone/dartc-<target>.tar.xz, .gz and .json, and $_nativeAssets/<target>/.''';
 
 Future<void> main(List<String> arguments) async {
   List<String> values(String option) => [

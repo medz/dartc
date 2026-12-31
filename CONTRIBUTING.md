@@ -270,7 +270,8 @@ or of a maintenance branch. No other branch lasts.
    run names its commit. If `main` has moved past the one to release, run them
    on a temporary branch at that commit and delete the branch afterwards.
 4. When they pass, push the tag `v<version>` to that commit. It publishes what
-   Release packaged. If they fail, fix `main` and release a later commit, with
+   Release packaged: first the files here, as a prerelease and never changed
+   again, then the package, then the release as the latest. If they fail, fix `main` and release a later commit, with
    what `changes/` then holds added to the section.
 
 ### Earlier versions

@@ -663,7 +663,8 @@ Pass `--release` to have the new compiler build the standalone releases and
 shared compiler libraries for every system that runs dartc, or
 `--release=windows-x64` for one of them. The build writes the shared libraries
 to `pub/dartc/native/` and the executables under `build/standalone/`. It uses
-`xz` to write the archives with fixed tar metadata. The accompanying JSON
+`xz` to write the archives with fixed tar metadata. A `.gz` beside each holds
+the executable alone, which a Dart program can unpack. The accompanying JSON
 records the archive SHA-256 and the build ID and SHA-256 of each binary. Pub
 packaging, testing and publishing remain separate from the native build.
 
