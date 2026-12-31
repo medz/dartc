@@ -19,8 +19,9 @@ final class LeafInliner(
   /// as one block, so those stay calls.
   final Set<Declaration> _scalars = const {},
 
-  /// Functions that keep what a later phase could add to in their callers: they
-  /// become a part of one only without a loop, a call and a copy.
+  /// Functions that keep what a later phase could add to in others: no other
+  /// one stands for them, and they become a part of a caller only without a
+  /// loop, a call and a copy.
   final Set<Declaration> _apart = const {},
 
   /// What a function is loaded with, if it is not there from the start. Only
@@ -173,7 +174,11 @@ final class LeafInliner(
     }
     if (_isNeverEntered(body)) _never.add(id);
     if (_givesNull(body)) _nulls.add(id);
-    if (roots.contains(id) || _activatedOnes.contains(id)) return;
+    if (roots.contains(id) ||
+        _activatedOnes.contains(id) ||
+        _apart.contains(id)) {
+      return;
+    }
     final next = _passedOn(body), first = next ?? _forms.of(body);
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);

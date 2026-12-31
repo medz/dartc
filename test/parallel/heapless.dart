@@ -13,8 +13,14 @@ int count(int n, int by) {
   return sum;
 }
 
+/// Becomes the same as [_copy].
 @heapless
-void copy(Address to, Address from) => to.copyFrom(from, 8 << 20);
+int copy(Address to, Address from, int bytes) => _copy(to, from, bytes);
+
+int _copy(Address to, Address from, int bytes) {
+  to.copyFrom(from, bytes);
+  return bytes;
+}
 
 @heapless
 int fill(Address to, int count) {
@@ -32,6 +38,11 @@ void main(List<String> arguments) {
   final n = arguments.length;
   final from = Address.allocate(8 << 20), to = Address.allocate(8 << 20);
   final sum = fill(from, 1 << 20);
-  copy(to, from);
-  print([sum == fill(to, 1 << 20), twice(n), count(n, 7) + count(n, 9)]);
+  final copied = copy(to, from, 8 << 20);
+  print([
+    copied,
+    sum == fill(to, 1 << 20),
+    twice(n),
+    count(n, 7) + count(n, 9),
+  ]);
 }
