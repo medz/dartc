@@ -33,10 +33,10 @@ void main() {
       true,
       'description: >-\n  "An {old\n  name: old\nname: old # old\n'
           'topics:\n  - {old: old}\n  - old\n'
-          "homepage: don't [old\ndependency_overrides:\n  # old:\n  'old' : any\n",
+          "homepage: don't [old\ndependency_overrides:\n# old:\n  'old' : any\n",
       'description: >-\n  "An {old\n  name: old\nname: new # old\n'
           'topics:\n  - {old: old}\n  - old\n'
-          "homepage: don't [old\ndependency_overrides:\n  # old:\n  'new' : any\n",
+          "homepage: don't [old\ndependency_overrides:\n# old:\n  'new' : any\n",
     ),
   ]) {
     test('a new name leaves $what', () {

@@ -15,13 +15,14 @@ String renamedPubspec(
   while (true) {
     final next = text.indexOf(_visible, at);
     if (next < 0) return '$made${text.substring(end)}';
+    final token = _token.matchAsPrefix(text, next)?[0] ?? ':';
+    at = next + token.length;
+    // A comment is in no mapping, wherever it stands.
+    if (token == ':' || token.startsWith('#')) continue;
     final line = next == 0 ? 0 : text.lastIndexOf('\n', next) + 1;
     final startsLine = line > lineStart, column = next - line;
     lineStart = line;
     if (depth == 0 && startsLine) _leave(keys, column);
-    final token = _token.matchAsPrefix(text, next)?[0] ?? ':';
-    at = next + token.length;
-    if (token == ':' || token.startsWith('#')) continue;
     if (depth == 0 && startsValue && _blockScalar.hasMatch(token)) {
       final column = keys.isEmpty ? 0 : keys.last.$1;
       at = text.indexOf(RegExp('\n {0,$column}[^ \r\n]'), at);
