@@ -14,6 +14,9 @@ external int mapPages(
 external int unmapPages(int at, int bytes);
 external int protectPages(int at, int bytes, int rights);
 
+/// As [protectPages], of the C library.
+external int protectMemory(int at, int bytes, int rights);
+
 /// Starts a thread of Linux with [top] in its stack pointer. The kernel clears
 /// the half word at [ended] when the thread is gone.
 external int cloneThread(int code, int top, int ended, int pointer);
@@ -231,7 +234,11 @@ int _takeStack() {
   }
   final stack = mapMemory(isolateStackBytes);
   // This does nothing if there is no memory.
-  protectPages(stack, stackGuardBytes, 0);
+  if (isDarwin) {
+    protectMemory(stack, stackGuardBytes, 0);
+  } else {
+    protectPages(stack, stackGuardBytes, 0);
+  }
   return stack;
 }
 

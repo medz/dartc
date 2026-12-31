@@ -59,6 +59,7 @@ final isolateSystem = <String, (Declaration, int)>{
   'mapPages': (mapPages, 6),
   'unmapPages': (unmapPages, 2),
   'protectPages': (protectPages, 3),
+  'protectMemory': (Declaration(library: 'libc', name: 'mprotect'), 3),
   'cloneThread': (cloneWithPointer, 4),
   'waitOnWord': (futex, 4),
   'exitThread': (Declaration(library: 'linux', name: 'exitThread'), 1),
