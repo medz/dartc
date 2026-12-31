@@ -509,12 +509,9 @@ final class LibraryMir(
   /// Whether each export has its [guardOf], which it has if [_endsLibrary].
   bool _isGuarded = false;
 
-  /// Whether some code asks for the names of the program's functions, and the
-  /// one that their addresses count from, if some code looks one up.
-  bool _readsNames = false;
-
-  /// Whether some code takes a trace where it is, which no throw has to record.
-  bool _takesTraces = false;
+  /// Whether some code asks for the names of the program's functions, or takes
+  /// a trace; and where their addresses count from, if some code looks one up.
+  bool _readsNames = false, _takesTraces = false;
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.
