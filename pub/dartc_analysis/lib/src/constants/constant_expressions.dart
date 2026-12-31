@@ -210,14 +210,22 @@ final class ConstantExpressions(
     return _declarations.kind(owner) == .extensionType;
   }
 
+  /// Fails for code of the program that an operator or `length` at [node]
+  /// [calls], unless the value of a parameter could have been here. It is
+  /// potentially constant then, but no constant.
+  bool _allows(Node node, {required bool calls}) {
+    if (calls && !_isOpen && !_isPotential) _failFor(node);
+    return calls;
+  }
+
   ConstantId _operator(Node node, Kind kind, Node left, Node right) {
-    if (_isExtended(node)) _failFor(node);
+    final isExtended = _allows(node, calls: _isExtended(node));
     switch (kind) {
       case .negate when _tree.kind(left) == .integer:
         return _integer(left, isNegated: true);
       case .negate || .complement || .not:
         final value = valueOf(left);
-        if (value == .unknown) return value;
+        if (value == .unknown || isExtended) return .unknown;
         return _made(node, _values.operators.prefixed(kind, value));
       case .conditional:
         final first = _tree.nodeAt(_tree.rightPlace(node), 0);
@@ -251,7 +259,7 @@ final class ConstantExpressions(
         return _cast(node, valueOf(left), _body.type(right));
       case _ when _program.operators.containsKey(kind):
         final a = valueOf(left), b = valueOf(right);
-        if (a == .unknown || b == .unknown) return .unknown;
+        if (a == .unknown || b == .unknown || isExtended) return .unknown;
         return _made(node, _values.operators.between(kind, a, b));
       default:
         _failFor(node);

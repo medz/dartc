@@ -244,20 +244,30 @@ final class Headers(
     final (first, count) = variablesOf(id);
     if (count == 0) return const [];
     if (_defaulted[id.index] == 0) {
-      _requireBounds(id);
-      final tree = _declarations.fileOf(id).tree, list = _typeParameters(id);
-      final reader = readerOf(id);
-      final bounds = [
-        for (var i = 0; i < count; i++) tree.rightNode(tree.itemNode(list, i)),
-      ];
-      final values = defaultArguments(_types, first, [
-        for (final bound in bounds)
-          bound.isNone ? TypeId.dynamicType : reader.readBound(bound),
-      ], variancesOf(id));
+      final values = defaultArguments(
+        _types,
+        first,
+        _writtenBoundsOf(id),
+        variancesOf(id),
+      );
       _defaults[id.index] = _lists.add(values as List<int>);
       _defaulted[id.index] = 1;
     }
     return _lists.all(_defaults[id.index]) as List<TypeId>;
+  }
+
+  List<TypeId> _writtenBoundsOf(DeclarationId id) {
+    _requireBounds(id);
+    final tree = _declarations.fileOf(id).tree, list = _typeParameters(id);
+    final reader = readerOf(id);
+    final bounds = [
+      for (var i = 0; i < tree.count(list); i++)
+        tree.rightNode(tree.itemNode(list, i)),
+    ];
+    return [
+      for (final bound in bounds)
+        bound.isNone ? TypeId.dynamicType : reader.readBound(bound),
+    ];
   }
 
   /// How the type that [id] declares changes with its type parameters. One
@@ -417,9 +427,16 @@ final class Headers(
     final node = _declarations.nodeOf(id);
     final parts = ClassParts(tree.rightPlace(node));
     final above = <TypeId>[];
-    List<TypeId> read(Place list) => [
+    List<TypeId> read(Place list, {bool areMixins = false}) => [
       for (var i = 0; i < tree.count(list); i++)
-        _readAbove(id, above, reader, tree, tree.itemNode(list, i)),
+        _readAbove(
+          id,
+          above,
+          reader,
+          tree,
+          tree.itemNode(list, i),
+          isMixin: areMixins,
+        ),
     ];
 
     final superclass = parts.superclass(tree);
@@ -430,7 +447,9 @@ final class Headers(
       _superclasses[id.index] = objectType.index;
       _addAbove(id, above, objectType);
     }
-    _mixins[id.index] = _lists.add(read(parts.mixins(tree)) as List<int>);
+    _mixins[id.index] = _lists.add(
+      read(parts.mixins(tree), areMixins: true) as List<int>,
+    );
     _apply(id);
     _interfaces[id.index] = _lists.add([
       ...read(parts.on(tree)) as List<int>,
@@ -463,8 +482,9 @@ final class Headers(
     List<TypeId> above,
     TypeReader reader,
     Tree tree,
-    Node node,
-  ) {
+    Node node, {
+    bool isMixin = false,
+  }) {
     var type = reader.read(node);
     if (_types.kind(type) != .interface) {
       _declarations.fileOf(id).failAt(node, 'expected a class');
@@ -472,7 +492,7 @@ final class Headers(
     final mixin = _types.classOf(type);
     _requireSupertypes(mixin);
     final hasArguments = _types.count(type) == 0 || tree.right(node) != 0;
-    if (!hasArguments) type = _inferred(id, mixin) ?? type;
+    if (isMixin && !hasArguments) type = _inferred(id, mixin) ?? type;
     return _addAbove(id, above, type);
   }
 
@@ -483,25 +503,27 @@ final class Headers(
     if (_declarations.kind(mixin) != .mixin) return null;
     final (first, count) = variablesOf(mixin);
     final arguments = List.filled(count, TypeId.none);
-    void match(TypeId wanted, TypeId actual) {
-      if (_types.kind(wanted) == .variable) {
-        final index = _types.variableOf(wanted).index - first.index;
-        if (index >= 0 && index < count) arguments[index] = actual;
-      } else if (_types.kind(wanted) == .interface &&
-          _types.kind(actual) == .interface &&
-          _types.classOf(wanted) == _types.classOf(actual)) {
-        for (var i = 0; i < _types.count(wanted); i++) {
-          match(_types.typeAt(wanted, i), _types.typeAt(actual, i));
-        }
+    for (final wanted in requiredBy(thisType(mixin))) {
+      final actual = _typesAbove.of(id.index, _types.classOf(wanted).index);
+      if (actual != 0) {
+        matchArguments(_types, wanted, TypeId(actual), first, arguments);
       }
     }
-
-    for (final wanted in interfacesOf(mixin)) {
-      final actual = _typesAbove.of(id.index, _types.classOf(wanted).index);
-      if (actual != 0) match(wanted, TypeId(actual));
+    if (!arguments.contains(TypeId.none)) {
+      return _types.interface(mixin, arguments);
     }
-    if (arguments.contains(TypeId.none)) return null;
-    return _types.interface(mixin, arguments);
+    final known = [
+      for (final (i, own) in arguments.indexed)
+        own == TypeId.none ? _types.variable(VariableId(first.index + i)) : own,
+    ];
+    final bounds = [
+      for (final (i, bound) in _writtenBoundsOf(mixin).indexed)
+        arguments[i] == TypeId.none
+            ? _types.substitute(bound, first, known)
+            : arguments[i],
+    ];
+    final all = defaultArguments(_types, first, bounds, variancesOf(mixin));
+    return _types.interface(mixin, all.map(expand).toList());
   }
 
   /// The number of steps on the longest way from [id] to `Object`. Each mixin

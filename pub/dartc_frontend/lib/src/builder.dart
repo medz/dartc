@@ -157,6 +157,13 @@ final class _Builder(
     return _finish(declaration);
   }
 
+  /// Builds the function that a forwarder is as an object.
+  MirFunction forwarder(Declaration declaration, List<_Kind> types) {
+    _parameters(types);
+    _exit(_as(_forwarded(), _result));
+    return _finish(declaration);
+  }
+
   /// The values of all parameters.
   List<_Typed> get _taken => [
     for (final p in element.formalParameters) _readVariable(p),
@@ -201,15 +208,16 @@ final class _Builder(
       final args = [for (final p in e.formalParameters) _readVariable(p)];
       return _instantiate(routine, args);
     }
-    if (e.isAbstract) {
-      return _forward(null, routine, _this!, [
-        for (final p in e.formalParameters)
-          (name: p.isNamed ? p.name : null, value: _readVariable(p)),
-      ]);
-    }
+    if (e.isAbstract) return _forwarded();
     _connect(e);
     throw const _OutsideSlice();
   }
+
+  /// Tells noSuchMethod of the receiver of the call of this.
+  _Typed _forwarded() => _forward(null, routine, _this!, [
+    for (final p in element.formalParameters)
+      (name: p.isNamed ? p.name : null, value: _readVariable(p)),
+  ]);
 
   /// Starts a function that takes values of [types].
   List<_Typed> _begin(List<_Kind> types, [_Kind? result]) {

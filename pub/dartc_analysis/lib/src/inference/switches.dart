@@ -8,7 +8,10 @@ extension on Inference {
     _missed = null;
     _match(isGuarded ? _tree.leftNode(node) : node, value);
     if (isGuarded) {
+      final own = _variablesIn(node).values.map(_locals.meaning).toSet();
+      _flow.guarding.addAll(own);
       _inferAs(_tree.rightNode(node), _bool);
+      _flow.guarding.removeAll(own);
       _miss(_flow.ifFalse);
       _flow.now = _flow.ifTrue;
       _flow.forgetCondition();

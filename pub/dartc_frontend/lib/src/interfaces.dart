@@ -17,7 +17,10 @@ extension on _Builder {
     final parameters = _parametersFor(args, target.element.formalParameters);
     return [
       for (final (i, (:name, :value)) in args.indexed)
-        (name: name, value: _asKnown(target.typeOf(parameters[i]!), value)),
+        (
+          name: name,
+          value: _asKnown(target.resolve(parameters[i]!.type), value),
+        ),
     ];
   }
 

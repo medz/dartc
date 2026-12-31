@@ -149,7 +149,11 @@ final class Source(
 
   /// What the type parameters of the function that [node] gives stand for where
   /// one without any is wanted.
-  List<DartType> instantiation(Node node) => [
+  List<DartType> instantiation(Node node) =>
+      isMadeFunction(node) ? const [] : callInstantiation(node);
+
+  /// The type arguments of the method `call` that the value of [node] has.
+  List<DartType> callInstantiation(Node node) => [
     for (final type in body.instantiation(node)) model.type(type),
   ];
 
