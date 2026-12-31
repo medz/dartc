@@ -160,7 +160,7 @@ base class RegisterAllocation(
   late final Set<ValueId> framedCalls = _callsWithFrames();
   late final ValueId? entering = _storedAtEntry();
   bool get needsFrame =>
-      calls ||
+      _links ||
       _addressesFrame ||
       // Forming an address beyond this takes the link register on ARM64.
       incoming.length > 4096 ||
@@ -178,13 +178,16 @@ base class RegisterAllocation(
   late final _origin = Int32List(function.valueLimit);
   late final _first = _points(), _last = _points();
   final _calls = <ValueId>{};
+  var _links = false;
   late final _preserve = ValueSet(function.valueLimit);
 
   /// The values that each call in a cold block interrupts, the calls that
   /// interrupt each value and the slot for a value that they change.
-  final _interrupted =
-      <ValueId, ({CallSignature signature, List<ValueId> live})>{};
-  final _interruptions = <ValueId, List<CallSignature>>{};
+  final _interrupted = <ValueId, ({CallOp call, List<ValueId> live})>{};
+  final _interruptions = <ValueId, List<CallOp>>{};
+
+  /// The calls among these that are not in a cold block, if there are any.
+  Map<ValueId, List<CallOp>>? _warmCalls;
   final _shelves = <ValueId, int>{};
   final _inSlots = <_InSlot>[];
 
@@ -416,6 +419,7 @@ base class RegisterAllocation(
           if (operation.effects.collects) safepoints[id] = const [];
         } else if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);
+          _links = _links || registers.links(operation);
           if (_leadsBack(operation)) {
             _comesBack = true;
             _save(null);

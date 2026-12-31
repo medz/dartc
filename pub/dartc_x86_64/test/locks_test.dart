@@ -26,7 +26,42 @@ void _isolateSwap() {
   ]);
 }
 
+/// Puts a record first in a list that threads share.
+void _exchangeLoop() {
+  const id = Declaration(library: 'test', name: 'push');
+  final f = WordBuilder(id), b = f.block(2), again = f.block();
+  final done = f.block();
+  final [place, record] = b.parameters;
+  b.end = Jump(again.edge());
+  final first = again.add(LoadWord(place, .word));
+  again.add(StoreWord(record, first, .word, 16));
+  final found = again.add(CallDirect(compareExchange, [place, first, record]));
+  again.end = Branch(
+    again.add(EqualI64(found, first)),
+    done.edge(),
+    again.edge(),
+  );
+  done.end = Return(done.number(0));
+  for (final abi in X64Abi.values) {
+    final code = compileFunction(f.finish(), 'push', (d) => d.name, abi: abi);
+    // LOCK CMPXCHG leaves its operands, so nothing is saved for it and there
+    // is no frame: no PUSH, no POP and no store but that to the record.
+    expect(code.code, abi == .systemV ? _pushed : hasLength(_pushed.length));
+  }
+}
+
+const _pushed = [
+  ...[0x48, 0x89, 0xf2], // MOV RDX, RSI
+  ...[0x48, 0x8b, 0x37], // MOV RSI, [RDI]
+  ...[0x48, 0x89, 0x72, 0x10], // MOV [RDX + 16], RSI
+  ...[0x48, 0x89, 0xf0], // MOV RAX, RSI
+  ...[0xf0, 0x48, 0x0f, 0xb1, 0x17], // LOCK CMPXCHG [RDI], RDX
+  ...[0x48, 0x39, 0xf0, 0x75, 0xec], // CMP RAX, RSI; JNE
+  ...[0x31, 0xc0, 0xc3], // XOR EAX, EAX; RET
+];
+
 void main() {
+  test('an exchange in a loop saves no register', _exchangeLoop);
   test('an entry keeps the isolate it leaves where it is read', _isolateSwap);
   test('a word lock branches on the flags of its own atomic access', () {
     final f = WordBuilder(Declaration(library: 'test', name: 'word'));
