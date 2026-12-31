@@ -48,10 +48,7 @@ const _start = heapStart, _end = heapEnd;
 
 // The words of a grant. In a chunk the second one names the first free span
 // that comes after it. Elsewhere the search for narrow spans goes on there.
-const _cursor = heapCursor,
-    _spans = heapScan,
-    _scan = heapScan,
-    _limit = heapLimit;
+const _cursor = heapCursor, _scan = heapScan, _limit = heapLimit;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;
@@ -82,9 +79,7 @@ const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = 80;
 const _scanned = 96;
 // The bytes of the marked objects in which there are no references.
 const _untraced = heapUntraced;
-// Where nothing moves, the end of the last mark of a collection. What follows
-// was granted at once.
-const _tail = heapMode, _collections = 144;
+const _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
 // how much of that came before the program last needed all that it may use, or
 // less than zero in a frugal program.
@@ -95,18 +90,12 @@ const _alone = 176;
 const _heapStateBytes = _nurseryEnd;
 // In an isolate, the memory for its heap, before it uses that too.
 const _held = _heapStateBytes;
-const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
-const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
-const _walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
 
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
 const _minimum = 16, _granule = 1 << granuleBits;
-// A word of marks that starts free, busy, free would name an object of one
-// granule. It tells instead for how many words of marks its object goes on.
-const _wideMark = 1 << 62;
 // A span this wide covers a whole word of marks wherever it begins.
-const _wideBits = wideBits, _wide = 1 << _wideBits;
+const _wideBits = wideBits;
 
 /// The address space of a heap for objects of up to 1 << [bits] bytes. It is
 /// reserved once. Occupancy bits run backwards from the work stack.
@@ -297,11 +286,7 @@ final class HeapPlan(
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
         _rememberPart(this, whole: entries.contains(rememberStore)),
-      if (indexed) ...[
-        _Refill(space, moves: moves).build(),
-        if (moves) ..._nurseryServices(pages, features),
-        _gather(pages, space, moves: moves),
-      ],
+      if (indexed && moves) ..._nurseryServices(pages, features),
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
       if (threads != null) ..._sharedTracing(this, features, threads),
@@ -501,7 +486,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     ValueId tag,
   ) {
     short.branch(start, later, again);
-    final found = later.call(plan.moves ? renewGrant : _reuse, [bytes]);
+    final found = later.call(plan.moves ? renewGrant : refillOld, [bytes]);
     final ready = f.block();
     later.branch(found, ready, exhausted);
     _tag(ready, found, tag);

@@ -15,7 +15,7 @@ import 'gate_rules.dart';
 /// percent. The count of a build leaves them out and shows theirs apart. What
 /// the build allocates, which they follow from, is held instead.
 const _ofHeap = {
-  'arm',
+  'armNooks',
   'collect',
   'countCollections',
   'exchangeGrants',
@@ -26,6 +26,7 @@ const _ofHeap = {
   'lockTrace',
   'move',
   'refill',
+  'refillOld',
   'remember',
   'renew',
   'settle',

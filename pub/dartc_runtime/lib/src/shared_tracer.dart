@@ -268,7 +268,7 @@ final class _SharedTracer(_Features features, final int _places)
     end.branch(_exchanged(end, far, end.read(far, 0), foot), wide, end);
     final whole = wide.offset(between, -1);
     wide.fork(whole, inner.edge(), next);
-    inner.write(at, -8, inner.offset(whole, _wideMark));
+    inner.write(at, -8, inner.offset(whole, wideMark));
     inner.end = Jump(next);
   }
 

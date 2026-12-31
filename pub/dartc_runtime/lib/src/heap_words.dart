@@ -37,6 +37,9 @@ const heapAside = 232, heapChunks = 264, heapArmed = 272;
 /// while new objects stay where they are.
 const heapStill = 280, heapFixed = 288, heapRests = 304;
 
+/// Where the last mark of a collection ends. What follows was granted at once.
+const heapLastMark = 296;
+
 /// Not zero if much has died among what lives on. Then the free part of the gap
 /// that the moved objects fill, and the first of the other gaps. They are too
 /// narrow for the index.
@@ -71,6 +74,10 @@ const markPlace = 5, countPlace = 16, elementsPlace = 24;
 
 /// Marks tell granules apart. A free span this wide covers a word of them.
 const granuleBits = 3, wideBits = 10;
+
+/// A word of marks that starts free, busy, free would name an object of one
+/// granule. It tells instead for how many words of marks its object goes on.
+const wideMark = 1 << 62;
 
 /// The tables of frames divide the code into slices of 1 << [frameSliceBits]
 /// bytes.

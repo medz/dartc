@@ -347,7 +347,7 @@ final class _Collector(
     final between = two.offset(two.distance(from, to), -1);
     two.fork(between, inner.edge(), next);
     // One word stands for all between the ends, however large the object.
-    inner.write(at, -8, inner.offset(between, _wideMark));
+    inner.write(at, -8, inner.offset(between, wideMark));
     inner.end = Jump(next);
   }
 

@@ -212,31 +212,21 @@ extension on _Codegen {
   }
 }
 
-/// The codes of the case at [place] in [packed].
+/// The codes of the case at [place] in [packed]. They lie in the order of their
+/// numbers, so one walk finds all.
 List<Uint8List> _unpackRuntime(Uint8List packed, int place) {
   final each = _writtenFunctions.length;
   final cases = Target.values.length * _RuntimeUse.values.length * 2;
-  return [
-    for (var i = 0; i < each; i++)
-      _codeAt(
-        packed,
-        cases * each * 2,
-        _twoBytesAt(packed, (place * each + i) * 2),
-      ),
-  ];
-}
-
-/// The code that has [number] of those from [start] on.
-Uint8List _codeAt(Uint8List packed, int start, int number) {
-  var at = start;
-  for (var left = number; left > 0; left--) {
+  final starts = <int>[];
+  for (var at = cases * each * 2; at < packed.length;) {
+    starts.add(at + 2);
     at += 2 + _twoBytesAt(packed, at);
   }
-  return Uint8List.sublistView(
-    packed,
-    at + 2,
-    at + 2 + _twoBytesAt(packed, at),
-  );
+  return [
+    for (var i = 0; i < each; i++)
+      if (starts[_twoBytesAt(packed, (place * each + i) * 2)] case final at)
+        Uint8List.sublistView(packed, at, at + _twoBytesAt(packed, at - 2)),
+  ];
 }
 
 /// Adds to [code] the functions out of the [runtime] that it and they use. All
