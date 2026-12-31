@@ -104,6 +104,11 @@ void _testDefaults() => expectRules('''
 void one([int a]) {} //! type int needs a default value
 void two({int a}) {} //! type int needs a default value
 void three({required int a, int? b, int c = 1}) {}
+void values([
+  List<int> a = const [],
+  (int, int) b = (1, 2),
+  List<int> c = [], //! not a constant expression
+]) {}
 abstract class Four {
   void five([int a]);
 }
@@ -122,6 +127,20 @@ extension type Five(int value) implements int {}
 
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2358-L2440)
 void _testPatterns() => expectRules('''
+void guarded(Object value) {
+  var other = false;
+  switch (value) {
+    case bool a when a = true: //! a guard cannot assign to this
+      print(a);
+    case bool a when (() {
+      var a = true;
+      return a = other = false;
+    })():
+      a = false;
+  }
+  if (value case final bool a || (final bool a, _) when other = a) print(a);
+  if (value case (int a, _) when a++ > 1) print(a); //! a guard cannot assign to this
+}
 void right() {
   final (int a, int b) = (1, 2);
 }
@@ -285,6 +304,33 @@ final torn = Box.of<int>; //! type arguments go behind the class, not its constr
 /// type parameter is promoted is said of a value, not in a type argument.
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1390-L1392)
 void _testInferred() {
+  expectRules('''
+void numbers<T extends num>(T value) {}
+void any<T>(T value) {}
+void own() {
+  void Function(int) one = numbers;
+  void Function(String) two = numbers; //! expected void Function(String), found void Function<A extends num>(A)
+  void Function(String) three = any;
+  one(1);
+  two('');
+  three('');
+}
+void generators() {
+  final made = () sync* {
+    yield 1;
+    return;
+  };
+  final Iterable<int> values = made();
+  values.length;
+}
+typedef Takes<T> = void Function(T);
+typedef OfTakes<T extends void Function(T)> = T Function();
+void bounded<N extends Never>() {
+  OfTakes<Takes<Never>>? one;
+  OfTakes<Takes<N>>? two;
+  print('\$one\$two');
+}
+''');
   expectRules('''
 class Shape {}
 class Box<T> extends Shape {}

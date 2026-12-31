@@ -182,8 +182,8 @@ extension on Inference {
       .futureOr => context,
       .nullable when _types.kind(_types.partOf(context)) == .futureOr =>
         context,
-      .dynamicType => _types.futureOr(TypeId.unknown),
-      .unknown => TypeId.unknown,
+      // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1405-L1420)
+      .dynamicType || .unknown => _types.futureOr(TypeId.unknown),
       _ => _types.futureOr(context),
     };
     if (node == _unused) _unused = operand;
@@ -208,20 +208,25 @@ extension on Inference {
 
   /// The type of the value of a future of [type], or [type] if it is none.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11598-L11682)
-  TypeId _flattened(TypeId type) {
+  TypeId _flattened(TypeId type) => _completionOf(type) ?? type;
+
+  /// What a value of [type] completes with if that derives a future.
+  TypeId? _completionOf(TypeId type) {
     switch (_types.kind(type)) {
       case .nullable:
-        return _types.nullable(_flattened(_types.partOf(type)));
+        final own = _completionOf(_types.partOf(type));
+        return own == null ? null : _types.nullable(own);
       case .futureOr:
         return _types.partOf(type);
-      case .variable || .promoted:
-        final known = _program.lookup.interfaceOf(type);
-        final flat = _flattened(known);
-        return flat == known ? type : flat;
+      case .promoted:
+        return _completionOf(_types.promotionOf(type)) ??
+            _flattened(_types.variable(_types.variableOf(type)));
+      case .variable:
+        return _completionOf(_types.boundOf(_types.variableOf(type)));
       case .interface:
-        return _argumentsAs(type, _program.headers.future)?.single ?? type;
+        return _argumentsAs(type, _program.headers.future)?.single;
       default:
-        return type;
+        return null;
     }
   }
 

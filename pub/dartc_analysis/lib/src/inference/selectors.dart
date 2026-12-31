@@ -29,6 +29,9 @@ extension on Inference {
       .notNull ||
       .instantiate => _selector(node, TypeId.unknown),
       .shorthand => _shorthand(node),
+      .constant when _startsShorthand(node) => _inConstant(
+        () => _target(_tree.leftNode(node)),
+      ),
       _ => _infer(node, TypeId.unknown),
     };
     if (type == TypeId.voidType) _fail(node, Inference._noValue);
@@ -50,6 +53,8 @@ extension on Inference {
       case .notNull:
         final own = _isChain(left)
             ? _selectorIn(left, _types.nullable(context))
+            : _startsShorthand(left)
+            ? _target(left)
             : _use(left, _types.nullable(context));
         final type = _subtypes.nonNull(own);
         _promote(_slot, type, own);

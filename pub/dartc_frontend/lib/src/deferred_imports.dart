@@ -5,21 +5,23 @@ part of '../dartc_frontend.dart';
 /// [Deferred imports](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20392-L20452)
 extension on _Builder {
   /// Checks that the library of the prefix in front of [name], or of what is
-  /// itself that prefix, is loaded, before any arguments are evaluated.
-  void _checkLoaded(Node? name) {
-    final prefix = _deferredPrefix(name);
+  /// itself that prefix, is loaded, before any arguments are evaluated. The
+  /// name is [from] this source unless another is given.
+  void _checkLoaded(Node? name, {Source? from}) {
+    final prefix = _deferredPrefix(name, from ?? source);
     if (prefix == null) return;
     _callMember(_importMethod('check'), _deferredImport(prefix), const []);
   }
 
   /// The prefix of a deferred import that [node] is or starts with.
-  _Prefix? _deferredPrefix(Node? node) {
+  _Prefix? _deferredPrefix(Node? node, [Source? from]) {
+    final source = from ?? this.source;
     if (node == null) return null;
     final tree = source.tree;
     final NameId name;
     switch (source.kind(node)) {
       case .property || .instantiate || .constructorName:
-        return _deferredPrefix(source.left(node));
+        return _deferredPrefix(source.left(node), source);
       case .prefixedType:
         name = NameId(tree.field(tree.leftPlace(node), 0));
       case .name when source.body.meaning(node) == Meaning.none:
