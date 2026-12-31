@@ -209,26 +209,21 @@ extension on _Builder {
     return _isWithin(tag, sources._ask(() => all.ranges(own)));
   }
 
-  /// Comparisons that each halve what is left find one of many [ranges].
+  /// Whether [tag] is in one of [ranges]. Each comparison halves what is left.
   ValueId _isWithin(ValueId tag, List<(int, int)> ranges) {
-    if (ranges.length > _few) {
-      return _selectByTag(
-        [
-          (0, 0),
-          for (final (first, last) in ranges) ...[(first, 1), (last + 1, 0)],
-        ],
-        () => tag,
-        (isWithin, _, _) => _flag(isWithin != 0),
-      ).word;
+    if (ranges case [(final first, final last)]) {
+      if (first == last) return _define(WordEquals(tag, _tagNumber(first)));
+      final from = _define(IntSubtract(tag, _tagNumber(first)));
+      return _define(IntBelow(from, _tagNumber(last + 1, first)));
     }
-    return ranges
-        .map((range) {
-          final (first, last) = range;
-          if (first == last) return _define(WordEquals(tag, _tagNumber(first)));
-          final from = _define(IntSubtract(tag, _tagNumber(first)));
-          return _define(IntBelow(from, _tagNumber(last + 1, first)));
-        })
-        .reduce((a, b) => _define(IntOr(a, b)));
+    return _selectByTag(
+      [
+        (0, 0),
+        for (final (first, last) in ranges) ...[(first, 1), (last + 1, 0)],
+      ],
+      () => tag,
+      (isWithin, _, _) => _flag(isWithin != 0),
+    ).word;
   }
 
   /// The classes of the general instances that [admits] takes.
@@ -330,7 +325,7 @@ extension on _Builder {
       _boolean(_define(WordEquals(_toGeneral(a).word, _toGeneral(b).word)));
 
   /// Whether the class with the tag [of] has the equality of Object, or false
-  /// if it takes many comparisons to tell.
+  /// if the code that tells takes more bytes than it is worth.
   _Typed _comparesByIdentity(_Typed of) =>
       _defer(_comparesGeneral, [of], _Value.boolean, (f, words) {
         final tags = f._tags;
@@ -343,7 +338,7 @@ extension on _Builder {
           for (final t in f._boundWithEquals) t.tag,
         ];
         final ranges = sources._ask(() => sources._tags.ranges(others));
-        if (ranges.length > _few) return f._flag(false);
+        if (ranges.length > 8 * _few) return f._flag(false);
         return f._boolean(
           f._define(f._isZero(f._isWithin(words.single.word, ranges))),
         );
@@ -401,27 +396,35 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    final comparing = _comparing;
-    _onTag(left, [for (final c in comparing) c.tag], () {
-      _exit(
-        _dispatch(
-          .of(_Instances(comparing), a),
-          (c) => _ownEquals(c)!,
-          (m, self) => _compare(m.routine, self, .of(_Value.managed, b)),
-        ),
-      );
-    });
-    final others = [
-      for (final box in sources._madeBoxes) box.tag,
-      for (final t in _boundWithEquals) t.tag,
-    ];
-    _onTag(
-      left,
-      others,
-      () => _exit(_boolean(_generalCall(_equalsOthers, [a, b]))),
+    // One search tells apart the classes with an equality of their own, what
+    // compares others, and the rest, which keeps the identity of Object.
+    final comparing = _comparing, all = _presentTags.toList()..sort();
+    final answers = <int, Object>{
+      for (final box in sources._madeBoxes) box.tag: _equalsOthers,
+      for (final t in _boundWithEquals) t.tag: _equalsOthers,
+      for (final c in comparing) c.tag: _ownEquals(c)!,
+    };
+    _exit(
+      _selectByTag(
+        [for (final tag in all) (tag, answers[tag])],
+        () => left,
+        (answer, from, to) => switch (answer) {
+          null => _boolean(_define(WordEquals(a, b))),
+          _Member() => _dispatch(
+            .of(
+              _Instances([
+                for (final c in comparing)
+                  if (c.tag >= all[from] && c.tag <= all[to - 1]) c,
+              ]),
+              a,
+            ),
+            (c) => _ownEquals(c)!,
+            (m, self) => _compare(m.routine, self, .of(_Value.managed, b)),
+          ),
+          _ => _boolean(_generalCall(_equalsOthers, [a, b])),
+        },
+      ),
     );
-    // Booleans and the remaining classes keep Object's identity.
-    _exit(_boolean(_define(WordEquals(a, b))));
   }
 
   /// [_equalsBody] where the left operand is a record or a function that is
