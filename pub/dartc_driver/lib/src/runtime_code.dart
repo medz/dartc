@@ -3,6 +3,7 @@ part of '../dartc_driver.dart';
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls.
 const _writtenFunctions = [
+  ...poolFunctions,
   growStorage,
   releaseStorage,
   joinStrings,
@@ -13,9 +14,19 @@ const _writtenFunctions = [
 /// that gets to one of these is a point at which a reference can change.
 final _allocating = {allocateUnset, allocateReferences};
 
-/// The storage that Dart code of the runtime names by a function which gives
-/// its address.
-const _writtenStorage = {'heapState': heapState, 'heapLayouts': heapLayouts};
+/// What Dart code of the runtime names by a function which gives its address.
+final _writtenAddresses = {
+  'heapState': heapState,
+  'heapLayouts': heapLayouts,
+  'threadPool': threadPool,
+  'workerCode': _serviceSymbol(poolWorker),
+};
+
+/// What a system or the library of C has for the runtime.
+final _systemCalls = {
+  for (final (id, _) in poolCalls.values)
+    if (id.library != runRanges.library) _serviceSymbol(id),
+};
 
 /// What the code of the runtime depends on besides its target: whether each
 /// isolate has a heap of its own, and what the program is.
@@ -47,8 +58,12 @@ Future<Uint8List> packRuntime(StandardLibraries libraries) async {
   final each = _writtenFunctions.length, uses = _RuntimeUse.values;
   final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
   final numbers = <String, int>{}, codes = BytesBuilder();
+  final programs = {
+    for (final use in uses)
+      for (final isolated in [false, true])
+        (use, isolated): _runtimeProgram(libraries, use, isolated: isolated),
+  };
   for (final use in uses) {
-    final program = _runtimeProgram(libraries, use);
     for (final target in Target.values) {
       final isPossible = switch (use) {
         .command => target.makes(null),
@@ -58,7 +73,7 @@ Future<Uint8List> packRuntime(StandardLibraries libraries) async {
       if (!isPossible) continue;
       for (final isolated in [false, true]) {
         final wanted = (target: target, isolated: isolated, use: use);
-        final made = await _compileRuntime(program, wanted);
+        final made = await _compileRuntime(programs[(use, isolated)]!, wanted);
         for (final (i, code) in made.indexed) {
           cases[_placeOfCase(wanted) * each + i] = numbers.putIfAbsent(
             String.fromCharCodes(code),
@@ -91,28 +106,37 @@ extension on _Codegen {
 
   Future<List<Uint8List>> _libraryRuntime(
     _ExportPlan plan,
+    _CompiledCode code,
     Map<int, HeapLayout> heap,
   ) => _runtimeFor(
     _libraryUse(isPerThread: plan.isPerThread),
+    code,
     heap,
     plan.isolates,
   );
 
   /// The packed code of each function in [_writtenFunctions] for a program that
   /// has [isolates] if its [heap] is for one of them. One without layouts has
-  /// no heap and needs nothing.
+  /// no heap, and needs nothing if its [code] leaves no loops to threads.
   Future<List<Uint8List>> _runtimeFor(
     _RuntimeUse use,
+    _CompiledCode code,
     Map<int, HeapLayout> heap,
     IsolateLayout? isolates,
   ) async {
-    if (heap.isEmpty) return const [];
+    final pool = _serviceSymbol(runRanges);
+    if (heap.isEmpty &&
+        !code.fragments.any(
+          (f) => f.relocations.any((r) => r.symbol == pool),
+        )) {
+      return const [];
+    }
     final wanted = (target: target, isolated: isolates != null, use: use);
     if (libraries.runtime case final packed?) {
       return _unpackRuntime(packed(), _placeOfCase(wanted));
     }
     return _compiledRuntimes[wanted] ??= _compileRuntime(
-      _runtimeProgram(libraries, wanted.use),
+      _runtimeProgram(libraries, use, isolated: wanted.isolated),
       wanted,
     );
   }
@@ -161,9 +185,14 @@ void _addRuntime(
       code.imports.add(symbol);
       return symbolOf(id);
     }
+    if (_systemCalls.contains(symbol)) code.imports.add(symbol);
     return symbol;
   }
 
+  // What starts and ends a program names these, and is made after this.
+  if (used.contains(_serviceSymbol(runRanges))) {
+    used.addAll([closePool, openPool].map(_serviceSymbol));
+  }
   for (final (i, packed) in runtime.indexed) {
     if (!used.contains(_serviceSymbol(_writtenFunctions[i]))) continue;
     final added = Fragment.unpack(packed, named);
@@ -175,12 +204,19 @@ void _addRuntime(
 /// What a checkout compiled so far, for it has only the sources.
 final _compiledRuntimes = <_RuntimeCase, Future<List<Uint8List>>>{};
 
-Program _runtimeProgram(StandardLibraries libraries, _RuntimeUse use) =>
-    Program.load(
-      libraries.runtimeSource!,
-      libraries,
-      declared: {'heap.bits': '${use.space.bits}'},
-    );
+Program _runtimeProgram(
+  StandardLibraries libraries,
+  _RuntimeUse use, {
+  required bool isolated,
+}) => Program.load(
+  libraries.runtimeSource!,
+  libraries,
+  declared: {
+    'heap.bits': '${use.space.bits}',
+    'pool.persists': '${use == .command}',
+    'pool.isolates': '$isolated',
+  },
+);
 
 /// Compiles the functions in [_writtenFunctions].
 Future<List<Uint8List>> _compileRuntime(
@@ -199,8 +235,10 @@ Future<List<Uint8List>> _compileRuntime(
   );
   plan._front = read.facts;
   code._signatures?.addAll({
-    for (final name in _writtenStorage.keys) _runtimeFunction(name): 0,
+    for (final name in _writtenAddresses.keys) _runtimeFunction(name): 0,
     for (final id in _allocating) id: 2,
+    for (final MapEntry(key: name, value: (_, count)) in poolCalls.entries)
+      _runtimeFunction(name): count,
   });
   plan._open(read);
   code._take(read.facts);
@@ -209,8 +247,11 @@ Future<List<Uint8List>> _compileRuntime(
   await code._prepare([for (final id in _writtenFunctions) roots[id]!], bodies);
   code._settleLoops(bodies, late: false);
   String symbol(Declaration id) =>
-      _writtenStorage[id.name] ??
-      _serviceSymbol(bodies.containsKey(id) ? _runtimeFunction(id.name) : id);
+      _writtenAddresses[id.name] ??
+      _serviceSymbol(
+        poolCalls[id.name]?.$1 ??
+            (bodies.containsKey(id) ? _runtimeFunction(id.name) : id),
+      );
   final functions = _lowerRuntime([
     for (final id in _writtenFunctions) bodies[roots[id]]!,
   ], symbol);
@@ -270,12 +311,17 @@ LirFunction _checked(
 ) {
   Declaration own(Declaration id) => named[id] ?? id;
   final name = own(function.declaration);
-  final called = {..._writtenFunctions, ..._allocating, moveBytes, fillBytes};
+  final called = {
+    ..._writtenFunctions,
+    ..._allocating,
+    moveBytes,
+    fillBytes,
+    for (final name in poolCalls.keys) _runtimeFunction(name),
+  };
   Never refuse(String what) =>
       throw StateError('${name.name} of the runtime $what.');
   for (final block in function.blocks) {
     for (final (_, op) in block.definitions) {
-      if (op is CallAddress) refuse('calls an address');
       if (op is CallDirect && !called.contains(own(op.target))) {
         refuse('calls ${op.target.name}');
       }

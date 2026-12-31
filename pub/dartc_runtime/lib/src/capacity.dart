@@ -7,33 +7,19 @@ const _sysctl = Declaration(library: 'libc', name: 'sysctl');
 const clockTime = Declaration(library: 'libc', name: 'clock_gettime');
 const _capacity = Declaration(library: 'dartc:runtime', name: 'capacity');
 
-/// Work changes every batch. The load average changes over seconds, and
-/// even asking for online CPUs can open a file on Linux. Only the owner
-/// samples the host, at most once a second while the pool is in use.
-(WordBlock, ValueId) _sampleCapacity(
-  WordBuilder f,
-  WordBlock own,
-  ValueId pool,
-  Host host,
-) {
-  final sample = f.block(), choose = f.block(1);
-  final now = _now(own, host);
-  own.fork(
-    own.less(now, own.read(pool, _nextSample)),
-    choose.edge([own.read(pool, _available)]),
-    sample.edge(),
-  );
-  final slots = sample.call(_capacity, []);
-  sample.write(pool, _available, slots);
-  sample.write(pool, _nextSample, sample.offset(now, 1000000000));
-  sample.jump(choose, [slots]);
-  return (choose, choose.parameters.single);
+/// A program that was given a number of threads takes no more of what is there.
+const _processors = Declaration(library: 'dartc:runtime', name: 'processors');
+
+LirFunction _limitCapacity(int maximum) {
+  final f = WordBuilder(_capacity), b = f.block();
+  b.end = Return(minimum(b, b.call(_processors, []), b.number(maximum)));
+  return f.finish();
 }
 
 /// Estimate extra workers separately from the running caller. Scale the
 /// CPU set by the host's share of runnable work under contention.
-LirFunction _capacityOf(Host host) {
-  final f = WordBuilder(_capacity);
+LirFunction _capacityOf(Declaration id, Host host) {
+  final f = WordBuilder(id);
   final begin = f.block();
   ValueId online() => begin.call(systemSetting, [begin.number(58)]);
   if (host == .windows) {
@@ -232,11 +218,6 @@ LirFunction sampleClock(Declaration id, int clock) {
   entry.end = Return(_nanoseconds(entry, clock));
   return f.finish();
 }
-
-/// The time the OS took to schedule a new branch matters sooner than the
-/// load average. Recheck at each split, with no global mutable history.
-ValueId _now(WordBlock block, Host host) =>
-    _nanoseconds(block, host == .darwin ? 6 : 1);
 
 ValueId _nanoseconds(WordBlock block, int clock) {
   final sample = block.add(StackSpace(16)), zero = block.number(0);

@@ -20,32 +20,19 @@ const joinThread = Declaration(library: 'libc', name: 'pthread_join');
 const abortProcess = Declaration(library: 'libc', name: 'abort');
 const onProcessExit = Declaration(library: 'libc', name: '__cxa_atexit');
 
-const _open = Declaration(library: 'dartc:runtime', name: 'openPool');
+const openPool = Declaration(library: 'dartc:runtime', name: 'openPool');
 const closePool = Declaration(library: 'dartc:runtime', name: 'closePool');
 const _grow = Declaration(library: 'dartc:runtime', name: 'growPool');
 const _trim = Declaration(library: 'dartc:runtime', name: 'trimPool');
-const _serve = Declaration(library: 'dartc:runtime', name: 'worker');
+const poolWorker = Declaration(library: 'dartc:runtime', name: 'worker');
 
 /// A process owns one pool. A C caller lends its pool only until it returns.
 const threadPool = 'dartc.pool';
 const threadMain = Declaration(library: 'dartc:runtime', name: 'threadMain');
 const threadBody = Declaration(library: 'dartc:runtime', name: 'threadBody');
 
-// pthread_mutex_t takes up to 64 bytes and pthread_cond_t 48 on these ABIs.
-// One mutex at the base protects all fields, including worker retirement.
-const _ready = 64, _done = 112;
-const _opened = 160, _closing = 168, _busy = 176;
-const _head = 184, _live = 192;
-const _batch = 200, _unclaimed = 208, _outstanding = 216, _stripes = 224;
-const _permits = 232, _nextSample = 240, _available = 248;
-const threadPoolBytes = 256;
-
-// Joinable workers in reverse creation order.
-const _owner = 0,
-    _link = 8,
-    workerHandle = 16,
-    _retire = 24,
-    workerNodeBytes = 32;
+const threadPoolBytes = 8 * poolWords;
+const workerHandle = workerPlace, workerNodeBytes = workerBytes;
 
 extension WordCode on WordBlock {
   ValueId read(ValueId base, int at) => add(LoadWord(base, .word, at));
@@ -79,7 +66,7 @@ LirFunction threadEntry(
   final f = WordBuilder(threadMain), start = f.block(2);
   final pool = start.data(threadPool);
   if (host.hasOwnServices) {
-    start.call(_open, [pool]);
+    start.call(openPool, [pool]);
     final status = start.call(threadBody, start.parameters);
     start.call(closePool, [pool]);
     start.end = Return(status);
@@ -89,182 +76,8 @@ LirFunction threadEntry(
   final close = start.data(symbol(closePool));
   final status = start.status(onProcessExit, [close, pool, start.number(0)]);
   start.branch(status, main, open);
-  open.call(_open, [pool]);
+  open.call(openPool, [pool]);
   open.jump(main);
   main.end = Return(main.call(threadBody, start.parameters));
-  return f.finish();
-}
-
-LirFunction _openPool(Host host) {
-  final f = WordBuilder(_open), start = f.block(1);
-  final pool = start.parameters.single, zero = start.number(0);
-  if (host.hasOwnServices) {
-    // An unlocked lock and two empty waiter lists own no resources.
-    for (final field in [
-      0,
-      _ready,
-      _done,
-      _closing,
-      _busy,
-      _head,
-      _live,
-      _unclaimed,
-    ]) {
-      start.write(pool, field, zero);
-    }
-    final one = start.number(1);
-    start.write(pool, _opened, one);
-    start.end = Return(one);
-    return f.finish();
-  }
-  final work = f.block(), done = f.block(), init = f.block();
-  final dropWork = f.block(), dropLock = f.block(), fail = f.block();
-  start.write(pool, _opened, zero);
-  start.branch(start.status(_mutexInit, [pool, zero]), fail, work);
-  final ready = work.offset(pool, _ready);
-  work.branch(work.status(_condInit, [ready, zero]), dropLock, done);
-  done.branch(
-    done.status(_condInit, [done.offset(pool, _done), zero]),
-    dropWork,
-    init,
-  );
-  for (final field in [_closing, _busy, _head, _live, _unclaimed]) {
-    init.write(pool, field, zero);
-  }
-  final one = init.number(1);
-  init.write(pool, _opened, one);
-  init.end = Return(one);
-  dropWork.call(_condDestroy, [ready]);
-  dropWork.jump(dropLock);
-  dropLock.call(_mutexDestroy, [pool]);
-  dropLock.jump(fail);
-  fail.end = Return(zero);
-  return f.finish();
-}
-
-/// Join idle workers. Process termination must not wait for a computation
-/// still running in another isolate. A returning C call always owns its pool.
-LirFunction _closePool(bool persistent, Host host) {
-  final f = WordBuilder(closePool), start = f.block(1);
-  final stop = f.block(),
-      shutdown = f.block(),
-      unlock = f.block(),
-      done = f.block();
-  final pool = start.parameters.single, zero = start.number(0);
-  start.branch(start.read(pool, _opened), stop, done);
-  stop.lock(pool);
-  stop.write(pool, _closing, stop.number(1));
-  stop.branch(stop.read(pool, _busy), unlock, shutdown);
-  shutdown.call(_trim, [pool, zero]);
-  shutdown.jump(unlock);
-  unlock.unlock(pool);
-  // The process lock stays valid for concurrent callers until process exit.
-  if (!persistent && host == .darwin) {
-    unlock.call(_condDestroy, [unlock.offset(pool, _done)]);
-    unlock.call(_condDestroy, [unlock.offset(pool, _ready)]);
-    unlock.call(_mutexDestroy, [pool]);
-  }
-  unlock.jump(done);
-  done.end = Return(zero);
-  return f.finish();
-}
-
-/// Grow only while there is useful work. On a failed start the owner
-/// still has every item, and can run them all without publishing the batch.
-LirFunction _growPool(String entry, Host host, int launchNanos) {
-  final f = WordBuilder(_grow), start = f.block(2);
-  final check = f.block(1), allocate = f.block(), spawn = f.block();
-  final add = f.block(), release = f.block(), done = f.block();
-  final [pool, target] = start.parameters;
-  final zero = start.number(0);
-  start.jump(check, [target]);
-  final limit = check.parameters.single;
-  final live = check.read(pool, _live);
-  check.branch(check.less(live, limit), allocate, done);
-  final kernel = host == .linux;
-  final node = kernel
-      ? allocate.call(mapWorker, [])
-      : allocate.call(nativeAllocate, [allocate.number(workerNodeBytes)]);
-  allocate.branch(node, spawn, done);
-  spawn.write(node, _owner, pool);
-  spawn.write(node, _link, spawn.read(pool, _head));
-  spawn.write(node, _retire, zero);
-  final before = _now(spawn, host);
-  final status = spawn.status(kernel ? startWorker : createThread, [
-    if (!kernel) ...[spawn.offset(node, workerHandle), zero],
-    spawn.data(entry),
-    node,
-  ]);
-  spawn.branch(status, release, add);
-  release.call(kernel ? unmapWorker : nativeFree, [node]);
-  release.jump(done);
-  add.write(pool, _head, node);
-  final count = add.offset(live, 1);
-  add.write(pool, _live, count);
-  final slow = add.less(add.offset(before, launchNanos), _now(add, host));
-  // A slow start ends this expansion.
-  add.jump(check, [add.choose(slow, zero, limit)]);
-  done.end = Return(done.read(pool, _live));
-  return f.finish();
-}
-
-/// Mark all departing workers under the mutex, then join without holding
-/// it. Only the batch owner can resize, and no slice is outstanding here.
-LirFunction _trimPool(Host host) {
-  final f = WordBuilder(_trim), start = f.block(2);
-  final mark = f.block(2), stop = f.block(), signal = f.block();
-  final join = f.block(1), release = f.block(), failed = f.block();
-  final lock = f.block(), done = f.block();
-  final [pool, keep] = start.parameters;
-  final live = start.read(pool, _live), head = start.read(pool, _head);
-  final zero = start.number(0);
-  start.fork(start.less(keep, live), mark.edge([head, live]), done.edge());
-  final [node, count] = mark.parameters;
-  mark.branch(mark.less(keep, count), stop, signal);
-  stop.write(node, _retire, stop.number(1));
-  stop.jump(mark, [stop.read(node, _link), stop.offset(count, -1)]);
-  signal.write(pool, _head, node);
-  signal.write(pool, _live, count);
-  signal.wake(pool, _ready, limit: host == .linux ? live : null);
-  signal.unlock(pool);
-  signal.jump(join, [head]);
-  final worker = join.parameters.single;
-  final kernel = host == .linux;
-  final error = kernel
-      ? join.status(joinWorker, [worker])
-      : join.status(joinThread, [join.read(worker, workerHandle), zero]);
-  join.branch(error, failed, release);
-  failed.end = Return(failed.call(abortProcess, []));
-  final next = release.read(worker, _link);
-  release.call(kernel ? unmapWorker : nativeFree, [worker]);
-  release.fork(release.equal(next, node), lock.edge(), join.edge([next]));
-  lock.lock(pool);
-  lock.jump(done);
-  done.end = Return(zero);
-  return f.finish();
-}
-
-/// Waiting workers keep no reference to caller memory across batches.
-LirFunction _workerLoop() {
-  final f = WordBuilder(_serve), start = f.block(1);
-  final check = f.block(),
-      ready = f.block(),
-      admit = f.block(),
-      wait = f.block();
-  final run = f.block(), exit = f.block();
-  final node = start.parameters.single, pool = start.read(node, _owner);
-  start.lock(pool);
-  start.jump(check);
-  check.branch(check.read(node, _retire), exit, ready);
-  ready.branch(ready.read(pool, _unclaimed), admit, wait);
-  final permits = admit.read(pool, _permits);
-  admit.branch(permits, run, wait);
-  wait.wait(pool, _ready);
-  wait.jump(check);
-  run.write(pool, _permits, run.offset(permits, -1));
-  run.call(_drain, [pool]);
-  run.jump(check);
-  exit.unlock(pool);
-  exit.end = Return(exit.number(0));
   return f.finish();
 }
