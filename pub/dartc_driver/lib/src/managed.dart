@@ -83,12 +83,7 @@ final class _ManagedHeap(
       modules: modules,
       threads: _plan.large ? tracers : null,
     );
-    assert(
-      _verifiedHeap([
-        ...functions,
-        if (calls.contains(growStorage)) growingService(),
-      ], pages),
-    );
+    assert(_verifiedHeap(functions, pages));
     final bodies = {for (final f in functions) f.declaration: f};
     final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
@@ -115,6 +110,7 @@ final class _ManagedHeap(
 
 final _requests = {
   for (final service in heapServices.keys) _serviceSymbol(service),
+  for (final service in _writtenFunctions) _serviceSymbol(service),
   linuxOnlineFile,
   heapState,
 };
@@ -204,27 +200,27 @@ _ProgramImage _assembleProgram(
   bool hostLinked = false,
   _Split? split,
   MarkingThreads? tracers,
+  required List<Uint8List> runtime,
 }) {
   final fragments = code.fragments;
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
   final isa = isaOf(target), mover = _mover(fragments);
+  String symbolOf(Declaration id) =>
+      _few(target, id, linked: hostLinked) ??
+      (id == moveBytes ? mover : _serviceSymbol(id));
   Fragment compiled(LirFunction service) => _compileService(
     target,
     service,
     code.imports,
-    (id) =>
-        _few(target, id, linked: hostLinked) ??
-        (id == moveBytes ? mover : _serviceSymbol(id)),
+    symbolOf,
     isolated: isolated,
     hostLinked: hostLinked,
   );
-  // It keeps a reference while it allocates, which the frames have to tell.
-  Set<String> requested() => _requested(isa, all, code.imports);
-  if (requested().contains(_serviceSymbol(growStorage))) {
-    fragments.add(compiled(growingService()));
-  }
-  final uses = _frameUses(all), used = requested();
+  final used = _requested(isa, all, code.imports);
+  // They keep references while they allocate, which the frames have to tell.
+  _addRuntime(code, runtime, used, symbolOf);
+  final uses = _frameUses(all);
   final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
   final services = [
@@ -373,4 +369,14 @@ void _addIsolates(
     }
     code.fragments.addAll(services);
   }
+}
+
+FrameUses _frameUses(Iterable<Fragment> functions) {
+  final uses = FrameUses();
+  for (final f in functions) {
+    for (final p in f.safepoints) {
+      uses.include(p.slots, p.registers, p.saved);
+    }
+  }
+  return uses;
 }

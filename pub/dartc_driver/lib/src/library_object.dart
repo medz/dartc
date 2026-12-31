@@ -335,10 +335,7 @@ extension on _Codegen {
             globals: bindings.roots,
           ),
           release: _releaseSymbol,
-          // A process has at most 512 GiB there, for the heaps of all threads.
-          space: plan.isPerThread && target.system.isMobile
-              ? const HeapSpace(30)
-              : const HeapSpace(),
+          space: _libraryUse(isPerThread: plan.isPerThread).space,
         );
 
   NativeObject _libraryObject(
@@ -347,6 +344,7 @@ extension on _Codegen {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
     required bool collectsAlways,
+    required List<Uint8List> runtime,
   }) {
     final isolates = entries.plan.isolates;
     final isolated = isolates?.offsets ?? const <String, int>{};
@@ -367,6 +365,7 @@ extension on _Codegen {
       heap: heap,
       hostLinked: true,
       isolated: isolated,
+      runtime: runtime,
     );
     final initial = isolates == null
         ? (bindings.length > 0 ? bindings.storage() : null)

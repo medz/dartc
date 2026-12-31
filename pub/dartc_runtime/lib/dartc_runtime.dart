@@ -11,6 +11,8 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
+import 'src/heap_words.dart';
+
 part 'src/access.dart';
 part 'src/arena.dart';
 part 'src/barrier.dart';
@@ -35,7 +37,6 @@ part 'src/overflow.dart';
 part 'src/peaks.dart';
 part 'src/pool.dart';
 part 'src/process_end.dart';
-part 'src/release.dart';
 part 'src/settling.dart';
 part 'src/shared_tracer.dart';
 part 'src/sharing.dart';

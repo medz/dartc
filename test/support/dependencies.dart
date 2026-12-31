@@ -67,6 +67,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/mir.dart',
     'dartc_ir/program.dart',
     'dartc_ir/ssa.dart',
+    'dartc_ir/tags.dart',
     'dartc_syntax/dartc_syntax.dart',
   },
   'dartc_hooks': {
@@ -123,8 +124,11 @@ const _imports = <String, Set<String>>{
     'dartc_ir/lir.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_ir/tags.dart',
     'dartc_ir/verify.dart',
     'dartc_ir/word_builder.dart',
+    // What the functions in Dart ask of the machine.
+    'dartc_libraries/primitives.dart',
   },
   'dartc_sources': {
     'dartc/compiler_api.dart',
