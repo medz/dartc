@@ -6,6 +6,7 @@ import 'package:dartc_packages/yaml.dart';
 import 'fetched.dart';
 import 'init.dart';
 import 'options.dart';
+import 'renamed_pubspec.dart';
 
 /// The program that makes a project if [given] names a package as the template,
 /// or null if that is a place. Asks before it runs for the first time, as who
@@ -129,9 +130,11 @@ void _copy(Directory from, Directory to, String old, String name) {
       final text = copy.readAsStringSync();
       var made = _renamed(text, old, name);
       if (path.contains(RegExp(r'\bpubspec\w*\.yaml$'))) {
-        made = _renamedKeys(made, old, name);
+        final isOwn = path.startsWith('pubspec');
+        made = renamedPubspec(made, old, name, isOwn: isOwn);
+        // The workspace that it was in stays behind.
+        if (isOwn) made = made.replaceFirstMapped(_resolution, (m) => m[1]!);
       }
-      if (path.startsWith('pubspec')) made = _renamedPackage(made, old, name);
       if (made != text) copy.writeAsStringSync(made);
     }
   }
@@ -167,30 +170,8 @@ String _renamed(String text, String old, String name) => text
     )
     .replaceAll('package:$old/', 'package:$name/');
 
-/// The [text] of a `pubspec.yaml` with [name] for the key [old], as an example
-/// has it that depends on the package.
-String _renamedKeys(String text, String old, String name) =>
-    text.replaceAllMapped(
-      RegExp('(^[ \\t]+|[{,]\\s*)(["\']?)$old(?=\\2\\s*:)', multiLine: true),
-      (match) => '${match[1]}${match[2]}$name',
-    );
-
-/// The [text] of the `pubspec.yaml` of the package [old], or of what stands in
-/// for it, for that called [name].
-String _renamedPackage(String text, String old, String name) => text
-    // The workspace that it was in stays behind.
-    .replaceFirstMapped(
-      RegExp(
-        r"""(^|[{,]\s*)["']?resolution["']?\s*:\s*["']?workspace["']?[ \t]*,?\r?\n?""",
-        multiLine: true,
-      ),
-      (match) => match[1]!,
-    )
-    .replaceAllMapped(
-      RegExp(
-        '(?:^|[{,]\\s*)["\']?(?:name["\']?\\s*:\\s*["\']?$old\\b|'
-        'executables["\']?\\s*:(?:\\s*\\{[^}]*\\}|.*(?:\\r?\\n[ \\t].*)*))',
-        multiLine: true,
-      ),
-      (match) => match[0]!.replaceAll(RegExp('(?<!-)\\b$old\\b(?!-)'), name),
-    );
+/// The line or entry that says that a package belongs to a workspace.
+final _resolution = RegExp(
+  r"""(^|[{,]\s*)["']?resolution["']?\s*:\s*["']?workspace["']?[ \t]*,?\r?\n?""",
+  multiLine: true,
+);

@@ -214,4 +214,8 @@ Future<void> _generated() async {
   // It is known now, and only in that version.
   expect((await dartc(['create', 'site', 'blog'])).$1, 0);
   expect((await dartc(['create', 'site@1.0.0', 'blog'])).$1, 64);
+  // Another server can have another package by this name.
+  final elsewhere = {'PUB_HOSTED_URL': '$url/other'};
+  final other = await dartc(['create', 'site', 'blog'], environment: elsewhere);
+  expect(other.$1, 64);
 }
