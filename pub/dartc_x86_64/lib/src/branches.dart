@@ -214,7 +214,7 @@ extension on _Emitter {
     if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
     if (op case AndI64(:final left, :final right)) {
       final input = _read(left, _tmp);
-      if (_immediate(right) case final mask?) {
+      if (_mask(right) case final mask?) {
         _testMask(input, mask);
       } else if (_shift(alloc.constants[right]) case final bit?) {
         // BT puts the bit in the carry.
@@ -237,8 +237,8 @@ extension on _Emitter {
     return null;
   }
 
-  /// Whether this compared a zero extended word in memory, such as a class
-  /// tag, with a constant for the branch.
+  /// Whether this compared a word in memory, such as a class tag, with a constant
+  /// for the branch.
   bool _tagTest(
     ValueId id,
     AccessWidth width,
@@ -248,7 +248,7 @@ extension on _Emitter {
     int i,
   ) {
     if (alloc.comparisons[condition] case EqualI64(:final left, :final right)
-        when width == .word32 &&
+        when (width == .word32 || width == .word) &&
             (left == id || right == id) &&
             ops.last.$1 == condition &&
             ops
@@ -256,8 +256,10 @@ extension on _Emitter {
                 .take(ops.length - i - 2)
                 .every((d) => d.$2 is ConstI64)) {
       final bits = alloc.constants[left == id ? right : left];
-      if (bits == null || bits < 0 || bits > 0x7fffffff) return false;
-      a._compareToWord(source, bits);
+      if (bits == null || !X64Assembler.isImmediate(bits)) return false;
+      // The narrow one is zero extended.
+      if (width == .word32 && bits < 0) return false;
+      a._compareToWord(source, bits, narrow: width == .word32);
       return true;
     }
     return false;

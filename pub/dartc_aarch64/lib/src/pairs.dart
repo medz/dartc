@@ -1,5 +1,8 @@
 part of 'emitter.dart';
 
+/// In place of a bit that a branch tests: all of the low half.
+const _lowHalf = -1;
+
 extension on FunctionEmitter {
   /// Stores and selects accept XZR without materializing zero.
   int _wordRegister(ValueId value, [int scratch = _right]) =>
@@ -270,7 +273,7 @@ extension on FunctionEmitter {
     return false;
   }
 
-  /// The bit that an AND with a power of two just selected.
+  /// The bit that an AND with a power of two just selected, or [_lowHalf].
   (ValueId, int, int, int)? _selectedBit(
     ValueId id,
     ValueId left,
@@ -281,6 +284,7 @@ extension on FunctionEmitter {
         : (left, right);
     final bit = switch (_allocation.constants[mask]) {
       const (1 << 63) => 63,
+      0xffffffff => _lowHalf,
       final bits? => exponentOf(bits),
       null => null,
     };

@@ -104,6 +104,29 @@ void main() {
     expect(code.code.sublist(at - 2, at), [0x83, 0x3d]);
   });
 
+  test('a branch compares a word in memory with a number in place', () {
+    const id = Declaration(library: 'test', name: 'compared');
+    for (final (width, number, bytes) in [
+      (AccessWidth.word, null, [0x48, 0x83, 0x7f, 16, 0]),
+      (AccessWidth.word32, null, [0x83, 0x7f, 16, 0]),
+      (AccessWidth.word, 0, [0x48, 0x83, 0x7f, 16, 0]),
+      (AccessWidth.word, -2, [0x48, 0x83, 0x7f, 16, 0xfe]),
+      (AccessWidth.word32, 7, [0x83, 0x7f, 16, 7]),
+    ]) {
+      final f = WordBuilder(id);
+      final b = f.block(1), yes = f.block(), no = f.block();
+      final word = b.add(LoadWord(b.parameters.single, width, 16));
+      final condition = number == null
+          ? word
+          : b.add(EqualI64(word, b.number(number)));
+      b.end = Branch(condition, yes.edge(), no.edge());
+      yes.end = Return(yes.number(1));
+      no.end = Return(no.number(2));
+      final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+      expect(code.take(bytes.length), bytes);
+    }
+  });
+
   test('a branch that returns the loaded byte must retain its value', () {
     const id = Declaration(library: 'test', name: 'flag');
     final f = WordBuilder(id);
@@ -505,6 +528,7 @@ void _maskedBranch() {
   for (final (mask, bytes) in [
     (8, [0x40, 0xf6, 0xc7, 0x08, 0x74]), // TEST DIL, 8; JE
     (0x100, [0xf7, 0xc7, 0x00, 0x01, 0x00, 0x00, 0x74]), // TEST EDI, 256; JE
+    (0xffffffff, [0x85, 0xff, 0x74]), // TEST EDI, EDI; JE
     (1 << 40, [0x48, 0x0f, 0xba, 0xe7, 40, 0x73]), // BT RDI, 40; JAE
   ]) {
     for (final inverted in [false, true]) {
