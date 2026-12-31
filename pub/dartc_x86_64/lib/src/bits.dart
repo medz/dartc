@@ -105,6 +105,8 @@ extension on _Emitter {
   void _testMask(int input, int mask) {
     if (mask >= 0 && mask <= 255) {
       a.testByteImmediate(input, mask);
+    } else if (mask == _low) {
+      a.test(input, input, narrow: true);
     } else {
       // The 64-bit form sign extends its 32-bit immediate.
       a._reg(0xf7, 0, input, wide: mask < 0);
@@ -179,8 +181,10 @@ extension on _Emitter {
     List<(ValueId, WordOp)> ops,
     int i,
   ) {
-    if (width == .byte && i + 1 == ops.length && condition == id) {
-      a._compareToZero(source, byte: true);
+    if (width != .half && i + 1 == ops.length && condition == id) {
+      width == .word
+          ? a._compareToWord(source, 0, narrow: false)
+          : a._compareToZero(source, byte: width == .byte);
       return .notEqual;
     }
     if (_tagTest(id, width, source, condition, ops, i)) return .equal;

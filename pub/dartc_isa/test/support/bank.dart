@@ -12,5 +12,6 @@ final bank = RegisterFile(
   resultArea: 4,
   context: 1,
   wordResults: [0],
+  exchange: (changes: 5, kept: {}, inPlace: false),
   floatingResults: [],
 );

@@ -30,6 +30,8 @@ void main() {
     }
   });
 
+  test('a branch tests the low half of a word without a mask', _half);
+
   test('choices by one comparison read the flags it left', _choices);
 
   test('an int becomes 2n+1 in two sums, and the first tells if it fits', _tag);
@@ -167,4 +169,26 @@ void _tag() {
   expect(data.getUint32(4, .little), 0x91000400);
   // B.VC or B.VS.
   expect(data.getUint32(8, .little) & 0xff00001e, 0x54000006);
+}
+
+void _half() {
+  const id = Declaration(library: 'test', name: 'half');
+  const v = ValueId.new, b = BlockId.new;
+  final code = compileFunction(
+    LirFunction(id, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), ConstI64(0xffffffff)), (v(3), AndI64(v(0), v(2)))],
+        Branch(v(3), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [], Return(v(0))),
+      BasicBlock(b(2), [], [], Return(v(1))),
+    ]),
+    id.name,
+    (d) => d.name,
+  ).code;
+  final word = ByteData.sublistView(code).getUint32(0, .little);
+  // CBZ or CBNZ of W0.
+  expect(word & 0xfe00001f, 0x34000000);
 }

@@ -72,8 +72,13 @@ extension on FunctionEmitter {
         return branchIf(expected ? holds : holds.inverse, distance);
       }
       final set = expected != (zero != null);
-      return position == null
-          ? branchIfZero(tested, distance, ifNonzero: set)
+      return position == null || position == _lowHalf
+          ? branchIfZero(
+              tested,
+              distance,
+              ifNonzero: set,
+              narrow: position != null,
+            )
           : branchOnBit(tested, position, distance, set: set);
     }
 
@@ -84,7 +89,7 @@ extension on FunctionEmitter {
       } else {
         _fixup(
           label,
-          position == null ? 19 : 14,
+          position == null || position == _lowHalf ? 19 : 14,
           (distance) => branchOn(expected, distance),
         );
       }
@@ -186,8 +191,8 @@ extension on FunctionEmitter {
     return false;
   }
 
-  /// The register and the bit of it that [id] holds, which a branch tests in
-  /// place of the instruction that selects it.
+  /// The register and the bit of it that [id] holds, or [_lowHalf], which a
+  /// branch tests in place of the instruction that selects it.
   (int, int)? _takeBit(ValueId id) {
     if (_bitSource case (final value, final word, final register, final bit)
         when value == id && word == _words.length - 1) {

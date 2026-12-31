@@ -5,6 +5,7 @@ part of '../dartc_driver.dart';
 const _writtenFunctions = [
   ...poolFunctions,
   ...isolateFunctions,
+  lookupFrame,
   growStorage,
   releaseStorage,
   joinStrings,
@@ -229,6 +230,19 @@ void _addRuntime(
     final added = Fragment.unpack(packed, named);
     code.fragments.add(added);
     used.addAll(added.relocations.map((r) => r.symbol));
+  }
+}
+
+/// Adds [services] to [code] with what only they use of the [runtime].
+void _addServices(
+  _CompiledCode code,
+  List<Uint8List> runtime,
+  List<Fragment> services,
+  String Function(Declaration) symbolOf,
+) {
+  code.fragments.addAll(services);
+  if (_enters(services, lookupFrame)) {
+    _addRuntime(code, runtime, {_serviceSymbol(lookupFrame)}, symbolOf);
   }
 }
 

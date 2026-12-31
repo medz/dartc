@@ -219,6 +219,60 @@ void loop() {
 /// A variable is only promoted to a type below the one it has.
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L172-L196)
 void _testDynamic() => expectRules('''
+T same<T>(Object? value) => value as T;
+T bounded<T extends Object?>(Object? value) => value as T;
+void arguments(
+  T Function<T>(int) free,
+  T Function<T extends Object?>(int) bound,
+) {
+  free(1).length;
+  bound(1).length; //! no member 'length' on Object?
+  same(1).length;
+  bounded(1).length; //! no member 'length' on Object?
+  (1 > 2 ? same : bounded)(1);
+  free = bound;
+  bound = free;
+}
+void less<T, U extends T>() {}
+void more<T, U extends Object>() {}
+void joined(bool flag) {
+  final either = flag ? less : more;
+  either.call;
+}
+void use<R>(void Function(R Function<T extends Object?>()) f) {}
+void used() => use((g) {
+  Object? Function<T extends Object?>() h = g;
+});
+abstract class Bound {
+  T make<T extends Object?>();
+}
+abstract class Top {
+  T make<T extends dynamic>();
+}
+abstract class Both implements Bound, Top {}
+abstract class Other implements Top, Bound {}
+void merged(Both one, Other other) {
+  one.make().length; //! no member 'length' on Object?
+  other.make().length; //! no member 'length' on Object?
+}
+abstract class Outer<S> {
+  T make<T extends S>();
+  T other<T extends S?>();
+  T free<T>();
+}
+void substituted(Outer<Object?> one, Outer<Object> two) {
+  one.make().length; //! no member 'length' on Object?
+  one.other().length; //! no member 'length' on Object?
+  two.other().length; //! no member 'length' on Object?
+  one.make<int>().isEven;
+  one.free().length;
+  T Function<T>() free = one.make;
+  free = one.free;
+}
+typedef Maker<S> = T Function<T extends S>();
+void named(Maker<Object?> make) {
+  make().length; //! no member 'length' on Object?
+}
 void dynamics(dynamic value, Object? other) {
   if (value is Object?) {}
   value = other;

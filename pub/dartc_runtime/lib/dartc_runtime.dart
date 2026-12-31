@@ -71,7 +71,7 @@ final heapServices = {
   rememberElement: 2,
   growStorage: 6,
   releaseStorage: 1,
-  _lookupFrame: 1,
+  lookupFrame: 2,
   inArena: 1,
   wordOfReference: 1,
   referenceOfWord: 1,

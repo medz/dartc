@@ -60,7 +60,7 @@ final class TypeTexts(
     final variables = [
       for (var i = 0; i < count; i++)
         switch (of(shape.bound(i))) {
-          'Object?' => _boundName(level, i),
+          'Object?' || 'Object??' => _boundName(level, i),
           final bound => '${_boundName(level, i)} extends $bound',
         },
     ];

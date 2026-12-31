@@ -40,7 +40,15 @@ extension on RegisterAllocation {
 
   /// The registers that [value] can have. The conventions of C preserve no more
   /// than the lower half of lanes everywhere, so a call leaves them in slots.
-  List<int> _poolOf(ValueId value) => switch ((
+  List<int> _poolOf(ValueId value) => switch (_warmCalls?[value]) {
+    null => _bankOf(value),
+    final calls => [
+      for (final r in _bankOf(value))
+        if (calls.every((call) => registers.leaves(call, value, r))) r,
+    ],
+  };
+
+  List<int> _bankOf(ValueId value) => switch ((
     crosses: _preserve.contains(value),
     floating: doubles.contains(value),
   )) {
@@ -316,6 +324,11 @@ final class RegisterFile({
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
 
+  /// What [compareExchange] does to registers: how many it can change, as
+  /// [CallSignature.changes] counts them, which arguments it leaves as they
+  /// are, and whether its instructions always stand in the place of the call.
+  required final ({int changes, Set<int> kept, bool inPlace}) exchange,
+
   /// Most operations write their result over an operand.
   final bool overwrites = false,
 }) {
@@ -335,6 +348,7 @@ final class RegisterFile({
       wordResults: wordResults,
       floatingResults: const [],
       memoryArithmetic: memoryArithmetic,
+      exchange: exchange,
       homeWords: homeWords,
     );
   }
@@ -349,6 +363,27 @@ final class RegisterFile({
         final count? => !words.take(count).contains(register),
         null => false,
       };
+
+  /// Whether [op] leaves the function for another, which takes a frame.
+  bool links(WordOp op) =>
+      op is CallOp && !(exchange.inPlace && _exchanges(op));
+
+  /// Whether the call [op] leaves [value] in [register].
+  bool leaves(CallOp op, ValueId value, int register) {
+    if (keepsAny(op, register)) return true;
+    if (!_exchanges(op)) return false;
+    final argument = wordArguments.indexOf(register);
+    return exchange.kept.contains(argument) && op.arguments[argument] == value;
+  }
+
+  /// Whether the call [op] leaves [register] whatever it has.
+  bool keepsAny(CallOp op, int register) => keeps(
+    register,
+    _exchanges(op) ? .new(changes: exchange.changes) : _signatureOf(op),
+  );
+
+  /// Whether the callee of [op] changes less than the convention of C allows.
+  bool spares(CallOp op) => _exchanges(op) || _signatureOf(op).changes != null;
 
   /// The operands of [op] in whose register its result takes no move.
   List<ValueId> overwritten(WordOp op) => switch (op) {

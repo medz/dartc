@@ -507,6 +507,9 @@ final class _Emitter(
     _ => null,
   };
 
+  /// A constant that TEST can take.
+  int? _mask(ValueId id) => alloc.constants[id] == _low ? _low : _immediate(id);
+
   void _boolean(int d, X64Condition condition) {
     a
       ..setByte(d, condition)
