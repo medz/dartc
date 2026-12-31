@@ -148,13 +148,7 @@ abstract base class _Settling(
         kept.choose(
           kept.less(live, threshold),
           stressesCollector
-              ? kept.seldom(
-                  kept.sum(
-                    kept.read(heap, _granted),
-                    kept.read(heap, heapSpent),
-                  ),
-                  2,
-                )
+              ? kept.seldom(kept.grantedSoFar(heap), 2)
               : kept.number(0),
           kept.less(current, wanted),
         ),

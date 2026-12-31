@@ -55,6 +55,10 @@ const youngCursor = _cursor, youngLimit = _limit;
 const youngGrant = heapGrant;
 
 extension on WordBlock {
+  /// What the program was granted before the grant in use.
+  ValueId grantedSoFar(ValueId heap) =>
+      sum(read(heap, _granted), read(heap, heapSpent));
+
   /// Tells the array that is waiting for it that memory from [end] on is new.
   /// What a larger arena had may still hold what was there.
   void adds(ValueId heap, ValueId end) {

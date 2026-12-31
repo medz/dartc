@@ -45,7 +45,7 @@ extension on _Settling {
     final settled = f.block(), fewer = f.block(), stay = f.block();
     final next = f.block(2);
     final used = b.distance(b.read(heap, _idle), current);
-    final granted = b.sum(b.read(heap, _granted), b.read(heap, heapSpent));
+    final granted = b.grantedSoFar(heap);
     b.write(heap, _granted, granted);
     final largest = b.larger(b.read(heap, _largest), current);
     b.write(heap, _largest, largest);
