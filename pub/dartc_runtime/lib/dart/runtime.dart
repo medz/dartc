@@ -11,6 +11,9 @@ import 'package:dartc_ir/tags.dart';
 import 'package:dartc_libraries/primitives.dart';
 
 import '../src/heap_words.dart';
+import '../src/pool_words.dart';
+
+part 'threads.dart';
 
 /// The address of the first element of [array].
 external int payloadOf(HeapObject array);
@@ -18,6 +21,15 @@ external int payloadOf(HeapObject array);
 /// Moves [count] bytes between addresses that do not overlap.
 external void moveBytes(int to, int from, int count);
 external void fillBytes(int at, int byte, int count);
+
+/// The address of [count] words in the frame of the function.
+external int stackWords(int count);
+
+/// [value], which is not negative, divided by [by], which is not zero.
+external int quotient(int value, int by);
+
+/// Calls the code at [address], which neither throws nor makes an object.
+external int callWith(int address, int argument);
 
 external HeapObject allocateUnset(int count, int tag);
 external HeapObject allocateReferences(int count, int tag);

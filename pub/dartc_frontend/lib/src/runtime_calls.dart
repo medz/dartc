@@ -1,5 +1,8 @@
 part of '../dartc_frontend.dart';
 
+/// The functions of the runtime take words where those of C do.
+const _takesWord = ForeignPrototype([_wordOfC], _wordOfC, 0, leaf: true);
+
 /// What the runtime itself declares without a body.
 extension on _Builder {
   _Typed _callRuntime(ExecutableElement target, List<_Typed> args) {
@@ -10,8 +13,18 @@ extension on _Builder {
       'moveBytes' => _command(
         CopySpan(_null.word, word(0), _null.word, word(1), word(2)),
       ),
+      'stackWords' => _integer(_define(NewCells(_constantOf(word(0))!))),
+      'quotient' => _integer(
+        _define(IntQuotient(word(0), word(1), natural: true)),
+      ),
+      'callWith' => _integer(
+        _define(ForeignCall(word(0), _takesWord, [word(1)])),
+      ),
       'fillBytes' => _command(FillSpan(_null.word, word(0), word(2), word(1))),
-      _ when args.isEmpty => _integer(_define(FunctionReference(id))),
+      'heapState' ||
+      'heapLayouts' ||
+      'threadPool' ||
+      'workerCode' => _integer(_define(FunctionReference(id))),
       _ => _calling(id, args, _declared(target.returnType)!),
     };
   }

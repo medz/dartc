@@ -26,13 +26,13 @@ List<LirFunction> transferServices(
   serial.end = Return(serial.call(moveBytes, [to, from, count]));
 
   final table = split.add(StackSpace(8)),
-      job = split.add(StackSpace(_args + 16));
+      job = split.add(StackSpace(jobArguments + 16));
   final one = split.number(1);
   split.write(table, 0, job);
-  split.write(job, _action, split.data(symbol(_copyRange)));
-  split.write(job, _upper, count);
-  split.write(job, _args, to);
-  split.write(job, _args + 8, from);
+  split.write(job, 0, split.data(symbol(_copyRange)));
+  split.write(job, jobUpper, count);
+  split.write(job, jobArguments, to);
+  split.write(job, jobArguments + 8, from);
   split.call(runRanges, [table, one, one, split.number(grain)]);
   split.end = Return(to);
   return [f.finish(), _transferRange()];
@@ -41,11 +41,11 @@ List<LirFunction> transferServices(
 LirFunction _transferRange() {
   final f = WordBuilder(_copyRange), b = f.block(1);
   final range = b.parameters.single;
-  final context = b.read(range, _context);
-  final first = b.read(range, _first), past = b.read(range, _past);
+  final context = b.read(range, 0);
+  final first = b.read(range, rangeFirst), past = b.read(range, rangePast);
   b.call(moveBytes, [
-    b.sum(b.read(context, _args), first),
-    b.sum(b.read(context, _args + 8), first),
+    b.sum(b.read(context, jobArguments), first),
+    b.sum(b.read(context, jobArguments + 8), first),
     b.minus(past, first),
   ]);
   b.end = Return(b.number(0));
@@ -62,11 +62,11 @@ LirFunction tripService() {
   final check = f.block(1), next = f.block(), divide = f.block();
   final alone = f.block();
   final [job, addresses, grain] = start.parameters;
-  start.jump(check, [start.offset(job, _args)]);
+  start.jump(check, [start.offset(job, jobArguments)]);
   final at = check.parameters.single;
   check.branch(check.call(inArena, [check.read(at, 0)]), next, alone);
   final end = next.sum(
-    next.offset(job, _args - 8),
+    next.offset(job, jobArguments - 8),
     next.times(addresses, next.number(8)),
   );
   next.fork(

@@ -374,7 +374,7 @@ of work qualify:
   exception or a call that nobody knows ends the group.
 - A helper never touches the heap. It gets numbers, or addresses of elements that
   the caller keeps alive, and the caller waits until all are done.
-- The [pool](pub/dartc_runtime/lib/src/pool.dart) has no more threads than the work,
+- The [pool](pub/dartc_runtime/lib/dart/threads.dart) has no more threads than the work,
   the free processors and `--threads` allow. The caller always works too, and does
   all alone if no helper starts.
 - A program without such work has no code for threads.
