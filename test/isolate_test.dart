@@ -63,6 +63,13 @@ void main() {
     );
   });
 
+  test('isolates share memory outside of their heaps', () async {
+    await expectRuns(
+      await buildByCommand('test/isolates/memory.dart'),
+      output: '(240000, 80000, -80000)\n[0, 0]\n[0, 0]\n(7, true)\n',
+    );
+  });
+
   test('messages to an isolate that has ended reach no other', () async {
     await expectRuns(await buildByCommand('test/isolates/late.dart'));
   });

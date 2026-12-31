@@ -26,6 +26,7 @@ extension on _Lowering {
     ReadSpan() => _readSpan(op),
     WriteSpan() => _writeSpan(op),
     ReadShared(:final address) => AcquireWord(address),
+    WriteShared(:final address, :final value) => ReleaseWord(address, value),
     CopySpan(:final owner, :final sourceOwner)
         when (_bounds.literal(op.count) ?? _inlineBytes + 1) <= _inlineBytes =>
       _copyInline(op, [owner, sourceOwner]),

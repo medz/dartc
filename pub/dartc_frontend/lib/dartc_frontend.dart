@@ -38,6 +38,7 @@ part 'src/lanes.dart';
 part 'src/libraries.dart';
 part 'src/library_ends.dart';
 part 'src/primitives.dart';
+part 'src/memory.dart';
 part 'src/reasons.dart';
 part 'src/values.dart';
 part 'src/representation.dart';
