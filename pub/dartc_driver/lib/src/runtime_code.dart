@@ -225,14 +225,14 @@ void _addRuntime(
   // Where they were compiled, nothing told what moves and fills the bytes of
   // this program, or what a library has.
   String named(String symbol) {
-    if (hosts[symbol] case final service?) return service;
+    final service = hosts[symbol] ?? symbol;
     for (final id in const [moveBytes, fillBytes]) {
-      if (symbol != id.name) continue;
-      code.imports.add(symbol);
+      if (service != id.name) continue;
+      code.imports.add(service);
       return symbolOf(id);
     }
-    if (_systemCalls.contains(symbol)) code.imports.add(symbol);
-    return symbol;
+    if (_systemCalls.contains(service)) code.imports.add(service);
+    return service;
   }
 
   // What starts and ends a program names these, and is made after this.
