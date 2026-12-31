@@ -339,7 +339,12 @@ extension on _Emitter {
         a.lea(d, Memory(base, index: _other));
       }
     } else {
-      _multiply(_other, left, right);
+      if (_shift(alloc.constants[right]) case final shift?) {
+        _copy(_other, _read(left, _other));
+        a.shiftImmediate(.shl, _other, shift);
+      } else {
+        _multiply(_other, left, right);
+      }
       _into(d, from);
       a.binary(.sub, d, _other);
     }

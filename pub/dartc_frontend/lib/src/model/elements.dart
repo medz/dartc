@@ -19,9 +19,6 @@ sealed class Element(final Model model) {
   LibraryElement get library;
   Element? get enclosingElement;
   List<Constant> get annotations => const [];
-
-  @override
-  String toString() => '$runtimeType $name';
 }
 
 final class LibraryElement(super.model, final Library file) extends Element {

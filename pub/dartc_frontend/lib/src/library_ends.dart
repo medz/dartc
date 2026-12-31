@@ -47,6 +47,13 @@ extension on LibraryMir {
   /// Whether the isolate that C enters can end before the process does.
   bool get _endsLibrary => isLibrary && _ask(() => [endsIsolates]).single;
 
+  /// Whether an isolate can have anything open when its thread ends.
+  bool get _opensAny =>
+      eventLoop != null ||
+      variables.values.any(
+        (v) => const {'_openTable', '_ownPages'}.contains(v._variable.name),
+      );
+
   /// Adds what C enters besides the [exports] to [roots]: the event loop if
   /// something needs it, and what looks for the end of the isolate if it can
   /// end. Gives whether there was anything.
@@ -55,11 +62,10 @@ extension on LibraryMir {
       eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
       return roots.add(eventLoop!);
     }
-    if (startsIsolates && libraryCleanup == null) {
-      libraryCleanup = _request(
-        _objects.ownFunction('_disposeMailboxes', const []),
-        [],
-      );
+    if (startsIsolates && libraryCleanup == null && _opensAny) {
+      libraryCleanup = _request(_objects.ownFunction('_endHost', const []), [
+        _Value.integer,
+      ]);
       return roots.add(libraryCleanup!);
     }
     if (_isGuarded || !_endsLibrary) return false;

@@ -55,7 +55,7 @@ final class _Collector(
     end = young.read(heap, _end);
     final whole = f.block(), walk = f.block();
     low = young.wordIndex(start, end);
-    bottom = young.offset(start, _work);
+    bottom = young.offset(start, space.workStart);
     final old = young.read(heap, _old);
     var threshold = young.read(heap, _threshold);
     // Bound retained garbage even when the old generation stops growing.
@@ -89,7 +89,7 @@ final class _Collector(
     }
     markedHeader = walk.offset(walk.scaled(color, 256), 1);
     if (features.weak) {
-      walk.write(heap, _waiting, walk.offset(start, _workEnd));
+      walk.write(heap, _waiting, walk.offset(start, space.workEnd));
     }
     late final setup = f.block();
     _walk(walk, () => _globals(_registrations(setup)));
@@ -130,8 +130,10 @@ final class _Collector(
     if (pages.commit case final commit?) {
       if (reuse) {
         mapped.call(commit, [
-          mapped.offset(block, _reserve),
-          mapped.number(_nooks + _reserve ~/ _nook * 4 - _reserve),
+          mapped.offset(block, space.objects),
+          mapped.number(
+            space._nooks - space.objects + space.objects ~/ _nook * 4,
+          ),
           mapped.number(3),
         ]);
       }
@@ -153,7 +155,7 @@ final class _Collector(
     if (reuse) {
       mapped.write(heap, _spent, mapped.number(_chunk));
     }
-    mapped.write(heap, _workTop, mapped.offset(block, _work));
+    mapped.write(heap, _workTop, mapped.offset(block, space.workStart));
     for (final (slot, base) in features.vectors) {
       mapped.write(heap, slot, mapped.offset(block, base));
     }
@@ -411,10 +413,10 @@ final class _Collector(
       return (marked, reference);
     }
     final place = marked.advance(bottom, marked.shiftedRight(index, 12), 4);
-    final pins = marked.load(place, .word32, _nookPlace);
+    final pins = marked.load(place, .word32, space._nookPlace);
     if (!young) {
       final more = marked.sum(pins, marked.smaller(pins, marked.number(1)));
-      marked.store(place, more, .word32, _nookPlace);
+      marked.store(place, more, .word32, space._nookPlace);
       marked.store(reference, markedHeader, .half, _armed);
       return (marked, reference);
     }

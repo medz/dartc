@@ -218,7 +218,4 @@ final class FormalParameterElement(
         ? parameters.firstWhere((p) => p.name == name)
         : parameters[owner.formalParameters.indexOf(this)];
   }();
-
-  @override
-  String toString() => 'parameter $name';
 }

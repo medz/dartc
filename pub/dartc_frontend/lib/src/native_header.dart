@@ -14,8 +14,8 @@ final class HeaderWriter(final NativeTypes _types) {
   final _opaque = <InterfaceElement>{};
   final _names = <InterfaceElement, String>{};
 
-  /// The header for [exports].
-  String write(Iterable<CExport> exports) {
+  /// The header for [exports], which tells of what each thread has for itself.
+  String write(Iterable<CExport> exports, {required bool isolatePerThread}) {
     final prototypes = [
       for (final export in exports) '${_function(export.native, export.name)};',
     ];
@@ -28,6 +28,8 @@ final class HeaderWriter(final NativeTypes _types) {
       '#include <stdbool.h>',
       '#include <stdint.h>\n',
       '#ifdef __cplusplus\nextern "C" {\n#endif\n',
+      if (isolatePerThread)
+        '// Each thread that calls these has Dart variables of its own.\n',
       if (ahead.isNotEmpty) '${ahead.join('\n')}\n',
       for (final body in bodies) '$body\n',
       ...prototypes,

@@ -127,6 +127,7 @@ Future<Answer> _build(
     define: (request['define'] as Map<String, Object?>).cast(),
     enableAsserts: request['enableAsserts'] as bool,
     collectsAlways: request['collectsAlways'] as bool,
+    isolatePerThread: request['isolatePerThread'] as bool,
     symbols: request['symbols'] as bool,
     threads: request['threads'] as int?,
   );

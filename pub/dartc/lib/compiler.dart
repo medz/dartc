@@ -64,6 +64,7 @@ Map<String, Object?> _request(
   'define': {...options.define},
   'enableAsserts': options.enableAsserts,
   'collectsAlways': options.collectsAlways,
+  'isolatePerThread': options.isolatePerThread,
   'symbols': options.symbols,
   'threads': switch (options.threads) {
     final n? when n < 1 => throw RangeError.range(n, 1, null, 'threads'),

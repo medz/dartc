@@ -146,7 +146,7 @@ LirFunction _releaseArray(_Features features) {
   final next = old.offset(old.shiftedRight(first, 9), 1);
   final to = old.shiftedRight(last, 9);
   old.branch(old.less(to, next), done, wide);
-  final lines = wide.offset(start, _work - 8);
+  final lines = wide.offset(start, features.plan.space.workStart - 8);
   final near = wide.minusProduct(lines, next, wide.number(8));
   final far = wide.minusProduct(lines, to, wide.number(8));
   // Only marks below that of the last byte are those of others.

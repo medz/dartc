@@ -124,7 +124,7 @@ _Arguments _argumentsOf(MirFunction main) {
     target,
     compile,
     isolates,
-    library: false,
+    library: null,
     watches: watches,
   );
   _addHelpers(
@@ -565,7 +565,12 @@ _lineCommand(
   );
 }
 
-PageServices _pages(Host host, {bool isCommand = true, String? release}) => (
+PageServices _pages(
+  Host host, {
+  bool isCommand = true,
+  String? release,
+  Declaration? watch,
+}) => (
   map: Declaration(library: 'libc', name: 'mmap'),
   end: switch (host) {
     .linux when isCommand => exitGroup,
@@ -573,15 +578,15 @@ PageServices _pages(Host host, {bool isCommand = true, String? release}) => (
     _ => Declaration(library: 'libc', name: 'abort'),
   },
   status: isCommand && host != .windows ? 1 : null,
-  // MAP_ANONYMOUS, and MAP_NORESERVE on Linux, which else refuses what is
-  // larger than its memory. macOS never does, and Windows counts what is
-  // committed.
+  // MAP_ANONYMOUS, and on Linux MAP_NORESERVE, without which only that refuses
+  // what is larger than its memory. Windows counts what is committed.
   anonymous: host == .linux ? 0x4020 : 0x1000,
   commit: host == .windows ? protectPages : null,
   // What macOS takes with madvise counts as resident until others need it.
   discard: host == .darwin ? null : discardPages,
   large: host == .linux ? 14 : null, // MADV_HUGEPAGE, before MADV_NOHUGEPAGE
   release: release,
+  watch: watch,
 );
 
 FrameUses _frameUses(Iterable<Fragment> functions) {

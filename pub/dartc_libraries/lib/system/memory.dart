@@ -181,6 +181,7 @@ final class Trampoline._(final int code, final int _data) {
   static const _count = 64;
   static const _codeBytes = 12;
   static const _dataBytes = 32;
+  static const _isolate = 24;
 
   /// How far behind the first function the data is.
   static const _distance = 1 << 16;
@@ -188,27 +189,74 @@ final class Trampoline._(final int code, final int _data) {
   static final _free = <Trampoline>[];
 
   factory open(int target, int index, int mailbox) {
-    if (_free.isEmpty) _add();
+    if (_free.isEmpty) {
+      _offer(_sharesPages ? _takePage() : _newPage());
+    }
     final trampoline = _free.removeLast();
     store64(trampoline._data, target);
     store64(trampoline._data + 8, index);
     store64(trampoline._data + 16, mailbox);
-    store64(trampoline._data + 24, currentIsolate());
+    store64(trampoline._data + _isolate, currentIsolate());
     return trampoline;
   }
 
   void close() => _free.add(this);
 
-  static void _add() {
+  // An isolate of a library leaves its pages to the next one. All are in a list,
+  // which only grows. After the data of its functions, a page has the start of
+  // the page behind it, the number of the function to use next, what [mapMemory]
+  // gave and whether an isolate has the page.
+  static const _behind = _distance + _count * _dataBytes;
+  static const _next = _behind + 8, _mapped = _behind + 16;
+  static bool get _sharesPages => isLibrary && currentIsolate() != 0;
+
+  /// Whether an isolate has [page]. On macOS a page starts where the program has
+  /// the code, but only a multiple of 8 can be compared and exchanged.
+  static int _isTaken(int page) => page + _behind + 31 & -8;
+  static int get _first => sharedWord() + 112;
+  static final _ownPages = <int>[];
+
+  /// What a function of an isolate that ended has instead of one. No thread is
+  /// ever in it, so a call ends the process.
+  static const _gone = 1;
+
+  /// Makes the functions of [page] free, so that those which nobody had for the
+  /// longest time come first.
+  static void _offer(int page) {
+    final next = _sharesPages ? loadInt64(page + _next) : 0;
+    if (_sharesPages) _ownPages.add(page);
+    for (var i = _count - 1; i >= 0; i--) {
+      final at = (next + i) % _count;
+      final data = page + _distance + at * _dataBytes;
+      _free.add(._(page + at * _codeBytes, data));
+    }
+  }
+
+  /// A page that another isolate left, or else a new one.
+  static int _takePage() {
+    var page = loadShared(_first);
+    while (page != 0) {
+      if (compareExchange(_isTaken(page), 0, 1) == 0) return page;
+      page = loadInt64(page + _behind);
+    }
+    page = _newPage();
+    store64(_isTaken(page), 1);
+    while (true) {
+      final first = loadShared(_first);
+      store64(page + _behind, first);
+      if (compareExchange(_first, first, page) == first) return page;
+    }
+  }
+
+  static int _newPage() {
     final code = mapMemory(2 * _distance);
     final start = isDarwin
         ? _shareCode(code)
         : isWindows
         ? _writeCode(code)
         : _copyCode(code);
-    for (var i = _count - 1; i >= 0; i--) {
-      _free.add(._(start + i * _codeBytes, start + _distance + i * _dataBytes));
-    }
+    if (_sharesPages) store64(start + _mapped, code);
+    return start;
   }
 
   /// Maps the signed pages of the program once more, at [target].
@@ -258,6 +306,39 @@ final class Trampoline._(final int code, final int _data) {
     _map(target, bytes, _readable | _executable, _private | _fixed, file);
     systemCall(_Call.close, file);
     return target;
+  }
+}
+
+/// Takes all functions of C from the isolate, which ends. A call of one that C
+/// still has ends the process, until enough others were made to need it again.
+void leaveTrampolines() {
+  for (final page in Trampoline._ownPages) {
+    final next = loadInt64(page + Trampoline._next);
+    var used = 0;
+    for (var i = 0; i < Trampoline._count; i++) {
+      final at = (next + i) % Trampoline._count;
+      final isolate =
+          page +
+          Trampoline._distance +
+          at * Trampoline._dataBytes +
+          Trampoline._isolate;
+      if (loadInt64(isolate) <= Trampoline._gone) continue;
+      store64(isolate, Trampoline._gone);
+      used = i + 1;
+    }
+    store64(page + Trampoline._next, (next + used) % Trampoline._count);
+    compareExchange(Trampoline._isTaken(page), 1, 0);
+  }
+  Trampoline._ownPages.clear();
+}
+
+/// Unmaps the pages of all isolates of a library, which have ended.
+void freeTrampolines() {
+  var page = loadInt64(Trampoline._first);
+  while (page != 0) {
+    final behind = loadInt64(page + Trampoline._behind);
+    unmapMemory(loadInt64(page + Trampoline._mapped), 2 * Trampoline._distance);
+    page = behind;
   }
 }
 

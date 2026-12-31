@@ -63,14 +63,15 @@ extension on WordBlock {
   }
 
   ValueId rowOf(ValueId bin) => add(UnsignedDivideI64(bin, number(64)));
-  ValueId head(ValueId index, ValueId bin) =>
-      advance(offset(index, _rows * 8), bin, 8);
+  ValueId head(HeapSpace space, ValueId index, ValueId bin) =>
+      advance(offset(index, space._rows * 8), bin, 8);
   ValueId bit(ValueId ordinal) => add(ShiftLeftI64(number(1), turned(ordinal)));
 }
 
 /// The largest span heads each bin. At most the first bin can be too short.
 void _takeSpan(
   WordBuilder f,
+  HeapSpace space,
   WordBlock entry,
   ValueId heap,
   ValueId index,
@@ -96,7 +97,7 @@ void _takeSpan(
   final available = select.shiftedLeft(bits, lower);
   select.fork(available, first.edge(), seek.edge([select.offset(base, 64)]));
   final bin = first.sum(lower, first.add(CountZerosI64(available)));
-  final slot = first.head(index, bin);
+  final slot = first.head(space, index, bin);
   final run = first.read(slot, 0);
   final end = first.read(run, 8);
   first.fork(
@@ -123,7 +124,7 @@ void _takeSpan(
 /// before the other spans in chunks while new objects go there.
 /// In a bin skip each group of equal sizes through the third word of its
 /// first span.
-LirFunction _insert({required bool moves}) {
+LirFunction _insert(HeapSpace space, {required bool moves}) {
   final f = WordBuilder(_keepSpan);
   var entry = f.block(2);
   final save = f.block(), done = f.block();
@@ -154,9 +155,9 @@ LirFunction _insert({required bool moves}) {
     young.write(heap, _spans, begin);
     young.jump(done);
   }
-  final index = sort.offset(sort.read(heap, _start), _reserve);
+  final index = sort.offset(sort.read(heap, _start), space.objects);
   final bin = sort.bucket(length);
-  final slot = sort.head(index, bin);
+  final slot = sort.head(space, index, bin);
   final mark = f.block(), insert = f.block();
   final old = sort.read(slot, 0);
   sort.branch(old, insert, mark);
@@ -192,7 +193,8 @@ LirFunction _insert({required bool moves}) {
 void _walkFree(
   WordBuilder f,
   WordBlock entry,
-  PageServices pages, {
+  PageServices pages,
+  HeapSpace space, {
   required ValueId start,
   ValueId? from,
   required ValueId end,
@@ -202,7 +204,7 @@ void _walkFree(
   final next = f.block(1), read = f.block();
   final busy = f.block(), free = f.block(), more = f.block(1);
   final test = f.block(), closed = f.block(), full = f.block();
-  final lines = entry.offset(start, _work - 8);
+  final lines = entry.offset(start, space.workStart - 8);
   ValueId line(ValueId address) =>
       entry.minus(lines, entry.shiftedRight(entry.distance(start, address), 6));
   final first = from == null ? lines : line(from), stop = line(end);
@@ -252,7 +254,7 @@ void _walkFree(
 /// tell them, and only then into the wide ones, which large objects need. The
 /// search does not touch a span before the object that it finds it for. What
 /// is left of a narrow span stays unused until the next collection.
-final class _Refill({required final bool moves}) {
+final class _Refill(final HeapSpace space, {required final bool moves}) {
   final f = WordBuilder(_reuse);
   late final ValueId heap, n, start, tail, cursor, limit;
 
@@ -357,7 +359,7 @@ final class _Refill({required final bool moves}) {
     final next = f.block(), wide = f.block(), free = f.block();
     final more = f.block(1), begin = f.block(), done = f.block(1);
     final later = f.block();
-    final lines = b.offset(start, _work - 8);
+    final lines = b.offset(start, space.workStart - 8);
     // The last mark can lie within a word.
     final length = b.offset(b.distance(start, tail), 64 * _granule - 1);
     final stop = b.minus(lines, b.scaled(b.shiftedRight(length, 9), 8));
@@ -421,8 +423,8 @@ final class _Refill({required final bool moves}) {
     // What may still be used before the next collection.
     final left = entry.unspent(heap, start, end, cursor, limit);
     entry.branch(entry.less(entry.number(0), left), wide, miss);
-    final index = wide.offset(start, _reserve);
-    _takeSpan(f, wide, heap, index, n, miss.edge(), found);
+    final index = wide.offset(start, space.objects);
+    _takeSpan(f, space, wide, heap, index, n, miss.edge(), found);
 
     // Once no narrow span is left, small objects may break up a wide one. The
     // rest of it goes back otherwise, unless it is narrow. Then the larger of
@@ -455,14 +457,14 @@ final class _Refill({required final bool moves}) {
 }
 
 /// Resume after the previous grant. Both bounds are word aligned.
-LirFunction _hole() {
+LirFunction _hole(HeapSpace space) {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1);
   final heap = entry.data(heapState);
   final start = entry.read(heap, _start);
   final end = entry.read(heap, _end);
   final at = entry.parameters.single;
-  final (b, cursor, limit) = _emptyRun(f, entry, start, end, at);
+  final (b, cursor, limit) = _emptyRun(f, space, entry, start, end, at);
   b.grant(heap, cursor);
   b.write(heap, _limit, limit);
   b.end = Return(cursor);
@@ -471,12 +473,13 @@ LirFunction _hole() {
 
 (WordBlock, ValueId, ValueId) _emptyRun(
   WordBuilder f,
+  HeapSpace space,
   WordBlock entry,
   ValueId start,
   ValueId end,
   ValueId at,
 ) {
-  final lines = entry.offset(start, _work - 8);
+  final lines = entry.offset(start, space.workStart - 8);
   final stop = entry.minus(
     lines,
     entry.divided(entry.distance(start, end), entry.number(8 * _granule)),

@@ -103,6 +103,9 @@ final class ObjectPlan({
   final bool checksAssertions = false,
   final bool collectsAlways = false,
 
+  /// Whether each thread that calls a library has an isolate of its own.
+  final bool isolatePerThread = false,
+
   /// Whether every program records traces, for the report of what ends it.
   final bool tracesErrors = false,
 
@@ -134,6 +137,7 @@ final class ObjectPlan({
     entry: entry,
     checksAssertions: checksAssertions,
     tracesErrors: tracesErrors,
+    hasManyHosts: isolatePerThread,
     splits: splits,
   );
 
@@ -252,7 +256,12 @@ final class ObjectPlan({
   Future<String> readLibrary(Program program) async {
     final foreign = _ForeignTypes(target, _code._assets, program);
     final (:entries, :header, :read) = readShared(program.tables, (model) {
-      final (:entries, :header) = _readCInterface(program, model, target);
+      final (:entries, :header) = _readCInterface(
+        program,
+        model,
+        target,
+        isolatePerThread: isolatePerThread,
+      );
       final mir = _frontEnd(program, model, foreign);
       final read = mir.library({for (final e in entries) e.element});
       return (entries: entries, header: header, read: read);
@@ -297,7 +306,8 @@ final class ObjectPlan({
   /// export call. The collector stops at the C caller or resumes at the
   /// suspended Dart caller when C has entered the same library again.
   /// The export lock orders calls into the root isolate.
-  Future<NativeObject> library() async {
+  /// [isShared] tells whether a loader will map the library alone.
+  Future<NativeObject> library({required bool isShared}) async {
     final roots = [..._exports.keys, ?_front.libraryCleanup];
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
@@ -319,14 +329,17 @@ final class ObjectPlan({
     );
     final heap = _code._heapLayouts(bodies.values);
     if (heap.isNotEmpty) _code._nativeExits(bodies);
-    final hasIsolates = _front.startsIsolates;
+    // One without anything of its own needs none for each thread.
+    final hasIsolates =
+        _front.startsIsolates &&
+        (heap.isNotEmpty || layout.length > 0 || _front.eventLoop != null);
     final thread = switch (_code.target.kernel) {
       .darwin => CallbackThread.darwin,
       .windows => CallbackThread.windows,
       .linux => CallbackThread.linuxHost,
     };
     final isolates = hasIsolates
-        ? _code._isolateLayout(layout, thread, null)
+        ? _code._isolateLayout(layout, thread, null, isLibrary: true)
         : null;
     final plan = _ExportPlan(
       bodies,
@@ -340,6 +353,8 @@ final class ObjectPlan({
       pure: pure,
       isolates: isolates,
       cleanup: _front.libraryCleanup,
+      isPerThread: isolatePerThread,
+      isShared: isShared,
     );
     final (code, _, _) = await _code._compile(
       roots,

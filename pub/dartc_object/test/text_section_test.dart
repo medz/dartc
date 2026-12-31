@@ -152,6 +152,15 @@ void _gaps() {
   expect(padded.symbols, {'first': 0, 'loop': 64});
   expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
 
+  // One that ends nearer to where the loop fits leaves less to pad.
+  final nearer = TextSection.assemble([
+    _body('first', 30),
+    _body('far', 60),
+    _body('near', 32),
+    _body('loop', 40, _loop),
+  ]);
+  expect(nearer.symbols, {'first': 0, 'near': 30, 'loop': 64, 'far': 104});
+
   // Both loops fit at 64. The longer one goes there, so that both need less.
   final picked = TextSection.assemble([
     _body('first', 50),

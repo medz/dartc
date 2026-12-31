@@ -6,9 +6,13 @@
 
 #define RTLD_NOW 0
 #define RTLD_LOCAL 0
+#define RTLD_NOLOAD 1
 
 static inline void *dlopen(const char *path, int mode) {
-  return LoadLibraryA(path);
+  HMODULE library = NULL;
+  if (mode != RTLD_NOLOAD) return LoadLibraryA(path);
+  GetModuleHandleExA(0, path, &library);
+  return library;
 }
 
 static inline void *dlsym(void *library, const char *name) {

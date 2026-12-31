@@ -137,6 +137,7 @@ final class _Life._(
   /// has then failed and names what [by] ended it, but a library leaves the
   /// process to its host.
   Never end([String by = 'kill']) {
+    _tellLeaving();
     if (isLibrary || !_isMain) closeOpenFiles();
     _LastWord.sendAll(_lastWords);
     if (!isLibrary && _isMain) {
@@ -146,6 +147,7 @@ final class _Life._(
     _LastWord.free(_lastWords);
     _LastWord.free(_errorWords);
     closeMailbox();
+    if (isLibrary && !_isMain) leaveTrampolines();
     if (isLibrary && _isMain) _leaveLibrary();
     endIsolate();
   }
@@ -183,14 +185,40 @@ void _leaveIfOver() {
   if (_hasEnded) throw const _End();
 }
 
+/// Ends what a thread of the host has open in a library, or what the library
+/// has if it is unloaded. The [last] one ends what all isolates share too. The
+/// compiler calls this.
 // ignore: unused_element
-void _disposeMailboxes() {
+void _endHost(int last) {
   if (!_hasEnded) {
     closeOpenFiles();
+    _LastWord.sendAll(_Life._lastWords);
+    _LastWord.free(_Life._lastWords);
+    _LastWord.free(_Life._errorWords);
     onUndelivered ??= _refuse;
     closeRootMailbox();
   }
+  leaveTrampolines();
+  if (last == 0) return;
   freeMailboxes();
+  freeTrampolines();
+}
+
+/// Has the calls of a library wait for the thread of this worker before they
+/// return. What it still does takes no longer than a moment. It has to call this
+/// before anyone hears of its end.
+void _tellLeaving() {
+  if (!isLibrary || currentIsolate() == 0) return;
+  // Of the isolate and of what all share, in library_isolates.dart.
+  const recordPlace = 64, isLeaving = 8, workersLeaving = 88;
+  final record = loadInt64(currentIsolate() + recordPlace);
+  if (record == 0 || loadInt64(record + isLeaving) != 0) return;
+  store64(record + isLeaving, 1);
+  final place = sharedWord() + workersLeaving;
+  while (true) {
+    final count = loadInt64(place);
+    if (compareExchange(place, count, count + 1) == count) return;
+  }
 }
 
 /// All that the thread of a new isolate does. Its first message waits in

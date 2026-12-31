@@ -11,6 +11,8 @@ CEntry _unordered(
   reentrantHeap: false,
   rewinds: false,
   isolate: isolate,
+  isOfLibrary: false,
+  reaps: false,
 );
 
 /// How C enters a library: by its exports and by the callbacks that it gets.

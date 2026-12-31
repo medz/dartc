@@ -33,6 +33,12 @@ final _terminateProcess = windowsFunction('TerminateProcess');
 final _makeKey = windowsFunction('TlsAlloc');
 final _setKey = windowsFunction('TlsSetValue');
 final _readKey = windowsFunction('TlsGetValue');
+
+// The values of fibers. A library has these, since someone hears of their end.
+final _makeHostKey = windowsFunction('FlsAlloc');
+final _freeHostKey = windowsFunction('FlsFree');
+final _setHostKey = windowsFunction('FlsSetValue');
+final _readHostKey = windowsFunction('FlsGetValue');
 final _addHandler = windowsFunction('AddVectoredExceptionHandler');
 final _guarantee = windowsFunction('SetThreadStackGuarantee');
 
@@ -48,7 +54,7 @@ final class const WindowsServices() implements SystemServices {
     required bool foreign,
     required bool workers,
     required bool resources,
-  }) => _services(workers: workers, resources: resources);
+  }) => _services(isCommand: isCommand, workers: workers, resources: resources);
 }
 
 /// What the bodies of [_services] call, with how many arguments.
@@ -89,6 +95,10 @@ final _serviceCalls = {
   _terminateProcess: 2,
   windowsExitThread: 1,
   _makeKey: 0,
+  _makeHostKey: 1,
+  _freeHostKey: 1,
+  _setHostKey: 2,
+  _readHostKey: 1,
   _setKey: 2,
   _readKey: 1,
   _addHandler: 2,
@@ -116,6 +126,7 @@ const _thisProcess = -1, _forever = 0xffffffff;
 /// of the Windows API. They differ from those of a C library in that a failed
 /// call gives the negated error.
 Map<Declaration, LirFunction Function()> _services({
+  required bool isCommand,
   required bool workers,
   required bool resources,
 }) => {
@@ -173,13 +184,7 @@ Map<Declaration, LirFunction Function()> _services({
   systemThreadId: () => _wrap(systemThreadId, 0, (b, _) {
     return b.add(ZeroExtendI32(b.call(_threadId, [])));
   }),
-  makeThreadKey: () => _wrap(makeThreadKey, 2, (b, p) {
-    final [address, _] = p;
-    b.write(address, 0, b.call(_makeKey, []));
-    return b.number(0);
-  }),
-  setThreadValue: () => _wrap(setThreadValue, 2, (b, p) => b.call(_setKey, p)),
-  threadValue: () => _wrap(threadValue, 1, (b, p) => b.call(_readKey, p)),
+  ..._threadKeys(isCommand: isCommand),
   systemRecursiveLock: () => enterRecursive(tryOnly: false),
   systemRecursiveTry: () => enterRecursive(tryOnly: true),
   systemRecursiveUnlock: leaveRecursive,
@@ -188,6 +193,31 @@ Map<Declaration, LirFunction Function()> _services({
     return b.call(_terminateProcess, [b.number(_thisProcess), b.number(3)]);
   }),
   terminateCommand: () => terminateBody(_exitProcess, workers, resources),
+};
+
+/// The values of threads, which are those of fibers in a library.
+Map<Declaration, LirFunction Function()> _threadKeys({
+  required bool isCommand,
+}) => {
+  makeThreadKey: () => _wrap(makeThreadKey, 2, (b, p) {
+    final [address, ended] = p;
+    if (isCommand) {
+      b.write(address, 0, b.call(_makeKey, []));
+      return b.number(0);
+    }
+    final key = b.status(_makeHostKey, [ended]);
+    b.write(address, 0, key);
+    return b.add(EqualI64(key, b.number(0xffffffff)));
+  }),
+  deleteThreadKey: () =>
+      _wrap(deleteThreadKey, 1, (b, p) => b.call(_freeHostKey, p)),
+  setThreadValue: () => _wrap(setThreadValue, 2, (b, p) {
+    if (isCommand) return b.call(_setKey, p);
+    return b.add(EqualI64(b.status(_setHostKey, p), b.number(0)));
+  }),
+  threadValue: () => _wrap(threadValue, 1, (b, p) {
+    return b.call(isCommand ? _readKey : _readHostKey, p);
+  }),
 };
 
 /// Slim locks and condition variables start as zero and need no release.

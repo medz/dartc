@@ -44,8 +44,12 @@ enum EntryIsolate() {
   /// It lasts as long as the call.
   fresh,
 
-  /// The root isolate of a library, which it opens on the first entry.
+  /// The isolate of a library that the thread is in, or else the one of the
+  /// host, for which its threads take turns.
   libraryRoot,
+
+  /// The isolate of a library that the thread has, or gets now.
+  hostThread,
 }
 
 final class const ForeignPrototype(

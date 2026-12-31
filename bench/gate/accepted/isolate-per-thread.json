@@ -1,0 +1,12 @@
+{
+  "why": "Threads of a host can each have an isolate of a library, workers go on after a call, and a library is unloaded with its last isolate. Most of this is new and not a fix: the maintainer agreed to let it pass the limit. The compiler holds that source of the libraries. The other programs that the gate measures are the same.",
+  "fixes": "#1061",
+  "bytes": {
+    "dartc": 20428
+  },
+  "instructions": {
+    "build hello": 1150000,
+    "build hello again": 1150000,
+    "build medium": 5950000
+  }
+}
