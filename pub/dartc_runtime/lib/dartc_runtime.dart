@@ -24,6 +24,7 @@ part 'src/frames.dart';
 part 'src/growth.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
+part 'src/isolate_layout.dart';
 part 'src/isolates.dart';
 part 'src/library_isolates.dart';
 part 'src/layout.dart';

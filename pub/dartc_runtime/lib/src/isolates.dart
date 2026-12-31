@@ -23,8 +23,8 @@ const bindingTemplate = 'dartc.firstBindings';
 /// number of the last completion port of Windows.
 const sharedWords = 9;
 
-/// A library also keeps the list of allocations that outlive a mailbox.
-const librarySharedWords = sharedWords + 1;
+/// Those of a library, which `library_isolates.dart` has the others of.
+const librarySharedWords = 16;
 const _spareBlock = 24, _spareStack = 40;
 
 /// What a thread of macOS says about the stack that it leaves.
@@ -38,6 +38,10 @@ const openIsolate = Declaration(library: 'dartc:runtime', name: 'openIsolate');
 const closeIsolate = Declaration(
   library: 'dartc:runtime',
   name: 'closeIsolate',
+);
+const _destroyAttributes = Declaration(
+  library: 'libc',
+  name: 'pthread_attr_destroy',
 );
 const _isolateMain = Declaration(library: 'dartc:runtime', name: 'isolateMain');
 const isolateExhausted = Declaration(
@@ -67,41 +71,12 @@ const _protect = Declaration(library: 'libc', name: 'mprotect');
 /// As much as the first thread has by default.
 const _isolateStackBytes = 8 << 20;
 
-/// Where each symbol is in the block of an isolate, which has [bindings] bytes
-/// of variables. The block starts at a multiple of [bytes], so an address in its
-/// signal stack leads to it.
-final class IsolateLayout(
-  final int bindings, {
-
-  /// Whether some variable does not start with zeros.
-  required final bool hasTemplate,
-
-  /// Who starts its threads.
-  required final CallbackThread host,
-
-  /// Where each thread of an executable of Linux has a word of its own, from
-  /// its thread pointer on, if the program needs one.
-  final int? threadWord,
-}) {
-  static const _heapStart = 64;
-  late final Map<String, int> offsets = {
-    isolateState: 0,
-    caughtObject: 48,
-    suspendedFrames: 56,
-    heapState: _heapStart,
-    callbackOwner: _heapStart + _held + 8,
-    bindingData: _heapStart + _held + 16,
-    signalStack: _signalStart,
-  };
-  late final int _signalStart = (_heapStart + _held + 16 + bindings + 15) & -16;
-  late final int bytes = 1 << (_signalStart + signalStackBytes - 1).bitLength;
-}
-
 /// What the calls of [isolateServices] take.
 final isolateCalls = {
   openIsolate: 1,
-  joinLibraryIsolates: 0,
-  disposeLibraryIsolates: 0,
+  openHost: 0,
+  leaveHost: 1,
+  reapWorkers: 0,
   closeIsolate: 0,
   startIsolate: 3,
   endIsolate: 0,
@@ -112,6 +87,12 @@ final isolateCalls = {
   _leaveThread: 1,
   _attributes: 1,
   _destroyAttributes: 1,
+  deleteThreadKey: 1,
+  _imageWith: 3,
+  _leaveImage: 2,
+  _isShuttingDown: 0,
+  _detachThread: 1,
+  _imageAt: 2,
   releaseAtUnload: 1,
   _setStackBytes: 2,
   _setStack: 3,
@@ -126,7 +107,7 @@ final isolateCalls = {
 List<LirFunction> isolateServices(
   IsolateLayout layout,
   PageServices pages, {
-  bool library = false,
+  LibraryIsolates? library,
   required SignalHost signals,
   required bool watches,
   required bool resources,
@@ -138,28 +119,59 @@ List<LirFunction> isolateServices(
     library: library,
     signals: signals,
     watches: watches,
+    resources: resources,
     symbol: symbol,
   );
   return [
     threads._open(),
-    threads._start(),
-    threads._main(),
-    threads._finish(resources: resources),
+    if (library?.startsWorkers ?? true) ...[
+      threads._start(),
+      threads._main(),
+      threads._finish(),
+      threads._release(),
+    ],
     threads._close(),
-    threads._release(),
-    if (library) ...[threads._joinChildren(), threads._disposeLibrary()],
+    if (library != null) ...[
+      threads._openHost(),
+      if (library.isPerThread) threads._leaveHost(),
+      if (library.startsWorkers) threads._reapWorkers(),
+    ],
     if (watches) threads._exhausted(),
   ];
 }
 
+/// What the loader calls when the image of a library goes, or its process ends.
+LirFunction libraryEnd(
+  Declaration id,
+  IsolateLayout layout,
+  PageServices pages, {
+  required LibraryIsolates library,
+  required SignalHost signals,
+  required bool resources,
+  required String Function(Declaration) symbol,
+}) => _IsolateThreads(
+  layout,
+  pages,
+  library: library,
+  signals: signals,
+  watches: false,
+  resources: resources,
+  symbol: symbol,
+)._closeLibrary(id);
+
 final class _IsolateThreads(
   final IsolateLayout layout,
   final PageServices pages, {
-  required final bool library,
+  required final LibraryIsolates? library,
   required final SignalHost signals,
   required final bool watches,
+
+  /// Whether objects hold resources of C, which end with their isolate.
+  required final bool resources,
   required final String Function(Declaration) symbol,
 }) {
+  bool get hasHeap => library?.hasHeap ?? true;
+
   /// New memory in the last block, or zero in the block [fail].
   (WordBlock, ValueId) mapPages(
     WordBuilder f,
@@ -196,7 +208,7 @@ final class _IsolateThreads(
       claim.number(0),
     ]);
     claim.branch(claim.equal(claimed, spare), clear, map);
-    const held = IsolateLayout._heapStart + _held;
+    final held = layout._heapStart + _held;
     final mapping = clear.read(spare, _mapping);
     final heap = clear.read(spare, held);
     clear
@@ -226,18 +238,7 @@ final class _IsolateThreads(
         b.number(layout.bindings),
       ]);
     }
-    if (pages.release case final release?) {
-      final register = f.block(), done = f.block();
-      b.branch(entry.parameters.single, done, register);
-      register.branch(
-        register.status(releaseAtUnload, [register.data(release)]),
-        fail,
-        done,
-      );
-      done.end = Return(block);
-    } else {
-      b.end = Return(block);
-    }
+    b.end = Return(block);
     return f.finish();
   }
 
@@ -258,8 +259,8 @@ final class _IsolateThreads(
         release.number(2 * layout.bytes),
       ])
       ..end = Jump(fail.edge());
-    if (library) {
-      _startChild(f, open, block, release, done);
+    if (library != null) {
+      _startWorker(f, open, block, release, done);
       return f.finish();
     }
     open.write(block, _abandon, abandon);
@@ -454,6 +455,7 @@ final class _IsolateThreads(
     b
       ..add(SwapIsolate(block))
       ..write(block, isolateStackBase, b.add(FrameAddress()));
+    if (library != null) _enterWorker(b, block);
     // The first isolate has set the handlers.
     if (watches && layout.host == .windows) b.call(watchStack, []);
     if (watches && layout.host != .windows) {
@@ -465,7 +467,7 @@ final class _IsolateThreads(
     return f.finish();
   }
 
-  LirFunction _finish({required bool resources}) {
+  LirFunction _finish() {
     final f = WordBuilder(endIsolate), b = f.block();
     if (resources) b.call(closeResourcesAtExit, []);
     b.end = Return(b.call(_releaseIsolate, []));
@@ -491,11 +493,10 @@ final class _IsolateThreads(
     leave.branch(other, free, done);
     done.end = Return(done.number(0));
     final memory = free.read(block, _mapping);
-    free
-      ..call(dropHeap, [])
-      ..end = Return(
-        free.call(unmapPages, [memory, free.number(2 * layout.bytes)]),
-      );
+    if (hasHeap) free.call(dropHeap, []);
+    free.end = Return(
+      free.call(unmapPages, [memory, free.number(2 * layout.bytes)]),
+    );
     return f.finish();
   }
 
@@ -513,10 +514,9 @@ final class _IsolateThreads(
         ..write(stack, 16, signals.linux ? zero : disabled)
         ..call(_alternateStack, [stack, zero]);
     }
-    if (library) {
-      b.call(joinLibraryIsolates, []);
-      final node = b.read(block, _abandon);
-      b.add(ReleaseWord(b.offset(node, _finished), b.number(1)));
+    if (library != null) {
+      _leaveWorker(b, block);
+      return f.finish();
     }
     final stack = b.read(block, _stack);
     b.call(closeIsolate, []);
@@ -524,7 +524,7 @@ final class _IsolateThreads(
       _leaveStack(f, b, stack);
       return f.finish();
     }
-    if (!library && layout.host == .darwin) {
+    if (layout.host == .darwin) {
       _leaveJoined(f, b, stack);
       return f.finish();
     }

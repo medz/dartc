@@ -16,9 +16,9 @@ final _providers = {
         'DeleteFileW DeleteProcThreadAttributeList DeviceIoControl '
         'DiscardVirtualMemory DuplicateHandle ExitProcess ExitThread '
         'FileTimeToSystemTime FindClose FindFirstFileW FindNextFileW '
-        'FlushFileBuffers '
+        'FlsAlloc FlsFree FlsGetValue FlsSetValue FlushFileBuffers '
         'FlushInstructionCache FormatMessageW FreeEnvironmentStringsW '
-        'FreeLibrary GetACP GetActiveProcessorCount GetCommandLineW '
+        'FreeLibrary FreeLibraryAndExitThread GetACP GetActiveProcessorCount GetCommandLineW '
         'GetComputerNameExW GetConsoleMode GetConsoleScreenBufferInfo '
         'GetCurrentDirectoryW GetCurrentProcessId GetCurrentThreadId '
         'GetDynamicTimeZoneInformation GetEnvironmentStringsW '
@@ -41,7 +41,7 @@ final _providers = {
         'SetFilePointerEx SetFileTime SetThreadStackGuarantee '
         'SetWaitableTimer Sleep SleepConditionVariableSRW '
         'SystemTimeToFileTime SystemTimeToTzSpecificLocalTimeEx '
-        'TerminateProcess TlsAlloc TlsGetValue TlsSetValue '
+        'TerminateProcess '
         'TryAcquireSRWLockExclusive UnlockFileEx UnregisterWaitEx '
         'UpdateProcThreadAttribute VirtualAlloc VirtualFree VirtualProtect '
         'VirtualQuery '
@@ -49,7 +49,7 @@ final _providers = {
         'WakeAllConditionVariable WakeConditionVariable WideCharToMultiByte '
         'WriteConsoleW WriteFile',
     // Its functions for text are those of C, in every process already.
-    'ntdll.dll': 'RtlGetVersion strcmp strlen',
+    'ntdll.dll': 'RtlDllShutdownInProgress RtlGetVersion strcmp strlen',
     'bcrypt.dll': 'BCryptGenRandom',
     'DNSAPI.dll': 'DnsFree DnsQuery_W',
     'IPHLPAPI.DLL': 'GetAdaptersAddresses',

@@ -25,7 +25,7 @@ final class _SharedTracer(_Features features, final int _places)
     heap = entry.read(control, _traced);
     start = entry.read(heap, _start);
     low = entry.wordIndex(start, entry.read(heap, _end));
-    bottom = entry.offset(start, _work);
+    bottom = entry.offset(start, space.workStart);
     lines = entry.offset(bottom, -8);
     markedHeader = entry.offset(entry.scaled(entry.read(heap, _epoch), 256), 1);
     layouts = entry.data(heapLayouts);

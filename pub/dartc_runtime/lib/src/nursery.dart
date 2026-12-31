@@ -61,14 +61,6 @@ const _mostMoved = 1 << 13;
 /// space, less one.
 const _mostPins = 32;
 
-/// After the index comes a word for each chunk of the reservation, which is zero
-/// unless new objects go there, and else one more than the objects that stay.
-const _nooks = _reserve + (1 << 14);
-const _nookBytes = _reserve ~/ _nook * 4 + (1 << 16);
-
-/// From the work stack back to those words, which takes no register.
-const _nookPlace = _nooks - _work;
-
 /// In the header of an object, whether its hash was taken. If it moved after
 /// that, the byte before has the place of its former address in words.
 const _hashPlace = 6, _hashed = 7;
@@ -134,25 +126,27 @@ extension on WordBlock {
   ValueId vain(ValueId again, ValueId chunks) =>
       less(advance(chunks, chunks, 2), scaled(again, 4));
 
-  /// Where the word for the chunk of an object is, less [_nookPlace].
-  ValueId nook(ValueId start, ValueId address) => advance(
-    offset(start, _work),
+  /// Where the word for the chunk of an object is, less the
+  /// distance of these words from the work stack.
+  ValueId nook(HeapSpace space, ValueId start, ValueId address) => advance(
+    offset(start, space.workStart),
     shiftedRight(distance(start, address), _nookBits),
     4,
   );
 }
 
 List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
-  _walkService(pages),
+  _walkService(pages, features.plan.space),
   _exchangeGrants(),
   _renewGrant(),
   _moveObject(features),
-  _keepSomeNooks(),
+  _keepSomeNooks(features.plan.space),
   _armNooks(),
   _keepNarrowGaps(),
   _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
-    if (features.entries.contains(id)) _allocateFixed(id, base),
+    if (features.entries.contains(id))
+      _allocateFixed(id, base, features.plan.space),
 ];
 
 /// Puts the grant aside and goes on with the one that was, or with none if the
@@ -220,10 +214,10 @@ LirFunction _renewGrant() {
 }
 
 /// Allocates by [base] outside of the chunks.
-LirFunction _allocateFixed(Declaration id, Declaration base) {
+LirFunction _allocateFixed(Declaration id, Declaration base, HeapSpace space) {
   final f = WordBuilder(id), entry = f.block(2);
   final [length, tag] = entry.parameters;
-  final (fits, bytes) = _arrayBytes(f, entry, length, 1);
+  final (fits, bytes) = _arrayBytes(f, space, entry, length, 1);
   final young = f.block(), old = f.block();
   final turn = f.block(), make = f.block(), back = f.block();
   final done = f.block();
@@ -254,6 +248,7 @@ LirFunction _allocateFixed(Declaration id, Declaration base) {
 /// Gives an object in a chunk that has no mark yet another place, and tells the
 /// reference at the first parameter. Gives zero if it had one already.
 LirFunction _moveObject(_Features features) {
+  final space = features.plan.space;
   final f = WordBuilder(_move), entry = f.block(2);
   final [slot, object] = entry.parameters;
   final forwarded = f.block(), fresh = f.block();
@@ -282,9 +277,9 @@ LirFunction _moveObject(_Features features) {
     copy,
   );
 
-  final nook = stay.nook(stay.read(heap, _start), object);
-  final pins = stay.load(nook, .word32, _nookPlace);
-  stay.store(nook, stay.offset(pins, 1), .word32, _nookPlace);
+  final nook = stay.nook(space, stay.read(heap, _start), object);
+  final pins = stay.load(nook, .word32, space._nookPlace);
+  stay.store(nook, stay.offset(pins, 1), .word32, space._nookPlace);
   stay.end = Return(object);
 
   final (place, to) = _placeOutside(f, copy, heap, all);
@@ -344,7 +339,7 @@ LirFunction _moveObject(_Features features) {
 /// Keeps the chunks in which at most as many objects stay as the parameter
 /// tells, less one, and gives how many those are. New objects go into their free
 /// spans.
-LirFunction _keepSomeNooks() {
+LirFunction _keepSomeNooks(HeapSpace space) {
   final f = WordBuilder(_keepNooks), b = f.block(1);
   final most = b.parameters.single;
   final each = f.block(2), read = f.block(), done = f.block();
@@ -355,9 +350,9 @@ LirFunction _keepSomeNooks() {
   final [i, kept] = each.parameters;
   each.branch(each.less(i, count), read, done);
   final nook = read.read(read.advance(heap, i, 8), _nookList);
-  final place = read.nook(start, nook);
-  final keeps = read.less(read.load(place, .word32, _nookPlace), most);
-  read.store(place, keeps, .word32, _nookPlace);
+  final place = read.nook(space, start, nook);
+  final keeps = read.less(read.load(place, .word32, space._nookPlace), most);
+  read.store(place, keeps, .word32, space._nookPlace);
   read.write(read.advance(heap, kept, 8), _nookList, nook);
   read.branch(keeps, keep, next);
   final end = keep.offset(nook, _nook);
@@ -402,7 +397,7 @@ LirFunction _keepNarrowGaps() {
 }
 
 /// [_walkFree] as a service, for the arena and for each chunk.
-LirFunction _walkService(PageServices pages) {
+LirFunction _walkService(PageServices pages, HeapSpace space) {
   final f = WordBuilder(_walkSpans), b = f.block(3), done = f.block(1);
   final [from, end, gives] = b.parameters;
   final start = b.read(b.data(heapState), _start);
@@ -410,6 +405,7 @@ LirFunction _walkService(PageServices pages) {
     f,
     b,
     pages,
+    space,
     start: start,
     from: from,
     end: end,

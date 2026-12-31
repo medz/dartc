@@ -43,7 +43,7 @@ extension on _Features {
 
   /// The vectors need no growth or allocation during a collection.
   List<(int, int)> get vectors => [
-    if (dartEvents) (_deliveries, _workEnd),
+    if (dartEvents) (_deliveries, plan.space.workEnd),
     if (native) (_registered, registrations),
   ];
 }
@@ -131,7 +131,7 @@ extension _Observations on _Collector {
     void Function(WordBlock, ValueId, ValueId, ValueId, Edge) each,
   ) {
     final begin = f.block(), test = f.block(1), read = f.block();
-    final stop = begin.offset(start, _workEnd);
+    final stop = begin.offset(start, space.workEnd);
     begin.jump(test, [begin.read(heap, _waiting)]);
     final p = test.parameters.single;
     test.branch(test.less(p, stop), read, done);
@@ -235,7 +235,11 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
       final take = f.block(), empty = f.block();
       final base = b.read(h, _start);
       final top = b.read(h, _deliveries);
-      b.branch(b.less(b.offset(base, _workEnd), top), take, empty);
+      b.branch(
+        b.less(b.offset(base, features.plan.space.workEnd), top),
+        take,
+        empty,
+      );
       final slot = take.offset(top, -8);
       take.write(h, _deliveries, slot);
       take.end = Return(take.add(LoadReference(slot, 0)));

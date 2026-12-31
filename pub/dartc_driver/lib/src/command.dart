@@ -74,12 +74,14 @@ extension on _Codegen {
   IsolateLayout _isolateLayout(
     _Bindings bindings,
     CallbackThread thread,
-    int? threadWord,
-  ) => IsolateLayout(
+    int? threadWord, {
+    bool isLibrary = false,
+  }) => IsolateLayout(
     bindings.length,
     hasTemplate: bindings.template != null,
     host: thread,
     threadWord: threadWord,
+    isLibrary: isLibrary,
   );
 
   _AssetImage _emitAssets(_CompiledCode code, AssetDemands? demands) =>

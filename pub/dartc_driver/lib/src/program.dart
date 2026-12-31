@@ -124,7 +124,7 @@ _Arguments _argumentsOf(MirFunction main) {
     target,
     compile,
     isolates,
-    library: false,
+    library: null,
     watches: watches,
   );
   _addHelpers(

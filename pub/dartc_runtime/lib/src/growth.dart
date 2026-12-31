@@ -13,6 +13,7 @@ LirFunction _extend(_Features features, Declaration commit) {
   final before = b.distance(base, from), after = b.distance(base, to);
   final added = b.distance(before, after);
 
+  final space = features.plan.space;
   void part(int at, int share, {bool backwards = false, int beyond = 0}) {
     ValueId shared(ValueId bytes) =>
         share == 1 ? bytes : b.divided(bytes, b.number(share));
@@ -30,20 +31,20 @@ LirFunction _extend(_Features features, Declaration commit) {
 
   part(0, 1);
   // The search for free lines marks the end of the heap too.
-  part(_work, 8 * _granule, backwards: true, beyond: 8);
+  part(space.workStart, 8 * _granule, backwards: true, beyond: 8);
   // Each of the other tables has a word for an object that it can name.
   const share = _minimum ~/ 8;
   if (!features.plan.commitsOnUse) {
-    part(_work, share);
-    if (features.weak) part(_workEnd, share, backwards: true);
+    part(space.workStart, share);
+    if (features.weak) part(space.workEnd, share, backwards: true);
   }
   if (features.dartEvents) {
-    part(_workEnd, _reserve ~/ features._queueBytes(resource: false));
+    part(space.workEnd, space.objects ~/ features._queueBytes(resource: false));
   }
   if (features.native) {
     part(
       features.registrations,
-      _reserve ~/ features._queueBytes(resource: true),
+      space.objects ~/ features._queueBytes(resource: true),
     );
   }
   b.jump(done);

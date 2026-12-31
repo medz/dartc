@@ -77,6 +77,7 @@ List<LirFunction> _sharedTracing(
     _Sharing(
       threads,
       (places * 8 + (3 << 12) - 1) & -(1 << 12),
+      plan.space,
       commitsOnUse: plan.commitsOnUse,
     ).build(),
     if (threads.hasRivals) _claimStack(_traceClaim, places * 8 + (1 << 12)),
@@ -90,7 +91,8 @@ List<LirFunction> _sharedTracing(
 /// Each of them needs [_stackBytes].
 final class _Sharing(
   final MarkingThreads threads,
-  final int _stackBytes, {
+  final int _stackBytes,
+  final HeapSpace space, {
   required final bool commitsOnUse,
 }) {
   final f = WordBuilder(_shareTrace);
@@ -109,7 +111,7 @@ final class _Sharing(
     start.branch(
       start.below(
         start.offset(size, -_sharedHeapBytes),
-        start.number(_reserve ~/ (_commits ? 4 : 2) - _sharedHeapBytes),
+        start.number(space.objects ~/ (_commits ? 4 : 2) - _sharedHeapBytes),
       ),
       count,
       alone,
@@ -138,7 +140,7 @@ final class _Sharing(
     if (_commits && !commitsOnUse) {
       // The stack has memory for each object, but not for each reference.
       final half = claimed.shiftedRight(size, 1);
-      final more = claimed.offset(claimed.sum(base, half), _work);
+      final more = claimed.offset(claimed.sum(base, half), space.workStart);
       added = (more, half);
       final refused = f.block()..cold = true, given = f.block();
       claimed.branch(
@@ -150,7 +152,11 @@ final class _Sharing(
       refused.jump(alone);
       claimed = given;
     }
-    final launch = _uncolored(claimed, claimed.offset(base, _work), top);
+    final launch = _uncolored(
+      claimed,
+      claimed.offset(base, space.workStart),
+      top,
+    );
     launch.write(heap, _workTop, top);
     final control = launch.add(StackSpace(_tracers + (_mostTracers - 1) * 8));
     launch.write(control, _self, control);

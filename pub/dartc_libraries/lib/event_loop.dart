@@ -209,6 +209,7 @@ set exitStatus(int status) => store64(sharedWord(), status);
 /// Runs until nothing is left to do, and gives [exitStatus].
 int runEventLoop() {
   runTasks();
+  var hasLooked = false;
   while (true) {
     if (!isLibrary || _nextAlarm != null) _ring();
     _noticeCollections();
@@ -218,7 +219,15 @@ int runEventLoop() {
       null when source != null && source.isActive => -1,
       null => null,
     };
-    if (wait == null) return exitStatus;
+    if (wait == null) {
+      if (!isLibrary || source == null || hasLooked) return exitStatus;
+      // Nothing waits for some ports of a library, which hear of what has come
+      // when C calls it again.
+      hasLooked = true;
+      source.poll(0);
+      runTasks();
+      continue;
+    }
     if (source != null) {
       // One that nothing here waits for can still bring commands.
       source.poll(wait);

@@ -118,6 +118,10 @@ void _arguments() {
       'Only libraries have headers.',
     ),
     (
+      ['build', 'a.dart', '-o', 'x', '--isolate-per-thread'],
+      'Only a library has an isolate for each thread.',
+    ),
+    (
       ['build', 'a.dart', '-o', 'x', '--asset=a'],
       'Expected --asset <id>=<supply>',
     ),

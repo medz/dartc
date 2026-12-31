@@ -65,7 +65,8 @@ final class ProgramFacts({
   /// What runs the work that a library schedules, if it does so at all.
   required final Declaration? eventLoop,
 
-  /// What releases the mailboxes after the last worker has left.
+  /// What ends what an isolate of the host has open in a library. If its
+  /// argument is not zero, that is the last one.
   required final Declaration? libraryCleanup,
 
   /// How C calls the functions that it gets the addresses of.

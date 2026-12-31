@@ -229,3 +229,14 @@ String _typeName(DartType? type) => switch (type) {
     _ => isNullable ? 'a nullable class type' : 'a class',
   },
 };
+
+/// A place in the sources of a program.
+typedef Site = ({Source source, Node node});
+
+extension SiteOffset on Site {
+  /// Where its text starts, in bytes from the start of the source.
+  int get offset => startOf(source.tree, node);
+}
+
+/// Where something is, as errors name it.
+typedef Position = ({String path, int line, int column});

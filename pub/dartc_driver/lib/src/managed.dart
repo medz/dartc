@@ -9,6 +9,7 @@ final class _ManagedHeap(
   final bool everyAllocation = false,
   final String? release,
   final HeapRoots roots = const HeapRoots(),
+  final HeapSpace space = const HeapSpace(),
 }) {
   late HeapPlan _plan = _planFor(null, const {}, overcommits: true);
 
@@ -29,6 +30,7 @@ final class _ManagedHeap(
     overcommits: overcommits,
     commitsOnUse: commitsOnUse,
     large: large,
+    space: space,
   );
 
   int get bytes => _plan.bytes;
@@ -250,21 +252,21 @@ _ProgramImage _assembleProgram(
     privateFunctions: private,
   );
   fragments.clear();
-  final constants = {
-    if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
-    if (heap != null) ...heap._constants(text, frames),
-    unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
-  };
   return (
     text: text,
     entry: wrapper ?? entry,
-    constants: constants,
+    constants: {
+      if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
+      if (heap != null) ...heap._constants(text, frames),
+      unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
+    },
     zeroFill: _programStorage(
       target,
       [text, ...?split?.overlays.map((o) => o.code.text)],
       heap,
       isEmbedded: isolated.containsKey(heapState),
       hasWorkers: wrapper != null,
+      isLibrary: hostLinked,
     ),
   );
 }
@@ -277,6 +279,7 @@ Map<String, int> _programStorage(
   _ManagedHeap? heap, {
   required bool isEmbedded,
   required bool hasWorkers,
+  required bool isLibrary,
 }) {
   bool names(String symbol) =>
       parts.any((part) => part.relocations.any((r) => r.symbol == symbol));
@@ -288,10 +291,7 @@ Map<String, int> _programStorage(
     if (names(traceOwner)) traceOwner: 8,
     if (names(_serviceSymbol(sharedWord)))
       _serviceSymbol(sharedWord):
-          (isEmbedded && heap?.release != null
-              ? librarySharedWords
-              : sharedWords) *
-          8,
+          (isLibrary && isEmbedded ? librarySharedWords : sharedWords) * 8,
     for (final MapEntry(key: symbol, value: bytes) in isaOf(
       target,
     ).storage.entries)
@@ -350,24 +350,35 @@ void _addIsolates(
   Target target,
   Fragment Function(LirFunction) compile,
   IsolateLayout? isolates, {
-  required bool library,
+  required LibraryIsolates? library,
   required bool watches,
 }) {
   if (isolates != null) {
-    final host = hostOf(target);
-    final services = isolateServices(
+    final pages = _pages(hostOf(target), isCommand: library == null);
+    final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
+    final functions = isolateServices(
       isolates,
-      _pages(
-        host,
-        isCommand: !library,
-        release: library && host == .darwin ? _releaseSymbol : null,
-      ),
+      pages,
       signals: _signalHost(target),
       library: library,
       watches: watches,
-      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      resources: resources,
       symbol: _serviceSymbol,
-    ).map(compile).toList();
+    );
+    if (library != null) {
+      functions.add(
+        libraryEnd(
+          _release,
+          isolates,
+          pages,
+          library: library,
+          signals: _signalHost(target),
+          resources: resources,
+          symbol: _serviceSymbol,
+        ),
+      );
+    }
+    final services = functions.map(compile).toList();
     for (final service in services) {
       called.addAll(service.relocations.map((r) => r.symbol));
     }

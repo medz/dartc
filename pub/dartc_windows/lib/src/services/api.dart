@@ -30,9 +30,11 @@ final _processAffinity = windowsFunction('GetProcessAffinityMask');
 final _processors = windowsFunction('GetActiveProcessorCount');
 final _exitProcess = windowsFunction('ExitProcess');
 final _terminateProcess = windowsFunction('TerminateProcess');
-final _makeKey = windowsFunction('TlsAlloc');
-final _setKey = windowsFunction('TlsSetValue');
-final _readKey = windowsFunction('TlsGetValue');
+// Unlike the values of threads, those of fibers have someone hear of their end.
+final _makeKey = windowsFunction('FlsAlloc');
+final _freeKey = windowsFunction('FlsFree');
+final _setKey = windowsFunction('FlsSetValue');
+final _readKey = windowsFunction('FlsGetValue');
 final _addHandler = windowsFunction('AddVectoredExceptionHandler');
 final _guarantee = windowsFunction('SetThreadStackGuarantee');
 
@@ -88,7 +90,8 @@ final _serviceCalls = {
   _exitProcess: 1,
   _terminateProcess: 2,
   windowsExitThread: 1,
-  _makeKey: 0,
+  _makeKey: 1,
+  _freeKey: 1,
   _setKey: 2,
   _readKey: 1,
   _addHandler: 2,
@@ -174,10 +177,12 @@ Map<Declaration, LirFunction Function()> _services({
     return b.add(ZeroExtendI32(b.call(_threadId, [])));
   }),
   makeThreadKey: () => _wrap(makeThreadKey, 2, (b, p) {
-    final [address, _] = p;
-    b.write(address, 0, b.call(_makeKey, []));
+    final [address, ended] = p;
+    b.write(address, 0, b.call(_makeKey, [ended]));
     return b.number(0);
   }),
+  deleteThreadKey: () =>
+      _wrap(deleteThreadKey, 1, (b, p) => b.call(_freeKey, p)),
   setThreadValue: () => _wrap(setThreadValue, 2, (b, p) => b.call(_setKey, p)),
   threadValue: () => _wrap(threadValue, 1, (b, p) => b.call(_readKey, p)),
   systemRecursiveLock: () => enterRecursive(tryOnly: false),

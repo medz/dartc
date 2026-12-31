@@ -155,6 +155,9 @@ final class LibraryMir(
   final bool checksAssertions = false,
   final bool tracesErrors = false,
 
+  /// Whether each thread of the host has an isolate of its own in a library.
+  final bool hasManyHosts = false,
+
   /// Whether what the program imports deferred is loaded while it runs.
   bool splits = false,
 
@@ -311,6 +314,9 @@ final class LibraryMir(
 
   /// What runs the work that a library schedules, if it does so at all.
   Declaration? eventLoop;
+
+  /// What ends what an isolate of the host has open, in a library that has more
+  /// than the one of its host.
   Declaration? libraryCleanup;
 
   /// The functions that [roots] reach. Deferred ones cover all classes once
@@ -494,7 +500,7 @@ final class LibraryMir(
   bool receivesFromC = false;
 
   /// Whether each isolate has what others keep at one place for the process.
-  bool startsIsolates = false;
+  late bool startsIsolates = hasManyHosts;
 
   /// Whether some code ends the isolate that runs it.
   bool endsIsolates = false;
@@ -585,14 +591,3 @@ final class LibraryMir(
 }
 
 final class const _OutsideSlice() implements Exception;
-
-/// A place in the sources of a program.
-typedef Site = ({Source source, Node node});
-
-extension SiteOffset on Site {
-  /// Where its text starts, in bytes from the start of the source.
-  int get offset => startOf(source.tree, node);
-}
-
-/// Where something is, as errors name it.
-typedef Position = ({String path, int line, int column});

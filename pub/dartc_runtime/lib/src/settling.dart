@@ -129,7 +129,8 @@ abstract base class _Settling(
         ? drained.sum(marked, drained.read(heap, _external))
         : marked;
     final budget = _allowance(drained, marked);
-    final wanted = drained.chunks(drained.sum(marked, budget), most: _reserve);
+    final both = drained.sum(marked, budget);
+    final wanted = drained.chunks(both, most: space.objects);
     final current = drained.distance(start, end);
     if (youngOnly == null) {
       drained.jump(due);
@@ -176,8 +177,8 @@ abstract base class _Settling(
     if (reuse) {
       _clear(
         sized,
-        sized.offset(start, _reserve),
-        sized.number(_indexBytes),
+        sized.offset(start, space.objects),
+        sized.number(space._indexBytes),
         finish,
       );
     }
@@ -215,7 +216,7 @@ abstract base class _Settling(
     b.branch(b.less(b.number(_largeArena), bytes), ask, next);
     ask.call(discardPages, [
       ask.offset(start, _smallPage),
-      ask.number(_reserve - _smallPage),
+      ask.number(space.objects - _smallPage),
       ask.choose(
         ask.read(heap, _idle),
         ask.number(advice + 1),
@@ -303,7 +304,7 @@ final class _Settler(PageServices pages, _Features features) extends _Settling {
     heap = tally = entry.data(heapState);
     start = entry.read(heap, _start);
     end = entry.read(heap, _end);
-    bottom = entry.offset(start, _work);
+    bottom = entry.offset(start, space.workStart);
     entry.jump(begin);
     again = f.block();
     again.end = Return(again.number(2));

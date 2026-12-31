@@ -186,7 +186,9 @@ final class Isolate {
 
   static Never exit([SendPort? finalMessagePort, Object? message]) {
     if (finalMessagePort case _SendPort(:final _mailbox, :final _id)) {
-      _Parcel(message, isLast: true).send(_mailbox, _id);
+      final parcel = _Parcel(message, isLast: true);
+      _tellLeaving();
+      parcel.send(_mailbox, _id);
     } else {
       finalMessagePort?.send(message);
     }

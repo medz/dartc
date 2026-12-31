@@ -304,14 +304,29 @@ dart run call_math.dart
 
 The caller uses the Dart SDK; the addition runs in the library compiled by dartc.
 
-A library can start isolates with `Isolate.run` and `Isolate.spawn`. Each
-worker has its own heap, top-level variables and event loop. The outermost
-call runs the root event loop and waits for all workers, including those
-started by other workers, before returning to C. A worker that keeps a receive
-port open does not end, so the call does not return until the port is closed or
-the worker is killed. A worker must not call C code that calls an export of the
-same library: that export waits for the current call, which waits for the
-worker, and neither ends.
+<a name="isolates-of-libraries"></a>
+
+The threads of a host share the top-level variables of a library and take turns:
+while one is in a call, others wait. Build it with `--isolate-per-thread` to give
+each thread that calls it an [isolate](https://dart.dev/language/isolates) of its
+own instead. Then they run at the same time, but a variable that one of them sets
+stays as it was for the others. Choose this only for a library that needs nothing
+from an earlier call on another thread. The isolate of a thread ends with it. On
+Android and iOS, each of them has room for 1 GB of objects.
+
+A library can start isolates with `Isolate.run` and `Isolate.spawn`. Each worker
+has its own heap, top-level variables and event loop. The outermost call runs the
+event loop of its isolate before it returns to C, so it waits for what an open
+port or a timer still brings. It does not wait for a worker that goes on. That
+can call C, which can call the library again and is then in the isolate of the
+worker. A port with `keepIsolateAlive` set to false keeps no call from returning,
+and hears of its messages when the thread calls the library again. An error that
+a worker does not catch ends only that worker.
+
+A shared library stays loaded until its last worker has ended, even if its host
+unloads it before that. Have threads that called it end before you unload it, and
+stop the workers of an object or a static library before you unload what it is
+linked into. When the process ends, nothing waits for workers.
 
 The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
 shows how C can read its result buffers as soon as the call returns.
@@ -487,6 +502,7 @@ command line has one.
 | `-o <path>` | Set the output path, which a library needs. Also `--output`. |
 | `--emit <kind>` | Select `exe`, `object`, `static` or `shared`. Defaults to `exe`. |
 | `--header <path>` | Write C/C++ declarations for native exports. |
+| `--isolate-per-thread` | Give each thread that calls a library an [isolate of its own](#isolates-of-libraries), so that they run at the same time and share no variables. |
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--no-optimize` | Compile in less time to a slower program. |

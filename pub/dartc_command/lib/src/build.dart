@@ -82,7 +82,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
   final (plan, header) = await _readLibrary(path, libraries, options, times);
-  final code = await plan.library();
+  final code = await plan.library(isShared: kind == .shared);
   return (
     bytes: writeNativeLibrary(
       code,
@@ -123,6 +123,7 @@ ObjectPlan _plan(
   threads: options.threads,
   checksAssertions: options.enableAsserts,
   collectsAlways: options.collectsAlways,
+  isolatePerThread: options.isolatePerThread,
   tracesErrors: tracesErrors,
   splits: splits,
 );
