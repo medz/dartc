@@ -131,7 +131,7 @@ void _copy(Directory from, Directory to, String old, String name) {
       if (path.contains(RegExp(r'\bpubspec\w*\.yaml$'))) {
         made = _renamedKeys(made, old, name);
       }
-      if (path == 'pubspec.yaml') made = _renamedPackage(made, old, name);
+      if (path.startsWith('pubspec')) made = _renamedPackage(made, old, name);
       if (made != text) copy.writeAsStringSync(made);
     }
   }
@@ -175,17 +175,21 @@ String _renamedKeys(String text, String old, String name) =>
       (match) => '${match[1]}${match[2]}$name',
     );
 
-/// The [text] of the `pubspec.yaml` of the package [old], for that called
-/// [name].
+/// The [text] of the `pubspec.yaml` of the package [old], or of what stands in
+/// for it, for that called [name].
 String _renamedPackage(String text, String old, String name) => text
     // The workspace that it was in stays behind.
-    .replaceFirst(
-      RegExp(r'^resolution: *workspace\b.*\r?\n?', multiLine: true),
-      '',
+    .replaceFirstMapped(
+      RegExp(
+        r"""(^|[{,]\s*)["']?resolution["']?\s*:\s*["']?workspace["']?[ \t]*,?\r?\n?""",
+        multiLine: true,
+      ),
+      (match) => match[1]!,
     )
     .replaceAllMapped(
       RegExp(
-        r"""(?:^|[{,])\s*["']?(?:name|executables)["']?\s*:.*(?:\r?\n[ \t].*)*""",
+        '(?:^|[{,]\\s*)["\']?(?:name["\']?\\s*:\\s*["\']?$old\\b|'
+        'executables["\']?\\s*:(?:\\s*\\{[^}]*\\}|.*(?:\\r?\\n[ \\t].*)*))',
         multiLine: true,
       ),
       (match) => match[0]!.replaceAll(RegExp('\\b$old\\b'), name),

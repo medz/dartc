@@ -159,8 +159,10 @@ Future<void> _spelled() async {
   for (final (text, expected) in [
     ("'name': old\n$environment", "'name': new\n$environment"),
     (
-      '{"name": "old", "executables": {"a": "old"}, ${environment.trim()}}',
-      '{"name": "new", "executables": {"a": "new"}, ${environment.trim()}}',
+      '{"name": "old", "executables": {"a": "old"}, ${environment.trim()}, '
+          '"resolution": "workspace", "topics": ["old"]}',
+      '{"name": "new", "executables": {"a": "new"}, ${environment.trim()}, '
+          ' "topics": ["old"]}',
     ),
     (
       'name: old\r\nresolution: workspace\r\nexecutables:\r\n  a: old\r\n'
@@ -170,6 +172,7 @@ Future<void> _spelled() async {
   ]) {
     write('old/pubspec.yaml', text);
     write('old/lib/old.dart', lib);
+    write('old/pubspec_overrides.yaml', 'resolution: workspace\n');
     Link('${work.path}/old/lib/alias.dart').createSync('old.dart');
     write(
       'old/example/pubspec.yaml',
@@ -183,6 +186,7 @@ Future<void> _spelled() async {
     final made = '${work.path}/old/lib/new';
     String read(String name) => File('$made/$name').readAsStringSync();
     expect(read('pubspec.yaml'), expected);
+    expect(read('pubspec_overrides.yaml'), '');
     expect(read('lib/alias.dart'), lib.replaceAll('old', 'new'));
     expect(Directory('$made/lib/new').existsSync(), isFalse);
     expect(
