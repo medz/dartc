@@ -32,6 +32,7 @@ extension on _Builder {
       'heapState' ||
       'heapLayouts' ||
       'threadPool' ||
+      'onlineFile' ||
       'workerCode' ||
       'isolateState' ||
       'isolateTemplate' ||

@@ -14,6 +14,7 @@ import '../src/heap_words.dart';
 import '../src/isolate_words.dart';
 import '../src/pool_words.dart';
 
+part 'capacity.dart';
 part 'isolates.dart';
 part 'libraries.dart';
 part 'threads.dart';
