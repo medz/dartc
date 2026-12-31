@@ -34,6 +34,7 @@ extension on _Builder {
       'threadPool' ||
       'onlineFile' ||
       'workerCode' ||
+      'caughtObject' ||
       'isolateState' ||
       'isolateTemplate' ||
       'isolateCode' ||

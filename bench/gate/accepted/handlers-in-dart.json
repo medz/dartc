@@ -1,0 +1,6 @@
+{
+  "why": "The search for a handler is written in Dart and takes 32 bytes less code. The descriptions of frames need 8 bytes more in this layout, which moves the code past the next 64 byte boundary.",
+  "bytes": {
+    "record_list": 32
+  }
+}

@@ -16,6 +16,7 @@ import '../src/pool_words.dart';
 
 part 'capacity.dart';
 part 'frames.dart';
+part 'handlers.dart';
 part 'isolates.dart';
 part 'libraries.dart';
 part 'threads.dart';

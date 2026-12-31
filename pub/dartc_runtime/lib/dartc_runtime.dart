@@ -17,6 +17,7 @@ import 'src/pool_words.dart';
 
 export 'src/isolate_words.dart'
     show
+        isolateCaught,
         isolateMailbox,
         isolateStackBase,
         libraryHosts,
