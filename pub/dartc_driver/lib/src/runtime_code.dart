@@ -9,7 +9,6 @@ const _writtenFunctions = [
   ...workerFunctions,
   isUnloaded,
   isEnding,
-  doNothing,
   lookupFrame,
   searchHandler,
   searchLarge,
@@ -17,6 +16,8 @@ const _writtenFunctions = [
   releaseStorage,
   joinStrings,
   copyString,
+  // Any name can stand for it in a program that lacks what others have.
+  doNothing,
 ];
 
 /// What they may call besides each other and what moves and fills bytes. A call
