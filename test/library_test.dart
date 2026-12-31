@@ -184,6 +184,26 @@ void main() {
     await expectRuns(caller, output: 'batch 1: 65 66 0\nbatch 2: 0 90 81\n');
   });
 
+  test('a library can have isolates and nothing else', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    for (final kind in LibraryKind.values) {
+      final linked = await buildForC(
+        File('test/library/counter.dart').absolute.path,
+        kind,
+        directory: work.path,
+        options: CompileOptions(target: target, isolatePerThread: true),
+      );
+      final caller = '${work.path}/caller.exe';
+      await compileC([
+        ...['-iquote', work.path],
+        ...['test/library/counter.c', linked, '-o', caller],
+        if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
+      ]);
+      await expectRuns(caller, output: '3 5 0\n');
+    }
+  });
+
   test('mobile libraries can start isolates', () async {
     for (final (platform, kind) in [
       (Target.androidArm64, LibraryKind.shared),

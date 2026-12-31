@@ -127,6 +127,10 @@ List<LirFunction> isolateServices(
   required SignalHost signals,
   required bool watches,
   required bool resources,
+
+  /// Whether code names [endIsolate], as also that for an isolate of the host
+  /// does, which does not get there.
+  required bool ends,
   required String Function(Declaration) symbol,
 }) {
   final threads = _IsolateThreads(
@@ -138,7 +142,8 @@ List<LirFunction> isolateServices(
     symbol: symbol,
   );
   return [
-    if (library?.startsWorkers ?? true) ...[threads._main(), threads._finish()],
+    if (library?.startsWorkers ?? true) threads._main(),
+    if (ends) threads._finish(),
     if (watches && layout.host != .windows) threads._release(),
     if (watches) threads._exhausted(),
   ];
