@@ -24,6 +24,7 @@ List<int> _bytes(void Function(X64Assembler) body) {
 void main() {
   _testMasks();
   _testConversions();
+  _testRanges();
   test('a small number joins a word without a register of its own', () {
     for (final (alu, op) in [
       (Alu.or, (ValueId x, ValueId n) => OrI64(x, n)),
@@ -222,5 +223,38 @@ void _testConversions() {
     final once = WordBuilder(id), b = once.block(1);
     b.end = Return(b.add(SignedI64ToF64(b.parameters.single)));
     expect(converts(once), isTrue);
+  });
+}
+
+void _testRanges() {
+  test('how far a half word is above the start of a range takes 32 bits', () {
+    void same(AccessWidth width, int from, int count, {required bool narrow}) {
+      final code = _code((b, x) {
+        final far = b.offset(b.add(LoadWord(x, width)), -from);
+        return b.add(UnsignedLessI64(far, b.number(count)));
+      });
+      expect(
+        code,
+        _bytes((a) {
+          a
+            ..loadWidth(width, _rax, const Memory(_rdi))
+            ..lea(_rax, Memory(_rax, offset: -from), narrow: narrow)
+            ..binaryImmediate(.cmp, _rax, count, narrow: narrow)
+            ..setByte(_rax, .below)
+            ..extendByte(_rax, _rax);
+        }),
+      );
+    }
+
+    same(.half, 48, 10, narrow: true);
+    same(.word32, 48, 10, narrow: true);
+    same(.word, 48, 10, narrow: false);
+    // Neither the end of the range nor the sum of both numbers is a word.
+    final far = _code((b, x) {
+      final sum = b.offset(b.add(LoadWord(x, .word32)), -0x7ffffffffffffffe);
+      return b.add(UnsignedLessI64(sum, b.number(3)));
+    });
+    final whole = _bytes((a) => a.binaryImmediate(.cmp, _rax, 3));
+    expect(far.join(' '), contains(whole.sublist(0, 4).join(' ')));
   });
 }

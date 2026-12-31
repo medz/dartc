@@ -40,7 +40,33 @@ ValueSet _narrowWords(LirFunction function, ValueTable<int> constants) {
   return ValueSet(function.valueLimit)..addAll([
     for (var i = 0; i < widths.length; i++)
       if (widths[i] > 0 && widths[i] <= 32) ValueId(i),
+    for (final block in function.blocks)
+      for (final (_, op) in block.definitions)
+        if (op case UnsignedLessI64(:final left, :final right)
+            when _staysOutside(function, constants, width, left, right))
+          left,
   ]);
+}
+
+/// Whether only a test that it is below [limit] reads [word], which is as far
+/// above the start of a range as a word of 32 bits is. One in front of the
+/// range is no less out of it if the sum wraps at 32 bits.
+bool _staysOutside(
+  LirFunction function,
+  ValueTable<int> constants,
+  int Function(ValueId) width,
+  ValueId word,
+  ValueId limit,
+) {
+  if (function.operations[word] case AddI64(:final left, :final right)) {
+    final from = -(constants[right] ?? 0), count = constants[limit] ?? 0;
+    return from > 0 &&
+        count > 0 &&
+        from <= (1 << 32) - count &&
+        width(left) <= 32 &&
+        function.usesOf(word) == 1;
+  }
+  return false;
 }
 
 const _growth = [0, 1, 8, 16, 32, 64];
