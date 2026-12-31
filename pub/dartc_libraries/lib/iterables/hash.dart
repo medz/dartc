@@ -436,7 +436,7 @@ base mixin LazyTable<K> on HashTable<K> {
 
   @override
   _Place _find(Object? key, {bool adds = false}) {
-    _prepare();
+    if (_cells == null && _code & HashTable._shared - 1 == 0) _prepare();
     return super._find(key, adds: adds);
   }
 }

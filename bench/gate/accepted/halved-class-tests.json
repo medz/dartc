@@ -1,0 +1,4 @@
+{
+  "why": "Lists compare objects of classes without an equality of their own by identity also in programs with many classes, which takes code that tells these classes apart. dart_style executes 1.5% fewer instructions with the whole change, and xml, which searches such lists, 25.7% fewer.",
+  "bytes": {"dart_style": 576}
+}
