@@ -171,6 +171,12 @@ extension on Inference {
     final prefix = _tree.leftName(target);
     if (_meaningOf(target, prefix, .get).kind != .prefix) return .none;
     final name = _tree.rightName(node);
+    // It hides what the library has of this name.
+    // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20279-L20285)
+    final loads =
+        _names.text(name) == 'loadLibrary' &&
+        (_program.scopes.prefixIn(_file, prefix)?.defers(prefix) ?? false);
+    if (loads) return .none;
     final found = _program.scopes.findIn(
       _file,
       prefix,
@@ -178,7 +184,7 @@ extension on Inference {
       slot: slot,
       at: (_file, node),
     );
-    if (found == .none && _names.text(name) != 'loadLibrary') {
+    if (found == .none) {
       _fail(node, 'prefix has no such name');
     }
     return found;

@@ -4,6 +4,12 @@
 import 'support/deferred_library.dart' deferred as later;
 import 'support/deferred_library.dart' as now;
 
+abstract class Other {
+  factory Other() = later.OtherItem;
+
+  int get n;
+}
+
 int argument(int n) {
   print('argument $n');
   return n;
@@ -27,6 +33,7 @@ void attemptAll() {
   attempt('tear-off', () => identical(later.twice, now.twice));
   attempt('type', () => later.Item == now.Item);
   attempt('constructor', () => later.Item(argument(5)).n);
+  attempt('redirected constructor', () => Other().n);
   attempt('static method', () => later.Item.next());
   attempt('static field', () => later.Item.count++);
 }

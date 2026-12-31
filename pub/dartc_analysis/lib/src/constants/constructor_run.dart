@@ -147,7 +147,7 @@ final class ConstructorRun(
   ConstantId _defaultOf(Node parameter) {
     final byDefault = ParameterParts(_tree.rightPlace(parameter))
         .byDefault(_tree);
-    if (!byDefault.isNone) return _expressions.inContext(byDefault);
+    if (!byDefault.isNone) return _expressions.valueOf(byDefault);
     final above = _constructorAbove;
     if (!_modifiersOf(parameter).has(.isSuper) || above == .none) {
       return .nullValue;
