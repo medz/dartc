@@ -85,8 +85,9 @@ extension on _Lowering {
       case setThreadValue when threadWord != null:
         final [_, value] = call.arguments;
         return StoreWord(_add(ThreadPointer()), value, .word, threadWord!);
-      // Without a heap there is nothing that a collection could free.
-      case accountExternal when !hasHeap:
+      // Without a heap there is nothing that a collection could free, and none
+      // has ever run.
+      case accountExternal || countCollections when !hasHeap:
         return ConstI64(0);
       case integerString when _digits.containsKey(id):
         return _framedDigits(call.arguments.single, _digits[id]!);
