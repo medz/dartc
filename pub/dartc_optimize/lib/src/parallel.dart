@@ -13,7 +13,7 @@ final class ParallelCalls({
   required final int stackBytes,
   required final int maxValues,
 
-  /// The functions that do all of their work themselves.
+  /// The functions that do all of their work on the thread that calls them.
   final Set<Declaration> alone = const {},
 }) {
   /// [work] is the callee-first result of [scalarWork] on [bodies]. Once
@@ -29,7 +29,8 @@ final class ParallelCalls({
       final body = bodies[id]!;
       final next = _schedule(body, ready, scheduled);
       scheduled[id] = next;
-      if (identical(next, body) &&
+      if (!alone.contains(id) &&
+          identical(next, body) &&
           bounds.stackBytes <= stackBytes &&
           body.callees.every((d) => d == id || ready.containsKey(d))) {
         ready[id] = bounds;

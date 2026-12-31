@@ -49,8 +49,9 @@ void main() {
         '--enable-asserts',
         'test/programs/$name.dart',
       ]);
+      final printed = (run.stdout as String).replaceAll('\r\n', '\n');
       expect(
-        (run.exitCode, run.stdout, run.stderr),
+        (run.exitCode, printed, run.stderr),
         (0, output.existsSync() ? output.readAsStringSync() : '', ''),
       );
     });

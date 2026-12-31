@@ -52,6 +52,16 @@ const _refused = [
     'f(1)',
     "'f' is heapless, but has a value of the type num",
   ),
+  (
+    "@Native<Int32 Function(Int32)>(symbol: 'abs') external int f(int n);",
+    'f(1)',
+    "'f' is heapless, but is a function of C that is no leaf",
+  ),
+  (
+    'void g() { const it = 1; @it @heapless int f(int n) => n; print(f(1)); }',
+    'g()',
+    "'g.f' is heapless, but is inside of another function",
+  ),
   ('Future<void> f() async {}', 'f()', "'f' is heapless, but can suspend"),
   (
     'int f(int n) => _next(n) + 1;\n'
@@ -76,7 +86,8 @@ void main() {
         ..writeAsStringSync(
           "import 'dart:ffi'; import 'dartc:memory';\n"
           'void main() { $call; }\n'
-          '@heapless $declarations\n',
+          '${declarations.contains('@heapless') ? '' : '@heapless '}'
+          '$declarations\n',
         );
       // How a program is optimized does not change what is allowed.
       for (final flags in [
@@ -110,6 +121,10 @@ void main() {
       'test/parallel/heapless.dart',
       options: CompileOptions(target: target),
     );
-    await observe(program, '[true, 5663956184590455808]\n', serial: true);
+    await observe(
+      program,
+      '[true, 5663956184590455808, -6922028968652605952]\n',
+      serial: true,
+    );
   });
 }

@@ -13,11 +13,15 @@ Set<Declaration> _heaplessFunctions(
 ) {
   final all = <Declaration>{}, problems = <SourceProblem>[];
   for (final MapEntry(key: root, value: fault) in facts.heapless.entries) {
-    if (!bodies.containsKey(root)) continue;
-    final walk = _HeaplessWalk(root, .anywhere, bodies);
-    final problem = fault == null ? walk.problem : (path: [root], what: fault);
-    if (problem != null) problems.add(_tell(problem, facts));
-    all.addAll(walk.callers.keys);
+    if (fault != null) {
+      problems.add(_tell((path: [root], what: fault), facts));
+    } else if (bodies.containsKey(root)) {
+      final walk = _HeaplessWalk(root, .anywhere, bodies);
+      if (walk.problem case final problem?) {
+        problems.add(_tell(problem, facts));
+      }
+      all.addAll(walk.callers.keys);
+    }
   }
   if (problems.isNotEmpty) throw CompileFailure(problems);
   for (final MapEntry(key: root, value: entry) in facts.entries.entries) {
