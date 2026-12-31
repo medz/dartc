@@ -304,8 +304,9 @@ depend on where the sources lie. Each call keeps the line that it was written on
 also where its function becomes part of another one, and a table behind the
 [names of the functions](pub/dartc_driver/lib/src/call_lines.dart) has them by the
 address that a call returns to. So code that differs only in its lines is not
-shared, and a call that never returns keeps the frame of its caller. Another call
-that ends a function can still take its frame. An exhausted stack
+shared, though equal functions on the same line of two files still are and are
+told as the first. A call that never returns keeps the frame of its caller, and
+another call that ends a function can still take its frame. An exhausted stack
 ends the isolate, and
 [no handler runs](https://github.com/medz/dartc/issues/424).
 

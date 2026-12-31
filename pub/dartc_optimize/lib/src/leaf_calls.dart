@@ -123,7 +123,13 @@ final class LeafInliner(
           writes: _writes[target],
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
-          line: _through(target, line, _equals, _passing),
+          line: _through(
+            target,
+            _equals[target] ?? target,
+            line,
+            _equals,
+            _passing,
+          ),
         ),
       Invoke(:final function, :final arguments, :final signature, :final line)
           when only.containsKey(function) =>
@@ -572,13 +578,7 @@ MirFunction _substitute(
         BasicBlock(
           ids[b.id]!,
           b == tail.blocks.first ? [] : b.parameters.map(value),
-          [
-            for (final (id, op) in b.definitions)
-              (
-                value(id),
-                op.withInputs(value).movedInto(tail.declaration, call),
-              ),
-          ],
+          _moved(b.definitions, value, tail.declaration, call),
           mapTransfer(b.end, value, (id) => ids[id]!),
           cold: b.cold || block.cold,
         ),

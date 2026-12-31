@@ -17,8 +17,6 @@ Map<Declaration, MirFunction> uniteEqual(
   final equals = <Declaration, Declaration>{};
   // The line of the call of each function that only passes its call on.
   final passing = <Declaration, SourceLine>{};
-  SourceLine? through(StaticCall call) =>
-      _through(call.target, call.line, equals, passing);
   // On a cycle a caller comes before what it calls, which can become another.
   Declaration name(Declaration id) {
     var last = id;
@@ -27,6 +25,9 @@ Map<Declaration, MirFunction> uniteEqual(
     }
     return last;
   }
+
+  SourceLine? through(StaticCall call) =>
+      _through(call.target, name(call.target), call.line, equals, passing);
 
   for (final id in order) {
     final body = united[id] = _calling(united[id]!, name, through);
@@ -67,15 +68,16 @@ MirFunction _calling(
       ])
     : body;
 
-/// The line of a call of [target] once it goes to what [equals] gives instead.
-/// The functions that only passed it on are still in its trace.
+/// The line of a call of [target] once it goes to [to], which [equals] leads to
+/// from there. The functions that only passed it on are still in its trace.
 SourceLine? _through(
   Declaration target,
+  Declaration to,
   SourceLine? line,
   Map<Declaration, Declaration> equals,
   Map<Declaration, SourceLine> passing,
 ) {
-  for (var id = target; equals[id] != null; id = equals[id]!) {
+  for (var id = target; id != to; id = equals[id]!) {
     if (passing[id] case final inner?) line = inner.movedInto(id, line);
   }
   return line;

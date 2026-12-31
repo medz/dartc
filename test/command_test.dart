@@ -235,6 +235,37 @@ void main() {
     );
   }, tags: 'native');
 
+  test('a call that a choice by class replaces keeps its frame', () async {
+    final main = source('''
+void show(void Function() body) {
+  try {
+    body();
+  } catch (_, trace) {
+    print(trace);
+  }
+}
+void main(List<String> arguments) {
+  final iterators = [<int>[].iterator, <int>{}.iterator];
+  show(() {
+    print(iterators[arguments.length].current + 1);
+  });
+}
+''');
+    final program = '${work.path}/chosen';
+    final built = await command(['build', main, '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    final run = await runTestProgram(program);
+    if (run == null) return;
+    // The line is one of the library.
+    expect(
+      run.stdout,
+      matches(
+        r'^#0 _ListIterator\.current \(dart:core/list\.dart:\d+\)\n'
+        r'#1 main\.<anonymous closure> \(main\.dart:11\)\n',
+      ),
+    );
+  }, tags: 'native');
+
   /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12674-L12681).
   test('a stack exhausted at the process limit ends the program', () async {
     final main = source('''
