@@ -17,9 +17,6 @@ final class X64Isa(final X64Abi abi) implements Isa {
   int get bankWords => abi.bankWords;
 
   @override
-  CatchMark get catchMark => x64CatchMark;
-
-  @override
   Map<String, int> get storage => const {fusedState: 4, cipherState: 4};
 
   @override

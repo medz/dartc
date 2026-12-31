@@ -13,7 +13,8 @@ external Found strayThrow(int object, int frame, int address);
 typedef Found = (int, int, int);
 
 /// The unit of code that tells calls from each other, by its bits, and the mark
-/// after a call that has a handler.
+/// after a call that has a handler, as `arm64CatchMark` and `x64CatchMark` have
+/// it.
 int get _unitBits => isArm64 ? 2 : 1;
 int get _markMask => isArm64 ? 0xff00001f : 0xffffff;
 int get _markBits => isArm64 ? 0x1000001f : 0x051f0f;

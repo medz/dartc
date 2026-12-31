@@ -99,9 +99,6 @@ final class Arm64Isa({
   int get bankWords => arm64BankWords;
 
   @override
-  CatchMark get catchMark => arm64CatchMark;
-
-  @override
   Map<String, int> get storage =>
       _asksKernel ? const {cipherState: 4} : const {};
 
