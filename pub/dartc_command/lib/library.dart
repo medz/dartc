@@ -50,6 +50,12 @@ void runForHost(
     call(context, stream, bytes.address, bytes.length);
   }
 
+  void fail(Object? error, Object? stack) => tell(2, '$error\n$stack\n');
+  void finish() {
+    from.close();
+    _isBusy = false;
+  }
+
   from.listen((message) {
     switch (message) {
       case (final int stream, final String text):
@@ -57,10 +63,9 @@ void runForHost(
       case final int code:
         end(code);
       case [final error, final stack]:
-        tell(2, '$error\n$stack\n');
+        fail(error, stack);
     }
-    from.close();
-    _isBusy = false;
+    finish();
   });
   final given = [for (var i = 0; i < count; i++) _textAt(arguments[i])];
   unawaited(
@@ -68,7 +73,14 @@ void runForHost(
       from.sendPort,
       given,
       libraries,
-    ), onError: from.sendPort),
+    ), onError: from.sendPort).then<void>(
+      (_) {},
+      // The system may have no thread left for it.
+      onError: (Object error, StackTrace stack) {
+        fail(error, stack);
+        finish();
+      },
+    ),
   );
 }
 

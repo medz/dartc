@@ -1,5 +1,6 @@
 // A host of the library of dartc. Its first argument says what it does with it,
 // and the others are what dartc_run gets.
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,19 @@ static void complain(void *context, int32_t stream, const char *text,
   (void)context;
   if (stream == 2) printf("%.*s", (int)length, text);
 }
+
+#ifdef CROWDED
+// The linker leads whoever starts a thread to the first of these.
+int __real_pthread_create(pthread_t *, const pthread_attr_t *,
+                          void *(*)(void *), void *);
+static int is_full;
+
+int __wrap_pthread_create(pthread_t *thread, const pthread_attr_t *how,
+                          void *(*start)(void *), void *argument) {
+  if (is_full) return EAGAIN;
+  return __real_pthread_create(thread, how, start, argument);
+}
+#endif
 
 struct call {
   int count;
@@ -76,6 +90,15 @@ int main(int argc, char **argv) {
       }
     }
     puts("joined");
+#ifdef CROWDED
+  } else if (!strcmp(what, "crowded")) {
+    is_full = 1;
+    dartc_run(count, arguments, complain, "", &exit_code);
+    printf("exit %d\n", exit_code);
+    is_full = 0;
+    dartc_run(count, arguments, print, "", &exit_code);
+    printf("exit %d\n", exit_code);
+#endif
 #ifndef _WIN32
   } else if (!strcmp(what, "childless")) {
     signal(SIGCHLD, SIG_IGN);

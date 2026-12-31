@@ -49,6 +49,7 @@ void main() {
       group('as ${kind.name}', () => _calls(kind));
     }
     test('is loaded and unloaded', _loads);
+    test('fails where no thread is left', _crowded, testOn: 'linux');
     test('compiles with its example', _example);
   }, skip: _built == null ? 'DARTC_LIBRARY names no directory.' : false);
 }
@@ -158,6 +159,19 @@ dependencies: {a: any, b: any, c: any}
     ),
     'exit 1\nexit 1\nexit 1\nunloaded\n',
   );
+}
+
+/// The next call works, once there are threads again.
+Future<void> _crowded() async {
+  final host = _path('crowded.exe');
+  await compileC([
+    ...['-I', 'tool/library', '-DCROWDED', '-Wl,--wrap=pthread_create'],
+    ...['test/compiler_library/host.c', '$_built/${_nameOf(.static)}'],
+    ...['-o', host],
+  ]);
+  final told = await _run(host, ['crowded', '--version']);
+  expect(told, startsWith('IsolateSpawnException'));
+  expect(told, matches(r'\nexit 70\n1: dartc \S+\nexit 0\n$'));
 }
 
 Future<void> _example() async {
