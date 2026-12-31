@@ -34,9 +34,12 @@ final class _Chain(final int _place) {
   }();
 
   /// The fewest bytes to skip from [at] to keep every loop within a line.
-  int skipFrom(int at) {
-    final fits = _turned(_fits, at);
-    return (~fits & fits - 1).bitLength;
+  int skipFrom(int at) => _skip(_fits, at);
+
+  /// The bytes from [at] to the first of the line offsets in [fits].
+  static int _skip(int fits, int at) {
+    final from = _turned(fits, at);
+    return (~from & from - 1).bitLength;
   }
 
   /// The line offsets that [by] bytes more bring to those in [offsets].
@@ -197,7 +200,7 @@ final class _Plan(
       final skip = chain.skipFrom(_at);
       if (skip != 0) {
         if (!all) return;
-        if (_filler() case final filler?) {
+        if (_filler(skip) case final filler?) {
           _filled.add(filler);
           _put(filler, 0);
           continue;
@@ -219,17 +222,18 @@ final class _Plan(
       chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67 << 32 |
       chain._place;
 
-  /// The first filler that ends where a waiting function fits. It leaves
-  /// [_ending].
-  _Chain? _filler() {
+  /// The first filler that ends nearest to where a waiting function fits, if
+  /// that takes fewer bytes than [skip] from there. It leaves [_ending].
+  _Chain? _filler(int skip) {
     // Only the line offset a filler ends at matters.
     var ends = 0;
     for (final chain in _waiting) {
       ends |= chain._fits;
     }
-    var found = -1;
+    var found = -1, least = skip;
     for (var size = 0; size < codeLine; size++) {
-      if (ends >> (_at + size) % codeLine & 1 == 0) continue;
+      final rest = _Chain._skip(ends, _at + size);
+      if (rest > least || rest == least && found < 0) continue;
       var first = _ending[size];
       // One whose bytes are there by now fills nothing.
       while (first != null && _bytes(first, {}) == 0) {
@@ -237,8 +241,8 @@ final class _Plan(
       }
       _ending[size] = first;
       if (first != null &&
-          (found < 0 || first._place < _ending[found]!._place)) {
-        found = size;
+          (rest < least || first._place < _ending[found]!._place)) {
+        (found, least) = (size, rest);
       }
     }
     if (found < 0) return null;

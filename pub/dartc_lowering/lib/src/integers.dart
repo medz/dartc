@@ -153,9 +153,43 @@ extension on _Lowering {
     BinaryWord(:final left, :final right) => _binary(op, left, right),
   };
 
+  /// [bytes] more than [address], if that is in an object.
+  WordOp? _nearObject(ValueId address, int? bytes) {
+    if (bytes == null || _sources[address] is! PayloadOf) return null;
+    final (object, start) = _apart(address);
+    final at = start + bytes;
+    return at == 0 ? CopyI64(object) : _offsetOf(object, at);
+  }
+
+  /// The object that starts at [address], or [address] if none does.
+  ValueId _plain(ValueId address) => switch (_apart(address)) {
+    (final object, 0) => object,
+    _ => address,
+  };
+
+  /// [base] and [sign] times [term], if nothing else needs that term, which is
+  /// a value times what the index of an address can be scaled by.
+  WordOp? _multipleMore(ValueId base, ValueId term, int sign) {
+    if (function.usesOf(term) != 1) return null;
+    final (of, factor) = _scaled(term, 1);
+    return factor == 1 || factor > 8
+        ? null
+        : SubProductI64(_plain(base), of, _number(-sign * factor));
+  }
+
   WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
-    IntAdd() => AddI64(left, right),
-    IntSubtract() => SubI64(left, right),
+    IntAdd() =>
+      _nearObject(left, _knownNumber(right)) ??
+          _multipleMore(left, right, 1) ??
+          _multipleMore(right, left, 1) ??
+          AddI64(_plain(left), _plain(right)),
+    IntSubtract() =>
+      _nearObject(left, switch (_knownNumber(right)) {
+            final n? => -n,
+            null => null,
+          }) ??
+          _multipleMore(left, right, -1) ??
+          SubI64(_plain(left), _plain(right)),
     // A comparison is one or zero, so its product chooses.
     IntMultiply() => switch ((_sources[left], _sources[right])) {
       (IntLess() || WordEquals(), _) => SelectI64(left, right, _number(0)),
