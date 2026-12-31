@@ -89,7 +89,7 @@ Future<void> main(List<String> arguments) async {
   _enter(checkouts.single);
   final output = rest.firstOrNull ?? 'build/${_programName(hostTarget)}';
   File(output).parent.createSync(recursive: true);
-  final libraries = await _packedLibraries();
+  final libraries = await _packedLibraries(spoils: stresses.isNotEmpty);
   final command = _writeCommandEntry(libraries, forTests: forTests);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [
@@ -127,9 +127,13 @@ void _enter(String path) {
 }
 
 /// The declaration of the libraries and the code of the runtime in the compiler.
-Future<String> _packedLibraries() async {
+/// That is for programs that test the collector if it [spoils] free memory.
+Future<String> _packedLibraries({required bool spoils}) async {
   final checkout = Directory.current.uri;
-  final runtime = await packRuntime(StandardLibraries.read(checkout));
+  final runtime = await packRuntime(
+    StandardLibraries.read(checkout),
+    spoils: spoils,
+  );
   final packed = packLibraries(checkout, runtime);
   return 'final _libraries = unpackLibraries(${_literal(packed)});';
 }

@@ -44,20 +44,21 @@ const heapSafepoints = 'dartc.safepoints';
 // A processor can forward a word just stored only to a load of that word.
 // What the program reads with the cursor lies away from it, so that no load
 // of a pair waits for every allocation to reach the cache.
-const _grant = 0, _start = heapStart, _end = heapEnd;
+const _start = heapStart, _end = heapEnd;
 
 // The words of a grant. In a chunk the second one names the first free span
 // that comes after it. Elsewhere the search for narrow spans goes on there.
 const _cursor = heapCursor, _spans = 32, _scan = _spans, _limit = heapLimit;
-// Charge grants, independent of a region restoring an earlier cursor.
-const _spent = 48;
-const _grantWords = 4;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;
-const youngGrant = _grant;
+const youngGrant = heapGrant;
 
 extension on WordBlock {
+  /// What the program was granted before the grant in use.
+  ValueId grantedSoFar(ValueId heap) =>
+      sum(read(heap, _granted), read(heap, heapSpent));
+
   /// Tells the array that is waiting for it that memory from [end] on is new.
   /// What a larger arena had may still hold what was there.
   void adds(ValueId heap, ValueId end) {
@@ -67,9 +68,9 @@ extension on WordBlock {
   }
 
   void grant(ValueId heap, ValueId cursor) {
-    final sequence = add(LoadWord(heap, .word, _grant));
+    final sequence = add(LoadWord(heap, .word, heapGrant));
     add(StoreWord(heap, cursor, .word, _cursor));
-    add(StoreWord(heap, offset(sequence, 1), .word, _grant));
+    add(StoreWord(heap, offset(sequence, 1), .word, heapGrant));
   }
 }
 
@@ -87,11 +88,9 @@ const _idle = 112;
 const _added = 120;
 // The bytes of the marked objects in which there are no references.
 const _untraced = heapUntraced;
-// Not zero while the grant in use is in a chunk. It is more than any budget.
-const _mode = 136, _inChunks = 1 << 40;
 // Where nothing moves, the end of the last mark of a collection. What follows
 // was granted at once.
-const _tail = _mode, _collections = 144;
+const _tail = heapMode, _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
 // how much of that came before the program last needed all that it may use, or
 // less than zero in a frugal program.
@@ -115,9 +114,6 @@ const _minimum = 16, _granule = 1 << granuleBits;
 const _wideMark = 1 << 62;
 // A span this wide covers a whole word of marks wherever it begins.
 const _wideBits = wideBits, _wide = 1 << _wideBits;
-// The shortest span that is worth a search. An object in a shorter one than a
-// line of the cache shares it with others anyway.
-const _line = 64;
 
 /// The address space of a heap for objects of up to 1 << [bits] bytes. It is
 /// reserved once. Occupancy bits run backwards from the work stack.
@@ -139,7 +135,7 @@ final class const HeapSpace([final int bits = 33]) {
 
   /// After the index comes a word for each chunk, which is zero unless new
   /// objects go there, and else one more than the objects that stay.
-  int get _nooks => objects + (1 << 14);
+  int get _nooks => nooksPlace(bits);
 
   /// From the work stack back to those words, which takes no register.
   int get _nookPlace => _nooks - workStart;
@@ -513,15 +509,17 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     ValueId tag,
   ) {
     short.branch(start, later, again);
-    final found = later.call(plan.moves ? _renew : _reuse, [bytes]);
+    final found = later.call(plan.moves ? renewGrant : _reuse, [bytes]);
     final ready = f.block();
     later.branch(found, ready, exhausted);
     _tag(ready, found, tag);
     final enough = exhausted.less(
       exhausted.sum(
         // Where chunks are full, a collection comes first.
-        plan.moves ? exhausted.sum(bytes, exhausted.read(heap, _mode)) : bytes,
-        exhausted.read(heap, _spent),
+        plan.moves
+            ? exhausted.sum(bytes, exhausted.read(heap, heapMode))
+            : bytes,
+        exhausted.read(heap, heapSpent),
       ),
       exhausted.read(heap, _budget),
     );

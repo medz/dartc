@@ -2,7 +2,7 @@ part of '../dartc_driver.dart';
 
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls. The private ones there become parts of these.
-const _writtenFunctions = [
+final _writtenFunctions = [
   ...poolFunctions,
   ...hostFunctions,
   ...isolateFunctions,
@@ -16,6 +16,7 @@ const _writtenFunctions = [
   releaseStorage,
   joinStrings,
   copyString,
+  ...nurseryFunctions.keys,
   // Any name can stand for it in a program that lacks what others have.
   doNothing,
 ];
@@ -47,6 +48,7 @@ final _writtenAddresses = {
 final _namedCalls = {
   ...poolCalls,
   ...isolateSystem,
+  ...nurseryCalls,
   'strayThrow': (strayThrow, 3),
 };
 const _primitives = [compareExchange, setThreadValue, closeLibrary];
@@ -96,14 +98,25 @@ int _placeOfCase(_RuntimeCase wanted) =>
 /// [libraries] of a checkout have, for all programs. For each case it has the
 /// number of the code of each function, and then all codes with their lengths
 /// before them. Numbers and lengths take two bytes.
-Future<Uint8List> packRuntime(StandardLibraries libraries) async {
+///
+/// If they are for programs that test the collector it [spoils] what holds no
+/// object.
+Future<Uint8List> packRuntime(
+  StandardLibraries libraries, {
+  required bool spoils,
+}) async {
   final each = _writtenFunctions.length, uses = _RuntimeUse.values;
   final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
   final numbers = <String, int>{}, codes = BytesBuilder();
   final programs = {
     for (final use in uses)
       for (final isolated in [false, true])
-        (use, isolated): _runtimeProgram(libraries, use, isolated: isolated),
+        (use, isolated): _runtimeProgram(
+          libraries,
+          use,
+          isolated: isolated,
+          spoils: spoils,
+        ),
   };
   for (final use in uses) {
     for (final target in Target.values) {
@@ -188,7 +201,12 @@ extension on _Codegen {
       return _unpackRuntime(packed(), _placeOfCase(wanted));
     }
     return _compiledRuntimes[wanted] ??= _compileRuntime(
-      _runtimeProgram(libraries, use, isolated: wanted.isolated),
+      _runtimeProgram(
+        libraries,
+        use,
+        isolated: wanted.isolated,
+        spoils: stressesCollector,
+      ),
       wanted,
     );
   }
@@ -272,7 +290,8 @@ void _addServices(
   final fragments = code.fragments..addAll(services);
   final stray = _serviceSymbol(strayThrow);
   final used = {
-    if (_enters(services, lookupFrame)) _serviceSymbol(lookupFrame),
+    for (final id in [lookupFrame, ...nurseryFunctions.keys])
+      if (_enters(services, id)) _serviceSymbol(id),
     if (unwinding != null) _serviceSymbol(unwinding.layout.search),
   };
   _addRuntime(code, runtime, used, symbolOf, {
@@ -289,11 +308,13 @@ Program _runtimeProgram(
   StandardLibraries libraries,
   _RuntimeUse use, {
   required bool isolated,
+  required bool spoils,
 }) => Program.load(
   libraries.runtimeSource!,
   libraries,
   declared: {
     'heap.bits': '${use.space.bits}',
+    'heap.spoils': '$spoils',
     'heap.held': '${IsolateLayout.heldPlace}',
     'pool.persists': '${use.isCommand}',
     'pool.isolates': '$isolated',

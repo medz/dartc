@@ -15,6 +15,7 @@ import 'src/heap_words.dart';
 import 'src/isolate_words.dart';
 import 'src/pool_words.dart';
 
+export 'src/heap_words.dart' show hashedPlace;
 export 'src/isolate_words.dart'
     show
         isolateCaught,

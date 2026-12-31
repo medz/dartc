@@ -12,7 +12,7 @@ part of '../dartc_runtime.dart';
 // - Throws find their handlers in the tables of a large program.
 //
 // A reference that a collection does not find or does not correct then leads to
-// a word of [_spoiled], and the program fails soon after and not once in a
+// a word of [spoiled], and the program fails soon after and not once in a
 // thousand runs. Any other compiler holds none of this.
 
 /// How many chunks new objects have in a program that tests the collector, or
@@ -29,17 +29,14 @@ const _stressSlack = 8 * _stressChunks;
 /// Of two to the power of so many collections of chunks, one becomes full.
 final _stressFull = 3 + _stressChunks.bitLength ~/ 2;
 
-/// What memory without an object holds. No object has such an address.
-const _spoiled = 0x0bad0bad0bad0ba8;
-
-/// Fills what lies from [begin] to [end] with [_spoiled], and gives the block
+/// Fills what lies from [begin] to [end] with [spoiled], and gives the block
 /// that follows.
 WordBlock _spoil(WordBuilder f, WordBlock b, ValueId begin, ValueId end) {
   final loop = f.block(1), body = f.block(), next = f.block();
   b.jump(loop, [begin]);
   final at = loop.parameters.single;
   loop.branch(loop.less(at, end), body, next);
-  body.write(at, 0, body.number(_spoiled));
+  body.write(at, 0, body.number(spoiled));
   body.jump(loop, [body.offset(at, 8)]);
   return next;
 }

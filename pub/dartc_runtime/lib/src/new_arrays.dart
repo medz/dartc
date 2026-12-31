@@ -87,7 +87,7 @@ void _makeAtOnce(
   }
   final usual = f.block();
   final heap = b.data(heapState);
-  final grant = aside ? b.offset(heap, _aside - _cursor) : heap;
+  final grant = aside ? b.offset(heap, heapAside - _cursor) : heap;
   final object = _claim(b, usual, rest, grant, bytes).$1;
   usual.write(object, 0, tag);
   if (!cleared) return _endUnset(usual, object, length, bytes);

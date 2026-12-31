@@ -85,7 +85,7 @@ LirFunction _armNooks(HeapSpace space) {
   );
   // This cannot collect, as nothing counts as spent.
   grow.write(heap, _grown, grow.choose(apart, grown, before));
-  grow.write(heap, _spent, grow.number(-_inChunks));
+  grow.write(heap, heapSpent, grow.number(-inChunks));
   final more = grow.call(allocateObject, [
     grow.offset(left, _nook),
     grow.number(0),
@@ -103,7 +103,7 @@ LirFunction _armNooks(HeapSpace space) {
   final (from, to) = _alignedPart(got, start, at, bytes);
   got.jump(fill, [from, count]);
   final [nook, i] = fill.parameters;
-  fill.write(fill.advance(heap, i, 8), _nookList, nook);
+  fill.write(fill.advance(heap, i, 8), heapNooks, nook);
   final after = fill.offset(nook, _nook), number = fill.offset(i, 1);
   fill.fork(fill.less(after, to), fill.edge([after, number]), next.edge());
   final missing = next.distance(bytes, left);
@@ -136,14 +136,14 @@ LirFunction _armNooks(HeapSpace space) {
 /// Lets new objects go into the first [count] chunks.
 void _enterNooks(WordBlock done, ValueId heap, ValueId count) {
   // What moves goes only into wide spans and gaps. Marks come and go meanwhile.
-  done.call(_keepGaps, []);
+  done.call(keepGaps, []);
   done.write(heap, _scan, done.number(-1 >>> 1));
-  done.write(heap, _chunks, count);
+  done.write(heap, heapChunks, count);
   done.write(heap, _armedChunks, count);
   done.spendGrant(heap);
   done.write(heap, _added, done.number(-1 >>> 1));
-  done.call(_exchange, [done.number(0)]);
-  done.call(_keepNooks, [done.number(1)]);
+  done.call(exchangeGrants, [done.number(0)]);
+  done.call(keepNooks, [done.number(1)]);
 }
 
 /// Puts the first [count] chunks back into the index, those that follow each
@@ -160,7 +160,7 @@ void _leaveNooks(
   b.jump(each, [b.number(0), b.number(0), b.number(0)]);
   final [i, from, to] = each.parameters;
   each.branch(each.less(i, count), read, done);
-  final nook = read.read(read.advance(heap, i, 8), _nookList);
+  final nook = read.read(read.advance(heap, i, 8), heapNooks);
   final after = read.offset(nook, _nook), number = read.offset(i, 1);
   read.fork(
     read.distance(to, nook),
