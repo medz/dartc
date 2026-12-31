@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 /// Wraps at 64 bits, as Dart integers do.
 @Export<Int64 Function(Int64, Int64)>()

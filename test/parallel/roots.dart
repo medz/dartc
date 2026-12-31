@@ -2,7 +2,7 @@ import 'dart:ffi';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 int walk(int n, int acc) {
   if (n < 1) return acc;

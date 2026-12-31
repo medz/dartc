@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 import 'types.dart';
 

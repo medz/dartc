@@ -15,7 +15,13 @@ part of '../dartc_driver.dart';
   );
   if (entries.isEmpty) {
     throw CompileFailure([
-      SourceProblem(program.paths.first, 1, 1, 'library exports no functions'),
+      SourceProblem(
+        program.paths.first,
+        1,
+        1,
+        'library exports no functions: mark one with @Export of '
+        'package:dartc/ffi.dart',
+      ),
     ]);
   }
   final header = HeaderWriter(types)

@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 typedef Order = Int Function(Pointer<Int32>, Pointer<Int32>);
 typedef Step = Int64 Function(Int64);

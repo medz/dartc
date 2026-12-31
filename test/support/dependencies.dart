@@ -331,7 +331,7 @@ String? _boundary(
   Node directive,
 ) {
   final path = source.path, kind = source.tree.kind(directive);
-  if (uri.scheme == 'dart') {
+  if (uri.scheme == 'dart' || uri.scheme == 'dartc') {
     if (uri.path.startsWith('_')) {
       return 'use the public SDK, never a private SDK bridge';
     }

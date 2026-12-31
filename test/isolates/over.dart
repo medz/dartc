@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import '../support/no_collector.dart'
-    if (dart.library.dartc.collector) 'dart:dartc.collector';
+    if (dartc.library.collector) 'dartc:collector';
 
 /// A program that says when a peak is over gets the memory back at the next
 /// collection, and what it makes later takes no more than it needs.

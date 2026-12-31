@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 // Each isolate has its own values of these variables.
 int _rootCalls = 0;

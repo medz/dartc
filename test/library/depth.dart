@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 /// Each call has to return to the one before it. A stack of the host that is
 /// too small for them [cannot be a caught
