@@ -67,6 +67,7 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
     ..writeAsStringSync(text.replaceAll("'../src/", "'../../src/"));
   for (final part in [
     'capacity.dart',
+    'frames.dart',
     'isolates.dart',
     'libraries.dart',
     'threads.dart',

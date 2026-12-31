@@ -30,7 +30,7 @@ extension Rewriting on Types {
       inside,
       bounds: [
         for (var i = 0; i < count; i++)
-          inside(boundOf(VariableId(first.index + i))),
+          inside(writtenBoundOf(VariableId(first.index + i))),
       ],
     );
   }
@@ -73,7 +73,7 @@ extension Rewriting on Types {
       for (var i = 0; i < count; i++) variable(VariableId(own.index + i)),
     ];
     for (var i = 0; i < count; i++) {
-      final bound = boundOf(VariableId(first.index + i));
+      final bound = writtenBoundOf(VariableId(first.index + i));
       setBound(VariableId(own.index + i), substitute(bound, first, all));
     }
     return (own, all);
@@ -99,6 +99,11 @@ extension Rewriting on Types {
     required: shape.required,
     named: [for (var i = 0; i < shape.namedCount; i++) shape.named(i)],
   );
+
+  /// The type of a function like [shape] whose type parameters have these
+  /// [bounds].
+  TypeId withBounds(FunctionShape shape, List<TypeId> bounds) =>
+      _copy(shape, (part) => part, bounds: bounds);
 
   TypeId _copy(
     FunctionShape shape,
@@ -155,7 +160,10 @@ extension Rewriting on Types {
     TypeId Function(TypeId)? mapBound,
   }) => switch (kind(type)) {
     .futureOr => futureOr(map(partOf(type))),
-    .nullable => nullable(map(partOf(type))),
+    .nullable => switch (map(partOf(type))) {
+      final part when part == partOf(type) => type,
+      final part => nullable(part),
+    },
     .interface => interface(classOf(type), arguments(type).map(map).toList()),
     .function => _copy(
       shapeOf(type),
@@ -186,10 +194,26 @@ abstract final class _Rewriter(final Types types) {
       case .promoted:
         return promoted(type, depth);
       case .function when types.shapeOf(type).variableCount > 0:
-        return types.mapParts(type, (part) => of(part, depth + 1));
+        final shape = types.shapeOf(type);
+        return types._copy(
+          shape,
+          (part) => of(part, depth + 1),
+          bounds: [
+            for (var i = 0; i < shape.variableCount; i++)
+              _bound(shape.bound(i), depth + 1),
+          ],
+        );
       default:
         return types.mapParts(type, (part) => of(part, depth));
     }
+  }
+
+  /// A bound stays one that is written if it becomes `Object?`.
+  TypeId _bound(TypeId bound, int depth) {
+    final own = of(bound, depth);
+    return own == types.unbounded && own != bound
+        ? types.twiceNullable(own)
+        : own;
   }
 
   bool concerns(TypeId type, int depth);

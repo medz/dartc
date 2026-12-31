@@ -63,6 +63,7 @@ final class TypeReader(
         final names = _tree.leftPlace(node);
         final prefix = NameId(_tree.field(names, 0));
         final name = NameId(_tree.field(names, 1));
+        _variable(prefix, node);
         if ((_scopes.prefixIn(_file, prefix)?.defers(prefix) ?? false)) {
           _file.failAt(
             node,
@@ -107,7 +108,7 @@ final class TypeReader(
   }
 
   TypeId _named(Node node) {
-    final name = _tree.leftName(node), variable = _variable(name);
+    final name = _tree.leftName(node), variable = _variable(name, node);
     if (variable == null) {
       return _declared(
         node,
@@ -122,7 +123,10 @@ final class TypeReader(
     return _types.variable(variable);
   }
 
-  VariableId? _variable(NameId name) {
+  /// The type parameter [name], if it is one at [node]. A member of a class
+  /// around it hides types and prefixes.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21242-L21252)
+  VariableId? _variable(NameId name, Node node) {
     if (name == .wildcard) return null;
     if (innerVariable(name) case final inner?) return inner;
     for (
@@ -130,6 +134,12 @@ final class TypeReader(
       owner != .none;
       owner = _declarations.ownerOf(owner)
     ) {
+      if (owner != _owner && _declarations.kind(owner).hasMembers) {
+        final key = _declarations.keyOf(name, _file.library, .get);
+        if (_declarations.find(owner, key) != .none) {
+          _file.failAt(node, "'${_names.text(name)}' is not a type");
+        }
+      }
       if (_headers.variableOf(owner, name) case final variable?) {
         return variable;
       }

@@ -23,11 +23,11 @@ extension ColdCalls on RegisterAllocation {
       Move(to, from!, wide: wide),
   ];
 
-  List<(ValueId, Move)> _shelvings(ValueId call) => [
-    if (_interrupted[call] case (:final signature, :final live)?)
+  List<(ValueId, Move)> _shelvings(ValueId id) => [
+    if (_interrupted[id] case (:final call, :final live)?)
       for (final value in live)
         if (_shelfOf(value) case final shelf?
-            when !registers.keeps(locations[value]!.register, signature))
+            when !registers.leaves(call, value, locations[value]!.register))
           (value, Move(locations[value]!, shelf, wide: wide.contains(value))),
   ];
 
@@ -53,7 +53,8 @@ extension ColdCalls on RegisterAllocation {
   /// share one frame if more than one of them needs all of it, since that takes
   /// fewer bytes.
   Set<ValueId> _callsWithFrames() {
-    if (saved.isNotEmpty ||
+    if (!_links ||
+        saved.isNotEmpty ||
         bufferBytes != 0 ||
         _addressesFrame ||
         [...incoming, ...locations.values].any((at) => !at.isRegister)) {
@@ -75,31 +76,39 @@ extension ColdCalls on RegisterAllocation {
   /// it: it interrupts nothing, and the callee, whose convention is that of a
   /// runtime service, neither throws nor walks the stack.
   bool returnsOnly(ValueId call) =>
-      _interrupted[call]!.signature.changes != null && _shelvings(call).isEmpty;
+      registers.spares(_interrupted[call]!.call) && _shelvings(call).isEmpty;
 
-  /// Notes that [live] are needed after [call]. The handler of a caught call
-  /// finds only what the frame or a preserved register holds.
+  /// Notes that [live] are needed after the call [id]. The handler of a caught
+  /// call finds only what the frame or a preserved register holds.
   void _interrupt(
     BasicBlock<WordOp> block,
-    ValueId call,
-    WordOp op,
+    ValueId id,
+    CallOp call,
     List<ValueId> live,
   ) {
-    final signature = op is CallDirect ? op.signature : const CallSignature();
-    if (block.catches(call) || !block.cold && signature.changes == null) {
+    if (block.catches(id) || !block.cold && !registers.spares(call)) {
       _preserve.addAll(live);
       return;
     }
-    _interrupted[call] = (signature: signature, live: [...live]);
+    _interrupted[id] = (call: call, live: [...live]);
     for (final value in live) {
-      (_interruptions[value] ??= []).add(signature);
+      (_interruptions[value] ??= []).add(call);
+      if (!block.cold) ((_warmCalls ??= {})[value] ??= []).add(call);
     }
+  }
+
+  /// How many registers for words all calls leave that are in [_warmCalls].
+  int _wordsLeft() {
+    final calls = {...?_warmCalls?.values.expand((calls) => calls)};
+    return registers.words
+        .where((r) => calls.every((call) => registers.keepsAny(call, r)))
+        .length;
   }
 
   /// How many of the calls that interrupt [value] change [register].
   int _losses(ValueId value, int register) =>
-      (_interruptions[value] ?? const <CallSignature>[])
-          .where((signature) => !registers.keeps(register, signature))
+      (_interruptions[value] ?? const <CallOp>[])
+          .where((call) => !registers.leaves(call, value, register))
           .length;
 
   /// Whether the store of [value] from [register] can make the frame.

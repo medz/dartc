@@ -264,7 +264,6 @@ final class HeapPlan(
   List<LirFunction> services(
     PageServices pages, {
     required String anchor,
-    int instructionBytes = 4,
     required Set<Declaration> entries,
     InitialGrant? grant,
     bool ownsCursor = false,
@@ -290,7 +289,6 @@ final class HeapPlan(
     final shared = arrays.where((id) => id != allocateUnset).length == 2;
     // In this order the loops of small programs need the least padding.
     return [
-      _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -306,7 +304,7 @@ final class HeapPlan(
           plan: this,
         ),
       if (shared) _cleared(this),
-      _Collector(pages, anchor, features, threads: threads).build(),
+      _Collector(pages, anchor, features, modules, threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
         _rememberPart(this, whole: entries.contains(rememberStore)),
