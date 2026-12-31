@@ -38,6 +38,27 @@ extension on _Lowering {
     ], CallDirect(fillBytes, [op.to, op.value, op.count])),
   };
 
+  /// The value that [address] lies a number of bytes from, and that number.
+  (ValueId, int) _apart(ValueId address) {
+    var base = address, bytes = 0;
+    while (true) {
+      switch (_sources[base]) {
+        case PayloadOf(:final object):
+          return (object, bytes + heapFormat.payload);
+        case IntAdd(:final left, :final right)
+            when _sources[right] is IntLiteral:
+          bytes += _knownNumber(right)!;
+          base = left;
+        case IntSubtract(:final left, :final right)
+            when _sources[right] is IntLiteral:
+          bytes -= _knownNumber(right)!;
+          base = left;
+        default:
+          return (base, bytes);
+      }
+    }
+  }
+
   WordOp _offsetOf(ValueId object, int bytes) => AddI64(object, _number(bytes));
 
   AccessWidth _widthOf(int bytes) =>
@@ -55,14 +76,8 @@ extension on _Lowering {
     int bytes,
   ) {
     _add(RetainReference(owner));
-    final (base, start) = switch (_sources[address]) {
-      PayloadOf(:final object) => (object, heapFormat.payload),
-      IntAdd(:final left, :final right) when _bounds.literal(right) != null => (
-        left,
-        _bounds.literal(right)!,
-      ),
-      _ => (address, 0),
-    };
+    var (base, start) = _apart(address);
+    if (!_isNear(start, bytes)) (base, start) = (address, 0);
     final (from, count) = _distance(index);
     final at = start + count * scale, isNear = _isNear(at, bytes);
     if (isNear && from == null) return (base, at);

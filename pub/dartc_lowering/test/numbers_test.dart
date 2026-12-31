@@ -45,6 +45,8 @@ void main() {
     );
   });
 
+  test('a multiple that only a sum takes scales its address', _multiples);
+
   test('two shifts of a word turn it if no bit is left to both', _turns);
 
   test('a product divides by a number in a loop', () {
@@ -99,5 +101,38 @@ void _turns() {
     joined(64, 0),
   ]) {
     expect(operations.whereType<RotateRightI64>(), isEmpty);
+  }
+}
+
+void _multiples() {
+  const v = ValueId.new;
+  for (final (op, factor, scale) in [
+    (IntAdd(v(0), v(3)), 4, -4),
+    (IntAdd(v(3), v(0)), 8, -8),
+    (IntSubtract(v(0), v(3)), 8, 8),
+    (IntAdd(v(0), v(3)), 16, null),
+    (IntSubtract(v(3), v(0)), 8, null),
+  ]) {
+    final body = MirFunction(Declaration(library: 'test', name: 'place'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), IntLiteral(factor)),
+          (v(3), IntMultiply(v(1), v(2))),
+          (v(4), op),
+        ],
+        Return(v(4)),
+      ),
+    ]).lower();
+    final ops = {for (final (id, op) in body.blocks.single.definitions) id: op};
+    final sum = ops[v(4)];
+    if (scale == null) {
+      expect(sum, isNot(isA<SubProductI64>()));
+      continue;
+    }
+    sum as SubProductI64;
+    expect((sum.from, sum.left), (v(0), v(1)));
+    expect((ops[sum.right] as ConstI64).bits, scale);
   }
 }
