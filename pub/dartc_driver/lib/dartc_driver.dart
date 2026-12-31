@@ -59,6 +59,7 @@ part 'src/own_services.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
+part 'src/heapless.dart';
 part 'src/interface.dart';
 part 'src/made_first.dart';
 part 'src/managed.dart';
@@ -232,7 +233,7 @@ final class ObjectPlan({
     final root = _front.start!;
     final selected = _select([root], start: root);
     if (_front.startsIsolates && selected.values.any(_interrupts)) {
-      _pollInterrupts(selected);
+      _pollInterrupts(selected, _code._heapless);
     }
     // The functions as the front end gave them are dead now too.
     collectNext();
@@ -318,7 +319,7 @@ final class ObjectPlan({
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
     if (_front.startsIsolates && bodies.values.any(_interrupts)) {
-      _pollInterrupts(bodies);
+      _pollInterrupts(bodies, _code._heapless);
     }
     final (:turns, :threads) = _callbacks(bodies);
     _complete(bodies, roots);

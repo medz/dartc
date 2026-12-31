@@ -8,11 +8,21 @@ extension on LibraryMir {
     Set<ExecutableElement> exports,
   ) {
     final built = {for (final f in functions) f.code.declaration};
+    final heapless = _heaplessAmong(built);
     return ProgramFacts(
       start: start,
       eventLoop: eventLoop,
       libraryCleanup: libraryCleanup,
       entries: entries,
+      heapless: heapless,
+      places: {
+        if (heapless.isNotEmpty)
+          for (final MapEntry(:key, :value) in declarations.entries)
+            key: (
+              name: _label(value),
+              at: positionAt(value.source.file, value.offset),
+            ),
+      },
       constants: constants,
       failures: _failures.made,
       layouts: layouts,

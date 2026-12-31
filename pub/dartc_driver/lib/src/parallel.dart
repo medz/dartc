@@ -80,11 +80,17 @@ extension _NativeThreads on _Codegen {
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
       maxValues: _maxInlined,
+      alone: _heapless,
     ).schedule(bodies, work);
 
-    final onThreads = work.keys.toSet();
+    final onThreads = {...work.keys, ..._heapless};
     final transfers =
-        persistent && bodies.values.any((b) => _moves(b, entries.isNotEmpty));
+        persistent &&
+        bodies.values.any(
+          (b) =>
+              !_heapless.contains(b.declaration) &&
+              _moves(b, entries.isNotEmpty),
+        );
     if (entries.isEmpty && !transfers) {
       return (bodies, const [], onThreads, false);
     }

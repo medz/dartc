@@ -480,6 +480,8 @@ int callFunction(
 ]) => throw UnsupportedError('Code of C');
 int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
+int codeForSignals<T extends Function>(Function function) =>
+    throw UnsupportedError('Code of the compiler');
 int signalReturn() => throw UnsupportedError('Code of the compiler');
 int currentIsolate() => 0;
 bool endsEarly() => false;

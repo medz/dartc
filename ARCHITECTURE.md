@@ -378,6 +378,8 @@ of work qualify:
 - The [pool](pub/dartc_runtime/lib/dart/threads.dart) has no more threads than the work,
   the free processors and `--threads` allow. The caller always works too, and does
   all alone if no helper starts.
+- A function that has to do [without the heap](pub/dartc_driver/lib/src/heapless.dart)
+  stays on the thread that calls it.
 - A program without such work has no code for threads.
 
 [Measurements](bench/parallel.md)

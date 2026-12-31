@@ -37,6 +37,9 @@ final class _Codegen(
   ({Declaration? base, Map<Declaration, String> names})? labels;
   late final Set<Declaration> _scalars;
 
+  /// The functions that threads without an isolate can run.
+  Set<Declaration> _heapless = const {};
+
   /// The functions that C enters, each by types of its own.
   late final Iterable<Declaration> _entered;
 
@@ -211,6 +214,7 @@ final class _Codegen(
         divides: _shares && usesHeap && inputs?.frameOnly != true,
         dividesMoves: helpers.isNotEmpty,
         onThreads: onThreads,
+        heapless: _heapless,
       ),
       symbols,
       heapCalls,

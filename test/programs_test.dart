@@ -42,11 +42,17 @@ void main() {
   }
 
   // Its package goes through `dart:ffi` there.
-  test('memory works alike without dartc', () async {
-    final run = await Process.run(Platform.resolvedExecutable, [
-      '--enable-asserts',
-      'test/programs/memory.dart',
-    ]);
-    expect((run.exitCode, run.stdout, run.stderr), (0, '', ''));
-  });
+  for (final name in ['heapless', 'memory']) {
+    test('$name works alike without dartc', () async {
+      final output = File('test/programs/$name.out');
+      final run = await Process.run(Platform.resolvedExecutable, [
+        '--enable-asserts',
+        'test/programs/$name.dart',
+      ]);
+      expect(
+        (run.exitCode, run.stdout, run.stderr),
+        (0, output.existsSync() ? output.readAsStringSync() : '', ''),
+      );
+    });
+  }
 }

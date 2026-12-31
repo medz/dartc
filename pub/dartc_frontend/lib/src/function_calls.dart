@@ -445,11 +445,11 @@ extension on _Builder {
         final name &&
             ('entryOf' || 'startWalk' || 'nextIn' || 'priorIn' || 'restOf') =>
           _callOwn('_$name', given, args),
-        'codeForThreads' => _wordFunction(
+        final name && ('codeForThreads' || 'codeForSignals') => _wordFunction(
           given.single as FunctionType,
           args.single,
           .current,
-          forThreads: true,
+          heapless: name == 'codeForSignals' ? .inSignal : .inThread,
         ),
         final name => _primitive(name, args),
       };
