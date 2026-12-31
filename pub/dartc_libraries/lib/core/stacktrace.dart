@@ -167,26 +167,27 @@ final class _CallTrace implements StackTrace {
     var low = 0, high = (loadInt32(lines) + 31) >> 5;
     while (high - low > 1) {
       final middle = low + high >> 1;
-      if (loadInt32(lines + 4 + 8 * middle) <= place) {
+      if (loadInt32(lines + 8 + 8 * middle) <= place) {
         low = middle;
       } else {
         high = middle;
       }
     }
-    var key = loadInt32(lines + 4 + 8 * low);
-    var at = lines + loadInt32(lines + 8 + 8 * low);
+    var key = loadInt32(lines + 8 + 8 * low);
+    var at = loadInt32(lines + 12 + 8 * low);
+    final names = loadInt32(lines + 4), width = loadInt32(table + 8);
     var left = loadInt32(lines) - 32 * low;
     if (left > 32) left = 32;
     frames.add((0, 0));
     for (; left > 0; left--) {
-      final (step, afterStep) = _numberAt(at);
+      final (step, afterStep) = _numberAt(lines, at, 5);
       key += step;
       if (key > place) break;
-      var (head, next) = _numberAt(afterStep);
+      var (head, next) = _numberAt(lines, afterStep, 1);
       var popped = 0, pushed = 0;
       if (head & 1 != 0) {
-        (popped, next) = _numberAt(next);
-        (pushed, next) = _numberAt(next);
+        (popped, next) = _numberAt(lines, next, 1);
+        (pushed, next) = _numberAt(lines, next, 1);
       }
       while (popped-- > 0) {
         frames.removeLast();
@@ -194,9 +195,9 @@ final class _CallTrace implements StackTrace {
       final (name, line) = frames.last;
       frames.last = (name, line + (head >> 2 ^ -(head >> 1 & 1)));
       for (; pushed > 0; pushed--) {
-        final (name, afterName) = _numberAt(next);
-        final (line, after) = _numberAt(afterName);
-        frames.add((name, line));
+        final (name, afterName) = _numberAt(lines, next, 11);
+        final (line, after) = _numberAt(lines, afterName, 6);
+        frames.add((names + name * width, line));
         next = after;
       }
       if (key == place) return frames;
@@ -205,15 +206,20 @@ final class _CallTrace implements StackTrace {
     return frames..clear();
   }
 
-  /// The number in groups of seven bits at [at], and where it ends.
-  static (int, int) _numberAt(int at) {
-    var number = 0, shift = 0;
-    while (true) {
-      final byte = loadInt64(at++) & 0xff;
-      number |= (byte & 0x7f) << shift;
-      if (byte < 0x80) return (number, at);
-      shift += 7;
+  /// The number at [bit] from [place] on, which has its [low] lowest bits as
+  /// they are behind the Elias gamma code of the rest plus one, and the bit
+  /// behind it.
+  static (int, int) _numberAt(int place, int bit, int low) {
+    // A load has 57 bits or more, enough for any number that has up to 22 bits
+    // above its lowest ones.
+    var word = _bitsAt(place, bit), length = 0;
+    while (word & 1 == 0) {
+      word >>= 1;
+      length++;
     }
+    final high = 1 << length | word >> 1 & (1 << length) - 1;
+    final number = high - 1 << low | word >> length + 1 & (1 << low) - 1;
+    return (number, bit + 2 * length + 1 + low);
   }
 
   /// Writes the name of the function with the call at [at] in [table] and the

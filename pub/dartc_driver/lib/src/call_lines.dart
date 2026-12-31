@@ -34,46 +34,65 @@ final class _CallLines(
 
   bool get isEmpty => _calls.isEmpty;
 
-  /// The names of the functions that are part of others, each once.
-  Set<String> get names => {
-    for (final (_, frames) in _calls)
-      for (final (name, _) in frames.skip(1)) name,
-  };
-
-  /// The calls, where [places] gives the bit at which each of the [names]
-  /// starts in the table of names.
-  ///
-  /// A word tells how many calls there are, and then two for each block of 32
-  /// calls the key of its first one and at which byte the block starts, from the
-  /// start of this.
-  ///
-  /// Each call is numbers in groups of seven bits, the low ones first: how far
-  /// its key is from the one before, and then how its frames differ from those
-  /// of the call before, which in the first call of a block are the outermost
-  /// one with line 0. This is twice the change of a line, which has its sign in
-  /// the lowest bit, and one more if frames leave or come. Then it has how many
-  /// leave and how many come. The line that changes is that of the innermost of
-  /// those that stay. Each that comes has the place of its name and its line. A
-  /// line of 0 is not known.
-  Uint8List encode(Map<String, int> places) {
-    final bytes = BytesBuilder(copy: false);
-    void number(int number) {
-      for (; number > 0x7f; number >>>= 7) {
-        bytes.addByte(number & 0x7f | 0x80);
+  /// The names of the functions that are part of others, each once, the one
+  /// that comes most often first, so that its place is a small number.
+  List<String> get names {
+    final uses = <String, int>{};
+    for (final (_, frames) in _calls) {
+      for (final (name, _) in frames.skip(1)) {
+        uses[name] = (uses[name] ?? 0) + 1;
       }
-      bytes.addByte(number);
+    }
+    final names = uses.keys.toList();
+    final order = List.generate(names.length, (i) => i)
+      ..sort((a, b) {
+        final more = uses[names[b]]!.compareTo(uses[names[a]]!);
+        return more != 0 ? more : a - b;
+      });
+    return [for (final i in order) names[i]];
+  }
+
+  /// The calls, where the codes of the [names] start at the bit [first] of the
+  /// table of names, and [places] gives how many codes come before each name.
+  ///
+  /// Words tell how many calls there are and that bit, and then two for each
+  /// block of 32 calls the key of its first one and at which bit the block
+  /// starts, from the start of this.
+  ///
+  /// Each call is numbers, each in as few bits as it needs. A number has the
+  /// lowest bits that its kind has as they are, and before them the rest, plus
+  /// one, as the Elias gamma code writes it: as many zeros as it has bits below
+  /// its highest one, a one, and those bits.
+  ///
+  /// A call has how far its key is from the one before, with five bits as they
+  /// are, and then how its frames differ from those of the call before, which
+  /// in the first call of a block are the outermost one with line 0. This is,
+  /// with one bit, twice the change of a line, which has its sign in the lowest
+  /// bit, and one more if frames leave or come. Then it has, with one bit each,
+  /// how many leave and how many come. The line that changes is that of the
+  /// innermost of those that stay. Each that comes has the place of its name,
+  /// with eleven bits, and its line, with six. A line of 0 is not known.
+  Uint8List encode(Map<String, int> places, int first) {
+    final bits = _Bits();
+    void number(int number, int low) {
+      final high = (number >> low) + 1, length = high.bitLength - 1;
+      bits
+        ..add(1 << length, length + 1)
+        ..add(high - (1 << length), length)
+        ..add(number & (1 << low) - 1, low);
     }
 
-    final header = Int32List(1 + 2 * ((_calls.length + 31) >> 5));
+    final header = Int32List(2 + 2 * ((_calls.length + 31) >> 5));
     header[0] = _calls.length;
+    header[1] = first;
     var key = 0, before = const <_TracedFrame>[];
     for (final (i, (at, frames)) in _calls.indexed) {
       if (i & 31 == 0) {
-        header[1 + (i >> 4)] = key = at;
-        header[2 + (i >> 4)] = header.lengthInBytes + bytes.length;
+        header[2 + (i >> 4)] = key = at;
+        header[3 + (i >> 4)] = 8 * header.lengthInBytes + bits.length;
         before = const [('', 0)];
       }
-      number(at - key);
+      number(at - key, 5);
       key = at;
       var kept = 1;
       while (kept < before.length &&
@@ -84,20 +103,20 @@ final class _CallLines(
       }
       final change = frames[kept - 1].$2 - before[kept - 1].$2;
       final moved = kept < before.length || kept < frames.length;
-      number((change << 1 ^ change >> 63) << 1 | (moved ? 1 : 0));
+      number((change << 1 ^ change >> 63) << 1 | (moved ? 1 : 0), 1);
       if (moved) {
-        number(before.length - kept);
-        number(frames.length - kept);
+        number(before.length - kept, 1);
+        number(frames.length - kept, 1);
         for (final (name, line) in frames.skip(kept)) {
-          number(places[name]!);
-          number(line);
+          number(places[name]!, 11);
+          number(line, 6);
         }
       }
       before = frames;
     }
     return (BytesBuilder(copy: false)
           ..add(header.buffer.asUint8List())
-          ..add(bytes.takeBytes()))
+          ..add(bits.bytes))
         .takeBytes();
   }
 }

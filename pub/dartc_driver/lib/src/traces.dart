@@ -103,15 +103,18 @@ final class _FunctionLabels(
       next++;
     }
     final places = <String, int>{};
+    final behind = 8 * header.lengthInBytes + bits.length;
+    var place = 0;
     for (final name in inlined) {
-      places[name] = 8 * header.lengthInBytes + bits.length;
+      places[name] = place;
       int code;
       do {
         bits.add(code = codes[next++], width);
+        place++;
       } while (code != 10 && code < ends);
     }
     final packed = bits.bytes;
-    final table = calls.isEmpty ? Uint8List(0) : calls.encode(places);
+    final table = calls.isEmpty ? Uint8List(0) : calls.encode(places, behind);
     if (!calls.isEmpty) header[5] = header.lengthInBytes + packed.length;
     return (BytesBuilder(copy: false)
           ..add(header.buffer.asUint8List())
