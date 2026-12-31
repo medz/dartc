@@ -30,7 +30,7 @@ extension Rewriting on Types {
       inside,
       bounds: [
         for (var i = 0; i < count; i++)
-          inside(boundOf(VariableId(first.index + i))),
+          inside(writtenBoundOf(VariableId(first.index + i))),
       ],
     );
   }
@@ -73,7 +73,7 @@ extension Rewriting on Types {
       for (var i = 0; i < count; i++) variable(VariableId(own.index + i)),
     ];
     for (var i = 0; i < count; i++) {
-      final bound = boundOf(VariableId(first.index + i));
+      final bound = writtenBoundOf(VariableId(first.index + i));
       setBound(VariableId(own.index + i), substitute(bound, first, all));
     }
     return (own, all);

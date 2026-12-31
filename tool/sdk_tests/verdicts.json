@@ -538,15 +538,6 @@
     "reason": "An assignment promotes a variable to a type that it was tested for before, here too.",
     "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L578-L648"
   },
-  "language/function/type_parameter_bound_object_test/03": {
-    "digest": "609cb97071008055",
-    "failures": [
-      "accepted"
-    ],
-    "verdict": "defect",
-    "reason": "A function type does not keep that `Object?` was written as the bound of a type parameter, so that the type argument becomes `dynamic`. More programs build for it.",
-    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8145-L8147"
-  },
   "language/generic/function_bounds_test/02": {
     "digest": "8486f56e0d167844",
     "failures": [
@@ -1189,6 +1180,14 @@
     "reason": "The text of a type is not specified.",
     "basis": "https://api.dart.dev/dart-core/Type-class.html"
   },
+  "language/primary_constructors/header/parameter_scope_pre_feature_test": {
+    "digest": "b94d7c9c918495cf",
+    "failures": [
+      "refused: 'int' is not a type"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.10, whose rules dartc does not have."
+  },
   "language/promotion_chain_intersection_join/legacy_test": {
     "digest": "953bd3b6e5bdba3d",
     "failures": [
@@ -1223,15 +1222,6 @@
     "verdict": "detail",
     "reason": "The text of a type is not specified.",
     "basis": "https://api.dart.dev/dart-core/Type-class.html"
-  },
-  "language/regress/regress34498_test": {
-    "digest": "bb631f1422167523",
-    "failures": [
-      "accepted"
-    ],
-    "verdict": "defect",
-    "reason": "A member of a class does not hide a type or an import prefix of its name in the types of the class. More programs build for it.",
-    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21240-L21246"
   },
   "language/sound_flow_analysis/full_demotion_disabled_test": {
     "digest": "7a45fcbd834b5254",

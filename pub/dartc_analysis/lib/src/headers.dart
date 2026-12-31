@@ -171,12 +171,6 @@ final class Headers(
     _bounded[id.index] = 2;
   }
 
-  /// Whether a bound is written for the type parameter [index] of [id].
-  bool isBounded(DeclarationId id, int index) {
-    final tree = _declarations.fileOf(id).tree;
-    return !tree.rightNode(tree.itemNode(_typeParameters(id), index)).isNone;
-  }
-
   /// Tells the bounds of the [typeParameters], which start with [first]. One
   /// without a bound has `Object?`.
   void readBounds(
@@ -189,7 +183,9 @@ final class Headers(
       final bound = tree.rightNode(tree.itemNode(typeParameters, i));
       _types.setBound(
         VariableId(first.index + i),
-        bound.isNone ? objectOrNull : expand(reader.readBound(bound)),
+        bound.isNone
+            ? objectOrNull
+            : algebra.written(expand(reader.readBound(bound))),
       );
     }
     for (var i = 0; i < tree.count(typeParameters); i++) {
@@ -205,7 +201,6 @@ final class Headers(
     _requireBounds(id);
     final (first, count) = variablesOf(id);
     for (var i = 0; i < count; i++) {
-      if (!isBounded(id, i)) continue;
       final bound = _types.boundOf(VariableId(first.index + i));
       for (var j = 0; j < count; j++) {
         final other = VariableId(first.index + j);

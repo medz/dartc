@@ -110,7 +110,19 @@ final class Types() {
 
   NameId nameOf(VariableId variable) => _names[variable.index];
 
-  TypeId boundOf(VariableId variable) => _bounds[variable.index];
+  TypeId boundOf(VariableId variable) {
+    final bound = writtenBoundOf(variable);
+    return kind(bound) == .nullable && kind(partOf(bound)) == .nullable
+        ? partOf(bound)
+        : bound;
+  }
+
+  /// The same, but `Object?` has one more `?` if the program has it as the
+  /// bound. Without a bound, a type argument that nothing tells is `dynamic`.
+  TypeId writtenBoundOf(VariableId variable) => _bounds[variable.index];
+  TypeId twiceNullable(TypeId nullable) =>
+      _intern(.nullable, nullable.index, const []);
+
   void setBound(VariableId variable, TypeId bound) =>
       _bounds[variable.index] = bound;
 

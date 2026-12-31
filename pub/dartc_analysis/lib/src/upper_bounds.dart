@@ -267,7 +267,7 @@ final class UpperBounds(
     if (count != other.variableCount) return null;
     if (count == 0) return _plainFunctions(own, other, isUp: isUp);
     for (var i = 0; i < count; i++) {
-      if (own.bound(i) != other.bound(i)) return null;
+      if (!_subtypes.areEqual(own.bound(i), other.bound(i))) return null;
     }
     final (first, variables) = _types.openFunction(a);
     own = _types.shapeOf(_types.instantiate(a, variables));
