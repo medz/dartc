@@ -11,9 +11,15 @@ const unmapPages = Declaration(library: 'libc', name: 'munmap');
 const hashing = CallSignature(changes: 3);
 
 /// The address that an object first had tells it from others. Its header says if
-/// that is not where it is.
-WordOp identityHash(ValueId object, ValueId Function(WordOp) add) {
-  final first = add(CallDirect(hashAddress, [object], signature: hashing));
+/// that is not where it is. In a program without a heap no object [moves].
+WordOp identityHash(
+  ValueId object,
+  ValueId Function(WordOp) add, {
+  required bool moves,
+}) {
+  final first = moves
+      ? add(CallDirect(hashAddress, [object], signature: hashing))
+      : object;
   final product = add(MulI64(first, add(ConstI64(0x9e3779b97f4a7c15))));
   return UnsignedDivideI64(product, add(ConstI64(1 << 34)));
 }

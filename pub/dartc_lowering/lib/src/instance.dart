@@ -6,7 +6,11 @@ extension on _Lowering {
     NewChain() => _chain(id, op),
     ConstantReference(:final symbol) => DataAddress(symbol),
     KeepAlive(:final value) => RetainReference(value),
-    IdentityHash(:final receiver) => identityHash(receiver, _add),
+    IdentityHash(:final receiver) => identityHash(
+      receiver,
+      _add,
+      moves: hasHeap,
+    ),
     ClassTag(:final receiver) => _readTag(id, receiver),
     ReadField(:final receiver, :final field, :final reference) => _load(
       receiver,
