@@ -161,12 +161,6 @@ extension on _Lowering {
     return at == 0 ? CopyI64(object) : _offsetOf(object, at);
   }
 
-  /// The object that starts at [address], or [address] if none does.
-  ValueId _plain(ValueId address) => switch (_apart(address)) {
-    (final object, 0) => object,
-    _ => address,
-  };
-
   /// [base] and [sign] times [term], if nothing else needs that term, which is
   /// a value times what the index of an address can be scaled by.
   WordOp? _multipleMore(ValueId base, ValueId term, int sign) {
@@ -174,7 +168,7 @@ extension on _Lowering {
     final (of, factor) = _scaled(term, 1);
     return factor == 1 || factor > 8
         ? null
-        : SubProductI64(_plain(base), of, _number(-sign * factor));
+        : SubProductI64(base, of, _number(-sign * factor));
   }
 
   WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
@@ -182,14 +176,14 @@ extension on _Lowering {
       _nearObject(left, _knownNumber(right)) ??
           _multipleMore(left, right, 1) ??
           _multipleMore(right, left, 1) ??
-          AddI64(_plain(left), _plain(right)),
+          AddI64(left, right),
     IntSubtract() =>
       _nearObject(left, switch (_knownNumber(right)) {
             final n? => -n,
             null => null,
           }) ??
           _multipleMore(left, right, -1) ??
-          SubI64(_plain(left), _plain(right)),
+          SubI64(left, right),
     // A comparison is one or zero, so its product chooses.
     IntMultiply() => switch ((_sources[left], _sources[right])) {
       (IntLess() || WordEquals(), _) => SelectI64(left, right, _number(0)),

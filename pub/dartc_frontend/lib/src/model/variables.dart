@@ -197,7 +197,4 @@ final class FormalParameterElement(
     if (value == null || node.isNone) return value;
     return owner.source.inherited(node, value);
   }();
-
-  @override
-  String toString() => 'parameter $name';
 }
