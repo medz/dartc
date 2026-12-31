@@ -1,15 +1,8 @@
 part of 'runtime.dart';
 
-/// Finds room for [bytes], and gives zero if a collection has to come first.
-external int refill(int bytes);
-
 /// Room for an object of [bytes] that moves. This cannot collect, as nothing
 /// counts as spent.
 external int allocateRoom(int bytes, int tag);
-
-/// Finds the free spans between two addresses, which it adds to the index if
-/// their pages also go back to the system. Gives where the last one begins.
-external int walkSpans(int from, int end, int gives);
 
 /// Swaps the word [at] a place in the grant with the one aside, or puts zero
 /// there if [keep] is that.

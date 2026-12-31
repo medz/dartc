@@ -23,9 +23,6 @@ const stressedChunks = int.fromEnvironment('dartc.stress');
 /// Whether programs test the collector.
 const stressesCollector = stressedChunks > 0;
 
-/// How many bytes new objects get at once behind the first one.
-const _stressSlack = 8 * stressedChunks;
-
 /// Of two to the power of so many collections of chunks, one becomes full.
 final _stressFull = 3 + stressedChunks.bitLength ~/ 2;
 

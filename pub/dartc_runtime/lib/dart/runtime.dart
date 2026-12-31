@@ -21,6 +21,7 @@ part 'handlers.dart';
 part 'isolates.dart';
 part 'libraries.dart';
 part 'nursery.dart';
+part 'refill.dart';
 part 'spans.dart';
 part 'threads.dart';
 

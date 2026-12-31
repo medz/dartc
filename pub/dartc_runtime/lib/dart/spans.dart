@@ -7,7 +7,7 @@ part of 'runtime.dart';
 
 const _wideSpan = 1 << wideBits;
 
-/// The bin for spans of [bytes], which are wide.
+/// The bin for spans of [bytes]. The index has one if they are wide.
 int _binOf(int bytes) {
   final zeros = leadingZeros(bytes);
   // The highest bit is the 64th of the leading seven.
@@ -33,15 +33,6 @@ void keepSpan(int from, int end) {
       store64(from, heap[heapScan]);
       heap[heapScan] = from;
     }
-  }
-}
-
-/// As [keepSpan], where nothing moves.
-void keepWide(int from, int end) {
-  if (_spoils) _spoil(from, _spoiledEnd(_Heap(heapState()), from, end));
-  if (end - from >= _wideSpan) {
-    store64(from + 8, end);
-    _index(_Heap(heapState()), from, end - from);
   }
 }
 
@@ -75,5 +66,77 @@ int _spoiledEnd(_Heap heap, int from, int end) =>
 void _spoil(int from, int end) {
   for (var at = from; at < end; at += 8) {
     store64(at, spoiled);
+  }
+}
+
+/// Tells the system what it may do with the memory of pages.
+external int adviseSystem(int from, int bytes, int advice);
+
+/// Indexes the wide spans after a collection. What follows the last mark becomes
+/// the grant, however little it is, where growth can extend it in place. No
+/// other span reaches into it.
+///
+/// The arena ends sooner if there is nothing where the program does without.
+void gatherSpans(int gives) {
+  final heap = _Heap(heapState());
+  final tail = walkSpans(heap.start, heap.end, gives);
+  heap[heapLastMark] = tail;
+  final start = heap.start, end = heap.end, idle = heap[heapIdle];
+  final used = start + (tail - start + chunkBytes - 1 & -chunkBytes);
+  final least = _larger(used, end - idle), less = end - least;
+  _grant(heap, tail, tail, least, 0);
+  if (less > 0) {
+    heap[heapIdle] = idle - less;
+    heap[heapEnd] = least;
+    _discard(least, less);
+  }
+}
+
+/// Indexes each wide span between two addresses that begin a word of marks, and
+/// gives where the last object ends before the second one. A span covers a whole
+/// word, so a look at the words finds them all. If [gives] is not zero, the
+/// system gets the pages in them back.
+int walkSpans(int from, int end, int gives) {
+  final start = _Heap(heapState()).start;
+  final lines = start + marksEnd(_heapBits) - 8;
+  final first = lines - (from - start >>> 6),
+      stop = lines - (end - start >>> 6);
+  var at = first;
+  while (true) {
+    while (true) {
+      if (at <= stop) return end - trailingZeros(loadInt64(stop + 8)) * 8;
+      final word = loadInt64(at);
+      if (word == 0) break;
+      // The shift drops the mark, and leaves how many words the object covers.
+      at -= word >>> 61 == wideMark >>> 61 ? word << 3 : 8;
+    }
+    // The span begins after the last mark of the word before.
+    final before = at != first ? loadInt64(at + 8) : 1;
+    final p = start + (lines - at) * 64 - trailingZeros(before) * 8;
+    var to = at, following = 0;
+    do {
+      to -= 8;
+      if (to <= stop) return p;
+      following = loadInt64(to);
+    } while (following == 0);
+    at = to;
+    final q = start + (lines - at) * 64 + leadingZeros(following) * 8;
+    keepSpan(p, q);
+    // The links of the index are at the start of a span. A chunk is a multiple
+    // of the pages of every system.
+    final low = p + chunkBytes + 23 & -chunkBytes;
+    final bytes = (q & -chunkBytes) - low;
+    if (bytes > 0 && gives != 0) _discard(low, bytes);
+  }
+}
+
+/// Gives the memory of whole pages back. What they hold after that can be zeros
+/// or not.
+void _discard(int from, int bytes) {
+  if (isDarwin) {
+    // What macOS takes with advice counts as resident until others need it.
+    mapPages(from, bytes, 3, 0x1012, -1, 0);
+  } else {
+    adviseSystem(from, bytes, 4); // MADV_DONTNEED
   }
 }

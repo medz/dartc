@@ -8,9 +8,6 @@ part of '../dartc_runtime.dart';
 // gaps as they do in a small program: if most of them live on for a while and
 // then die, or if each collection reads more again than is new. A cache is both.
 
-/// Where the last mark of a collection ends. What follows was granted at once.
-const _lastMark = heapFixed + 8;
-
 /// What lived after the last full collection, and had been granted before it.
 const _lived = heapRests + 8, _grantedThen = _lived + 8;
 
@@ -36,7 +33,10 @@ const keepGaps = Declaration(library: 'dartc:runtime', name: 'keepGaps');
 
 /// What `lib/dart/spans.dart` has.
 const keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
-const keepWide = Declaration(library: 'dartc:runtime', name: 'keepWide');
+const refill = Declaration(library: 'dartc:runtime', name: 'refill');
+const refillOld = Declaration(library: 'dartc:runtime', name: 'refillOld');
+const walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
+const gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
 const armNooks = Declaration(library: 'dartc:runtime', name: 'armNooks');
 
 /// Those in the order in which each comes before what it calls, with how many
@@ -48,15 +48,17 @@ final nurseryFunctions = {
   keepNooks: 1,
   keepGaps: 0,
   exchangeGrants: 1,
+  refill: 1,
+  refillOld: 1,
+  gatherSpans: 1,
+  walkSpans: 3,
   keepSpan: 2,
-  keepWide: 2,
 };
 
 /// What they call besides each other, by the names there.
 final nurseryCalls = {
-  'refill': (_reuse, 1),
   'allocateRoom': (allocateObject, 2),
-  'walkSpans': (_walkSpans, 3),
+  'adviseSystem': (discardPages, 3),
 };
 
 /// As [allocateBytes] and [allocateUnset] for memory whose address others keep.
@@ -112,7 +114,6 @@ extension on WordBlock {
 }
 
 List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
-  _walkService(pages, features.plan.space),
   _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
     if (features.entries.contains(id))
@@ -149,27 +150,6 @@ LirFunction _allocateFixed(Declaration id, Declaration base, HeapSpace space) {
   back.jump(done);
   done.end = Return(result);
   return f.finish(signature: _returnsReference);
-}
-
-/// [_walkFree] as a service, for the arena and for each chunk.
-LirFunction _walkService(PageServices pages, HeapSpace space) {
-  final f = WordBuilder(_walkSpans), b = f.block(3), done = f.block(1);
-  final [from, end, gives] = b.parameters;
-  final start = b.read(b.data(heapState), _start);
-  _walkFree(
-    f,
-    b,
-    pages,
-    space,
-    start: start,
-    from: from,
-    end: end,
-    gives: gives,
-    keep: keepSpan,
-    done: done,
-  );
-  done.end = Return(done.parameters.single);
-  return f.finish();
 }
 
 extension on _Collector {

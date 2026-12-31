@@ -192,7 +192,7 @@ abstract base class _Settling(
       finish.write(heap, heapRows, finish.number(0));
       finish.write(heap, heapSpent, finish.number(0));
       finish.write(heap, _scan, start);
-      finish.call(_gatherSpans, [given!]);
+      finish.call(gatherSpans, [given!]);
       if (moves) finish.call(armNooks, []);
     } else {
       final cursor = finish.call(_nextHole, [start]);
