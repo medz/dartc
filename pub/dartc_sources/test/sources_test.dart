@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure;
+import 'package:dartc/compiler.dart' show CompileFailure;
 import 'package:dartc_analysis/dartc_analysis.dart' show DeclarationId;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';

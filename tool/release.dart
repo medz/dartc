@@ -11,22 +11,25 @@ import 'package:dartc_digest/dartc_digest.dart';
 
 /// Writes [executable] as the release archive [output] with fixed metadata.
 /// Beside it come the executable alone, compressed by gzip, and the catalog of
-/// its build IDs with those of [library].
-Future<void> writeRelease(File executable, File library, File output) async {
+/// its build ID.
+Future<void> writeRelease(File executable, File output) async {
   final target = executable.parent.path.split('/').last;
   final version = RegExp(
     r'^version: (\S+)$',
     multiLine: true,
   ).firstMatch(File('pub/dartc/pubspec.yaml').readAsStringSync())![1];
-  final artifacts = [
-    for (final file in [executable, library]) _artifact(file, target),
-  ];
   await _archive(executable, output);
   File(
     '${output.parent.path}/dartc-$target.gz',
   ).writeAsBytesSync(GZipCodec(level: 9).encode(executable.readAsBytesSync()));
   File('${output.parent.path}/dartc-$target.json').writeAsStringSync(
-    '${const JsonEncoder.withIndent('  ').convert({'release': version, 'target': target, 'symbols': 'embedded', 'archive_sha256': _sha256(output), 'artifacts': artifacts})}\n',
+    '${const JsonEncoder.withIndent('  ').convert({
+      'release': version,
+      'target': target,
+      'symbols': 'embedded',
+      'archive_sha256': _sha256(output),
+      'artifacts': [_artifact(executable, target)],
+    })}\n',
   );
 }
 

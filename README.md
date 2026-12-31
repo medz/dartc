@@ -97,9 +97,7 @@ dart pub add dartc
 dart run dartc build hello.dart -o hello
 ```
 
-The package includes a compiler library built by dartc for each supported host. The Dart SDK prepares the launcher and loads the host library. The compiler includes its standard libraries and can produce output for any supported target.
-
-`dart pub global activate dartc` does not work: it does not run the build hook that bundles the library. If you activated dartc that way, run `dart pub global deactivate dartc` and use `dart install dartc`.
+The package is small and holds no compiler. It starts the `dartc` of its own version: the one that the install scripts put on your machine, or else one that it downloads once from the release on GitHub, checks and keeps in the cache directory of dartc. `DARTC` names another one to start, and `DARTC_MIRROR` a server that has the files of the releases.
 
 To compile from an application running on the Dart SDK:
 
@@ -107,8 +105,7 @@ To compile from an application running on the Dart SDK:
 import 'package:dartc/compiler.dart';
 
 Future<void> main() async {
-  final bytes = await compileProgram('hello.dart');
-  writeProgram(bytes, 'hello');
+  await compileProgram('hello.dart', 'hello');
 }
 ```
 

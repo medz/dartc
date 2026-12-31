@@ -1,10 +1,10 @@
 import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show writeOutput;
 import 'package:dartc_packages/dartc_packages.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
+import 'files.dart';
 import 'options.dart';
 
 /// Where dartc keeps what does not belong to a project.

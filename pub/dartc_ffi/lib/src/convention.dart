@@ -1,5 +1,6 @@
-import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc/compiler.dart' show Target;
 
+import 'kernel.dart';
 import 'types.dart';
 
 /// Placement of a single C value. Registers are numbered independently in

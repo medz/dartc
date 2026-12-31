@@ -11,50 +11,31 @@ import 'support/compile.dart';
 /// C programs call Dart functions that dartc compiles into an object, a
 /// static library or a shared library, through the header it writes.
 void main() {
-  final plain = CompileOptions(target: target);
-  for (final (program, kind, options, callerSource) in [
+  const plain = '';
+  const straight = ' without simplification';
+  const collecting = ' collecting always';
+  for (final (program, kind, mode, callerSource) in [
     // Dart's addition wraps where C's would overflow. Each list_sum call
     // allocates its own list, in both MIR modes and collecting always.
     for (final kind in LibraryKind.values)
-      for (final options in [
-        plain,
-        CompileOptions(target: target, optimize: false),
-        CompileOptions(target: target, collectsAlways: true),
-      ])
-        ('steps', kind, options, 'caller'),
+      for (final mode in [plain, straight, collecting])
+        ('steps', kind, mode, 'caller'),
     // A straight-line entry that allocates still takes turns with the heap.
     for (final kind in [LibraryKind.object, LibraryKind.shared])
-      for (final options in [
-        plain,
-        CompileOptions(target: target, optimize: false),
-      ])
-        ('pairs', kind, options, 'threads'),
+      for (final mode in [plain, straight]) ('pairs', kind, mode, 'threads'),
     for (final kind in LibraryKind.values)
-      for (final options in [
-        plain,
-        CompileOptions(target: target, optimize: false),
-        CompileOptions(target: target, collectsAlways: true),
-      ])
-        ('isolates', kind, options, 'isolates'),
+      for (final mode in [plain, straight, collecting])
+        ('isolates', kind, mode, 'isolates'),
     for (final kind in LibraryKind.values)
-      for (final options in [
-        plain,
-        CompileOptions(target: target, collectsAlways: true),
-      ])
-        ('reentry', kind, options, 'reentry'),
+      for (final mode in [plain, collecting])
+        ('reentry', kind, mode, 'reentry'),
     for (final kind in LibraryKind.values)
-      for (final options in [
-        plain,
-        CompileOptions(target: target, collectsAlways: true),
-      ])
-        ('callbacks', kind, options, 'callbacks'),
+      for (final mode in [plain, collecting])
+        ('callbacks', kind, mode, 'callbacks'),
     ('bindings', LibraryKind.object, plain, 'bindings'),
     for (final kind in LibraryKind.values) ('numbers', kind, plain, 'numbers'),
-    for (final options in [
-      plain,
-      CompileOptions(target: target, collectsAlways: true),
-    ])
-      ('throws', LibraryKind.shared, options, 'throws'),
+    for (final mode in [plain, collecting])
+      ('throws', LibraryKind.shared, mode, 'throws'),
     // A table names the constants for the types.
     for (final kind in LibraryKind.values) ('types', kind, plain, 'types'),
     // The process ends as the host decides, at the end of its own stack.
@@ -63,11 +44,6 @@ void main() {
     for (final kind in [LibraryKind.static, LibraryKind.shared])
       ('features', kind, plain, 'features'),
   ]) {
-    final mode = !options.optimize
-        ? ' without simplification'
-        : options.collectsAlways
-        ? ' collecting always'
-        : '';
     test('C calls $program from ${kind.name} output$mode', () async {
       final work = Directory.systemTemp.createTempSync('dartc-library-');
       addTearDown(() => work.deleteSync(recursive: true));
@@ -75,7 +51,8 @@ void main() {
         File('test/library/$program.dart').absolute.path,
         kind,
         directory: work.path,
-        options: options,
+        options: CompileOptions(target: target, optimize: mode != straight),
+        collectsAlways: mode == collecting,
       );
       final caller = '${work.path}/caller.exe';
       await compileC([
@@ -98,7 +75,7 @@ void main() {
       File('test/library/unload.dart').absolute.path,
       .shared,
       directory: work.path,
-      options: plain,
+      options: CompileOptions(target: target),
     );
     final caller = '${work.path}/caller.exe';
     await compileC(['test/library/unload.c', '-o', caller]);
@@ -123,11 +100,8 @@ void main() {
           File('test/library/hosts.dart').absolute.path,
           kind,
           directory: work.path,
-          options: CompileOptions(
-            target: target,
-            isolatePerThread: own,
-            collectsAlways: collectsAlways,
-          ),
+          options: CompileOptions(target: target, isolatePerThread: own),
+          collectsAlways: collectsAlways,
         );
         final caller = '${work.path}/caller.exe';
         await compileC([
@@ -169,7 +143,7 @@ void main() {
       File('test/library/held.dart').absolute.path,
       .shared,
       directory: work.path,
-      options: plain,
+      options: CompileOptions(target: target),
     );
     final caller = '${work.path}/caller.exe';
     await compileC([
@@ -196,7 +170,7 @@ void main() {
       File('example/isolate_batch/batch.dart').absolute.path,
       .static,
       directory: work.path,
-      options: plain,
+      options: CompileOptions(target: target),
     );
     final caller = '${work.path}/caller.exe';
     await compileC([
@@ -230,19 +204,17 @@ void main() {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
     final outputs = File('test/library/leaving.out').readAsStringSync();
-    for (final (kind, options) in [
-      (LibraryKind.shared, plain),
-      (LibraryKind.object, CompileOptions(target: target, optimize: false)),
-      (
-        LibraryKind.object,
-        CompileOptions(target: target, collectsAlways: true),
-      ),
+    for (final (LibraryKind kind, :optimize, :collectsAlways) in [
+      (.shared, optimize: true, collectsAlways: false),
+      (.object, optimize: false, collectsAlways: false),
+      (.object, optimize: true, collectsAlways: true),
     ]) {
       final linked = await buildForC(
         File('test/library/leaving.dart').absolute.path,
         kind,
         directory: work.path,
-        options: options,
+        options: CompileOptions(target: target, optimize: optimize),
+        collectsAlways: collectsAlways,
       );
       final caller = '${work.path}/caller.exe';
       await compileC([

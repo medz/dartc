@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
@@ -20,6 +20,7 @@ import 'times.dart';
 /// Records the code assets that its code references in [assets], in [files]
 /// the files outside the SDK that it was read from, and in [sources] the files outside the SDK that each library which it imports
 /// reaches, by its own.
+/// Tests have programs collect before every allocation, with [collectsAlways].
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
   String path,
@@ -31,6 +32,7 @@ Future<CommandImage> buildExecutable(
   List<String>? files,
   bool splits = false,
   bool tracesErrors = false,
+  bool collectsAlways = false,
   Times? times,
 }) async {
   // Its frame ends before the functions are selected, and the analysis with it.
@@ -45,7 +47,12 @@ Future<CommandImage> buildExecutable(
     sources?.addAll(program.imported);
     files?.addAll(program.paths);
     times?.end('read and check');
-    final plan = _plan(options, splits: splits, tracesErrors: tracesErrors);
+    final plan = _plan(
+      options,
+      splits: splits,
+      tracesErrors: tracesErrors,
+      collectsAlways: collectsAlways,
+    );
     await plan.readCommand(program);
     times?.end('translate');
     return plan;
@@ -78,10 +85,17 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   CompileOptions options, {
   required String name,
   String? installName,
+  bool collectsAlways = false,
   Times? times,
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
-  final (plan, header) = await _readLibrary(path, libraries, options, times);
+  final (plan, header) = await _readLibrary(
+    path,
+    libraries,
+    options,
+    times,
+    collectsAlways: collectsAlways,
+  );
   final code = await plan.library(isShared: kind == .shared);
   return (
     bytes: writeNativeLibrary(
@@ -102,13 +116,14 @@ Future<(ObjectPlan, String header)> _readLibrary(
   String path,
   StandardLibraries libraries,
   CompileOptions options,
-  Times? times,
-) async {
+  Times? times, {
+  required bool collectsAlways,
+}) async {
   // The threads of C share what a library has, so it starts no isolates.
   final declared = {'dartc.isolates': 'false', ...options.define};
   final program = Program.load(path, libraries, declared: declared);
   times?.end('read and check');
-  final plan = _plan(options, isLibrary: true),
+  final plan = _plan(options, isLibrary: true, collectsAlways: collectsAlways),
       header = await plan.readLibrary(program);
   times?.end('translate');
   return (plan, header);
@@ -119,12 +134,13 @@ ObjectPlan _plan(
   bool isLibrary = false,
   bool splits = false,
   bool tracesErrors = false,
+  required bool collectsAlways,
 }) => ObjectPlan(
   target: options.target,
   simplifies: options.optimize,
   threads: options.threads,
   checksAssertions: options.enableAsserts,
-  collectsAlways: options.collectsAlways,
+  collectsAlways: collectsAlways,
   isolatePerThread: isLibrary && options.isolatePerThread,
   tracesErrors: tracesErrors,
   splits: splits,

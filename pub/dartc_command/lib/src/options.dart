@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart' show CodeSupply, parseAssets;
 import 'package:dartc_sources/dartc_sources.dart' show Packages;
 

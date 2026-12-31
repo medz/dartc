@@ -3,7 +3,7 @@ import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show AssetDemands, AssetFailure, HookAssets, ProgramModules, runBuildHooks;
 import 'package:dartc_sources/dartc_sources.dart';
@@ -11,6 +11,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'build.dart';
 import 'create.dart';
 import 'entry.dart';
+import 'files.dart';
 import 'kept.dart';
 import 'names.dart';
 import 'options.dart';

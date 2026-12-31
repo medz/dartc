@@ -40,6 +40,7 @@ Run the last command again whenever dependencies change.
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
 | `dart run tool/sdk_tests.dart [<test>...]` | Runs the [tests of the Dart SDK](#tests-of-the-dart-sdk) for the standard libraries, on Linux. |
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
+| `cd pub/dartc && DARTC=<dartc> dart test` | Runs the tests of the published package, which starts that dartc. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
 | `dart tool/build.dart --checkout=. --for-tests --stress=8 build/dartc` | Builds a dartc whose programs collect garbage all the time, to run the tests with after a change to the collector. The Stress workflow does it every day. |
 | `dart tool/build.dart --checkout=. --for-tests --shares=all build/dartc` | Builds a dartc whose programs share code between all type arguments, to run the tests with after a change to generic functions. The Stress workflow does it every day. |

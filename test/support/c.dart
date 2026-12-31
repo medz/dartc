@@ -1,6 +1,7 @@
 import 'dart:ffi' show Abi;
 import 'dart:io';
 
+import 'package:dartc_command/dartc_command.dart' show writeLibrary;
 import 'package:test/test.dart';
 
 import 'compile.dart';
@@ -69,6 +70,7 @@ Future<String> buildForC(
   LibraryKind kind, {
   required String directory,
   required CompileOptions options,
+  bool collectsAlways = false,
 }) async {
   final name = File(source).uri.pathSegments.last.split('.').first;
   final path = '$directory/$name.${kind.extension}';
@@ -83,6 +85,7 @@ Future<String> buildForC(
     options,
     name: path,
     installName: installName,
+    collectsAlways: collectsAlways,
   );
   writeLibrary(bytes, linkedNames, path, kind);
   File('$directory/$name.h').writeAsStringSync(header);

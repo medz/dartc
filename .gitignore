@@ -2,10 +2,6 @@
 .dart_tool
 
 build
-# Ignore release libraries in both layouts.
-/native/
-/pub/dartc/native/
-
 # Local assistant and editor settings.
 /.agents/
 /.claude/
