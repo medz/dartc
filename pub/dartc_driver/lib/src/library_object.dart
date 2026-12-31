@@ -12,10 +12,26 @@ final _releaseSymbol = _serviceSymbol(_release);
 /// still running holds the lock, and with it the heap. With a recursive
 /// mutex an exit handler may run on that very thread, inside a C call.
 /// Only an empty chain permits releasing the heap.
-Fragment _releaseHeap(Target target, _ExportPlan plan) {
+Fragment _releaseHeap(Target target, _ExportPlan plan, Set<String> imports) {
   final builder = WordBuilder(_release);
-  final entry = builder.block(), acquired = builder.block();
-  final done = builder.block();
+  final isWindows = plan.host == .windows, isShared = plan.isShared;
+  final first = builder.block(
+    plan.resources
+        ? endParameters(isWindows: isWindows, isShared: isShared)
+        : 0,
+  );
+  final acquired = builder.block(), done = builder.block();
+  // What C gave for its objects can be gone at the end of the process.
+  final entry = plan.resources
+      ? ifUnloaded(
+          builder,
+          first,
+          done,
+          isWindows: isWindows,
+          isShared: isShared,
+          own: _exportMutex,
+        )
+      : first;
   final lock = entry.data(_exportMutex);
   entry.branch(entry.status(_tryLock, [lock]), done, acquired);
   var release = acquired;
@@ -40,10 +56,10 @@ Fragment _releaseHeap(Target target, _ExportPlan plan) {
     ..call(disposeHeap, [])
     ..jump(done);
   done.end = Return(done.number(0));
-  return emitNativeFunction(
+  return _compileService(
     target,
     builder.finish(),
-    _releaseSymbol,
+    imports,
     plan.service,
     hostLinked: true,
   );
@@ -125,6 +141,9 @@ final class _ExportPlan(
           release: _releaseSymbol,
         );
 
+  bool get _watches =>
+      host != .windows && (isolates != null || heap && resources);
+
   List<String> get imports => [
     if (serialized) ...[
       service(wordLocks ? linuxContend : exportLock),
@@ -132,7 +151,7 @@ final class _ExportPlan(
     ],
     if (heap || isolates != null) service(_tryLock),
     if (isolates != null || heap && reentrant) abortProcess.name,
-    if (isolates != null && !isShared && host != .windows) processEndHandler,
+    if (_watches && !isShared) processEndHandler,
   ];
 
   /// The lock of [service] before its first use.
@@ -336,7 +355,8 @@ extension on _Codegen {
     final names = entries.names.keys.toList()..sort();
     code.fragments.addAll(entries.wrappers);
     if (heap != null && isolates == null) {
-      code.fragments.add(_releaseHeap(target, entries.plan));
+      final imports = entries.plan.resources ? code.imports : <String>{};
+      code.fragments.add(_releaseHeap(target, entries.plan, imports));
     }
     final (called, places) = _serveLibrary(code, entries.plan);
     isaOf(target).pack(code.fragments);
@@ -399,6 +419,13 @@ extension on _Codegen {
       isolated: isolated,
       hostLinked: true,
     );
+    if (plan._watches) {
+      final body = watchProcessEnd(
+        isDarwin: plan.host == .darwin,
+        isShared: plan.isShared,
+      );
+      code.fragments.add(compile(body));
+    }
     final places = _assets.emit(code, null, target, _literal, compile).storage;
     final called = _calledIn(code);
     if (called.contains(_serviceSymbol(registerResource))) {

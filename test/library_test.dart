@@ -139,6 +139,10 @@ void main() {
         // Another thread can only enter what the host shares.
         final other = await runTestProgram(caller, arguments: ['x']);
         expect(other?.exitCode, own ? isNot(0) : anyOf(isNull, 0));
+        if (own) {
+          final late = await runTestProgram(caller, arguments: ['x', 'x', 'x']);
+          expect(late?.exitCode, isNot(0));
+        }
         for (var i = 0; i < 20; i++) {
           await expectResult(
             caller,
@@ -157,6 +161,30 @@ void main() {
       });
     }
   }
+
+  test('only the end of a library gives back what its objects hold', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    await buildForC(
+      File('test/library/held.dart').absolute.path,
+      .shared,
+      directory: work.path,
+      options: plain,
+    );
+    final caller = '${work.path}/caller.exe';
+    await compileC(['test/library/held.c', '-o', caller]);
+    final library = '${work.path}/held.${LibraryKind.shared.extension}';
+    for (final (arguments, exitCode) in [
+      ([library], 7),
+      ([library, 'unload'], 0),
+    ]) {
+      await expectResult(caller, (
+        exitCode: exitCode,
+        stdout: '',
+        stderr: '',
+      ), arguments: arguments);
+    }
+  });
 
   test('C reads the isolate batch example on return', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');

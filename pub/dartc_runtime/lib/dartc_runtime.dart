@@ -34,6 +34,7 @@ part 'src/nursery.dart';
 part 'src/overflow.dart';
 part 'src/peaks.dart';
 part 'src/pool.dart';
+part 'src/process_end.dart';
 part 'src/release.dart';
 part 'src/settling.dart';
 part 'src/shared_tracer.dart';

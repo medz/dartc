@@ -190,6 +190,9 @@ typedef PageServices = ({
   /// next number refuses them. A kernel that has none fails, which does no harm.
   int? large,
   String? release,
+
+  /// What the first mapping calls after that, as [watchProcess].
+  Declaration? watch,
 });
 
 const releaseAtUnload = Declaration(library: 'libc', name: 'atexit');

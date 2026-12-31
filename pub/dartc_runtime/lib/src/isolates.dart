@@ -88,6 +88,7 @@ final isolateCalls = {
   _attributes: 1,
   _destroyAttributes: 1,
   deleteThreadKey: 1,
+  watchProcess: 0,
   _imageWith: 3,
   _leaveImage: 2,
   _isShuttingDown: 0,

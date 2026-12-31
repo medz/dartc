@@ -12,23 +12,17 @@ const leaveHost = Declaration(library: 'dartc:runtime', name: 'leaveHost');
 /// once the host knows of its end.
 const reapWorkers = Declaration(library: 'dartc:runtime', name: 'reapWorkers');
 
-/// What the end of the process calls with a word, in which it leaves a number
-/// that is not zero. It is a function of C, which outlasts the library.
-const processEndHandler = 'time';
-
 const _detachThread = Declaration(library: 'libc', name: 'pthread_detach');
 const _imageAt = Declaration(library: 'libc', name: 'dladdr');
-final _imageWith = windowsFunction('GetModuleHandleExW');
 final _leaveImage = windowsFunction('FreeLibraryAndExitThread');
-final _isShuttingDown = windowsFunction('RtlDllShutdownInProgress');
 
 // The words that the isolates of a library share after those that all programs have
 // and the list of its allocations: the workers that nobody has waited for, how
 // many of them have begun to end, the isolates of the host, whether the library
-// is gone, the word that is not zero once the process ends, and one more than
-// the key whose value holds the image.
+// is gone, the functions for C that isolates left, and one more than the key
+// whose value holds the image.
 const _workers = 80, workersLeaving = 88, libraryHosts = 96, _isGone = 104;
-const _processEnds = 112, _imageKey = 120;
+const _imageKey = 120;
 
 // What an isolate of a library has after the words of all: the record of its
 // worker, the next isolate of the host and the word that leads to this one.
@@ -72,11 +66,6 @@ extension on _IsolateThreads {
   ValueId _shared(WordBlock b) => b.data(symbol(sharedWord));
   ValueId _key(WordBlock b, ValueId shared, [int at = 8]) =>
       b.offset(b.read(shared, at), -1);
-
-  /// Whether Windows ends the process. All other threads are gone then. The
-  /// answer is one byte.
-  ValueId _isEnding(WordBlock b) =>
-      b.add(AndI64(b.call(_isShuttingDown, []), b.number(0xff)));
 
   /// Takes the isolate off the list that its place is in.
   void _unlink(WordBuilder f, WordBlock b, ValueId block, WordBlock done) {
@@ -148,33 +137,7 @@ extension on _IsolateThreads {
       b = next;
     }
     if (!_isWindows) {
-      // Without the handle of an image, the handler only runs at the end of the
-      // process. What it calls must last longer than the image.
-      final next = f.block();
-      final word = b.call(nativeAllocate, [b.number(8)]);
-      b.branch(word, next, fail);
-      b = next;
-      b.write(word, 0, b.number(0));
-      final ValueId handler;
-      if (_library.isShared) {
-        final name = b.add(StackSpace(8));
-        b.write(name, 0, b.number(0x656d6974)); // "time"
-        final any = b.number(layout.host == .darwin ? -2 : 0);
-        handler = b.call(findSymbol, [any, name]);
-        final found = f.block();
-        b.branch(handler, found, fail);
-        b = found;
-      } else {
-        handler = b.data(processEndHandler);
-      }
-      final kept = f.block();
-      b.branch(
-        b.status(onProcessExit, [handler, word, b.number(0)]),
-        fail,
-        kept,
-      );
-      b = kept;
-      b.write(shared, _processEnds, word);
+      b.call(watchProcess, []);
       if (_library.isShared && _library.startsWorkers) {
         // The system calls it when the worker has left the code here.
         key(_imageKey, b.data(closeLibrary.name));
@@ -209,7 +172,8 @@ extension on _IsolateThreads {
       ..call(closeIsolate, [])
       ..call(setThreadValue, [key, unlinked.number(0)])
       ..add(SwapIsolate(outer));
-    if (_library.startsWorkers) unlinked.call(reapWorkers, []);
+    // Windows can hold a lock here that a thread needs to end.
+    if (_library.startsWorkers && !_isWindows) unlinked.call(reapWorkers, []);
     unlinked.jump(done);
     return f.finish();
   }
@@ -351,15 +315,25 @@ extension on _IsolateThreads {
   /// Nobody calls the library any more if its image goes. The process can end
   /// while others do, and then all stays as it is.
   LirFunction _closeLibrary(Declaration id) {
-    final given = _isWindows && _library.isShared;
-    final f = WordBuilder(id), b = f.block(given ? 3 : 0);
+    final isWindows = _isWindows, isShared = _library.isShared;
+    final f = WordBuilder(id);
+    final b = f.block(endParameters(isWindows: isWindows, isShared: isShared));
     final done = f.block(), unlock = f.block(), begin = f.block();
     done.end = Return(done.number(0));
     final shared = _shared(b), lock = b.data(_library.mutex);
     unlock
       ..call(_library.unlock, [lock])
       ..jump(done);
-    final lives = _ifUnloaded(f, b, shared, done);
+    final goes = ifUnloaded(
+      f,
+      b,
+      done,
+      isWindows: isWindows,
+      isShared: isShared,
+      own: _library.mutex,
+    );
+    final lives = f.block();
+    goes.branch(goes.read(shared, 8), lives, done);
     lives.branch(lives.status(_library.tryLock, [lock]), done, begin);
     final close = _ifIdle(f, begin, shared, unlock);
     close.write(shared, _isGone, close.number(1));
@@ -396,38 +370,6 @@ extension on _IsolateThreads {
       ..write(shared, libraryHosts, ends.number(0))
       ..jump(unlock);
     return f.finish();
-  }
-
-  /// Goes to [done] if nobody has called the library or the process ends.
-  WordBlock _ifUnloaded(
-    WordBuilder f,
-    WordBlock b,
-    ValueId shared,
-    WordBlock done,
-  ) {
-    final used = f.block(), next = f.block();
-    if (_isWindows && _library.isShared) {
-      // The last argument of DllMain tells why the image goes.
-      b.branch(b.parameters.last, done, used);
-      used.branch(used.read(shared, 8), next, done);
-      return next;
-    }
-    b.branch(b.read(shared, 8), used, done);
-    if (!_isWindows) {
-      used.branch(used.read(used.read(shared, _processEnds), 0), done, next);
-      return next;
-    }
-    // An executable stays, so that this is the end of the process.
-    final other = f.block(), own = used.data(_library.mutex);
-    final image = used.add(StackSpace(8)), first = used.add(StackSpace(8));
-    // Neither adds a reference.
-    used
-      ..call(_imageWith, [used.number(6), own, image])
-      ..call(_imageWith, [used.number(2), used.number(0), first]);
-    final isFirst = used.equal(used.read(image, 0), used.read(first, 0));
-    used.branch(isFirst, done, other);
-    other.branch(_isEnding(other), done, next);
-    return next;
   }
 
   /// Goes to [busy] if a call waits for C or a worker runs, which keeps all.

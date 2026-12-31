@@ -35,14 +35,16 @@ final class _ManagedHeap(
 
   int get bytes => _plan.bytes;
 
-  PageServices _pagesOf(Target target, {required bool isolated}) {
-    final host = hostOf(target);
+  PageServices _pagesOf(Target target, Set<Declaration> calls) {
+    final host = hostOf(target), isolated = calls.contains(dropHeap);
+    final watches = release != null && !isolated && host != .windows;
     // Darwin registers the cleanup once, when the root isolate opens or,
     // in a library without workers, when its one heap first gets memory.
     return _pages(
       host,
       isCommand: release == null,
       release: host == .darwin && !isolated ? release : null,
+      watch: watches && calls.contains(registerResource) ? watchProcess : null,
     );
   }
 
@@ -62,7 +64,7 @@ final class _ManagedHeap(
     required Iterable<Fragment> program,
   }) {
     final calls = _entries(used);
-    final pages = _pagesOf(target, isolated: calls.contains(dropHeap));
+    final pages = _pagesOf(target, calls);
     _plan = _planFor(
       frames,
       calls,
@@ -289,6 +291,7 @@ Map<String, int> _programStorage(
     // A handler can outlive all that threw to it.
     if (names(caughtObject)) caughtObject: 8,
     if (names(traceOwner)) traceOwner: 8,
+    if (names(processEnds)) processEnds: 8,
     if (names(_serviceSymbol(sharedWord)))
       _serviceSymbol(sharedWord):
           (isLibrary && isEmbedded ? librarySharedWords : sharedWords) * 8,
@@ -331,6 +334,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     ...threadImports(.darwin),
     compareExchange: 3,
     releaseAtUnload: 1,
+    watchProcess: 0,
   };
   for (final fn in functions) {
     verifyLir(fn, signatures);

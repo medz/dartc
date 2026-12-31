@@ -33,6 +33,7 @@ final class _Arena(
     if (pages.release case final release?) {
       opened.call(releaseAtUnload, [opened.data(release)]);
     }
+    if (pages.watch case final watch?) opened.call(watch, []);
   }
 
   (WordBlock, ValueId) base() {
