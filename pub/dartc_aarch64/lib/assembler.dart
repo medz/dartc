@@ -185,11 +185,15 @@ final class Arm64Assembler() extends Assembler {
     _emit(a64.branch(0));
   }
 
-  void address(int d, String symbol) {
+  void address(int d, String symbol) =>
+      _emitAt(symbol, d, a64.addImmediate(d, d, 0));
+
+  /// The [instruction] adds the place of [symbol] in its page to [base].
+  void _emitAt(String symbol, int base, int instruction) {
     _refs.add(Relocation(offset, .page21, symbol));
-    _emit(a64.pageAddress(d));
+    _emit(a64.pageAddress(base));
     _refs.add(Relocation(offset, .pageOffset12, symbol));
-    _emit(a64.addImmediate(d, d, 0));
+    _emit(instruction);
   }
 
   @override
@@ -233,11 +237,12 @@ final _preserved = [
 /// The words that [enterC] keeps.
 final arm64BankWords = _preserved.length;
 
-/// Throws the value in x0. [search] receives it with the address after the
-/// call and the frame record there. It gives it back with the address and the
-/// frame record of the handler. Or it gives the place of the registers that a
-/// frame on the way saved, that frame and which they are. They are loaded, and
-/// the search goes on from the next frame. The program saves those in [saved].
+/// Throws the value in x0. [search] receives the address after the call, the
+/// frame record there, [unwindEntries] and where the code starts. It gives the
+/// address and the frame record of the handler, and zero. Or it gives the place
+/// of the registers that a frame on the way saved, that frame and which they
+/// are. They are loaded, and the search goes on from the next frame. The program
+/// saves those in [saved].
 /// Most throws are caught by the caller, whose call is known by its mark if it is
 /// in the code from [anchor] on. An isolate has [caughtObject] at [caught], if
 /// there are several.
@@ -248,7 +253,7 @@ Fragment arm64Throw(
   required String anchor,
   required int? caught,
 }) {
-  const at = 1, record = 2, bits = 3;
+  const at = 0, record = 1, bits = 2;
   final far = CodeLabel(), again = CodeLabel();
   final leave = CodeLabel(), next = CodeLabel();
   final a = Arm64Assembler()
@@ -261,6 +266,8 @@ Fragment arm64Throw(
     ..pushFrame()
     .._emit(a64.addImmediate(a64.frame, a64.sp, 0))
     ..bind(again)
+    ..address(2, unwindEntries)
+    ..address(3, anchor)
     ..call(search);
   if (saved != 0) a.jumpIfZero(bits, leave, isZero: false);
   a
@@ -363,12 +370,16 @@ extension on Arm64Assembler {
     required int? caught,
   }) {
     const at = 1, other = 2, bits = 3;
+    if (caught == null) {
+      _emitAt(caughtObject, other, a64.storeSized(0, other, 8, 0));
+    } else {
+      store(0, 28, caught);
+    }
     // The upper half of the word is zero.
     final mask = arm64CatchMark.mask;
     address(at, anchor);
     sub(at, a64.link, at);
-    address(other, unwindEntries);
-    loadWidth(.word32, other, other, 0);
+    _emitAt(unwindEntries, other, a64.loadSized(other, other, 4, 0));
     cmp(at, other);
     jumpIf(.hi, far);
     loadWidth(.word32, at, a64.link, 0);
@@ -376,8 +387,6 @@ extension on Arm64Assembler {
     constant(bits, arm64CatchMark.bits);
     cmp(other, bits);
     jumpIf(.ne, far);
-    if (caught == null) address(other, caughtObject);
-    store(0, caught == null ? other : 28, caught ?? 0);
     _emit(a64.signedField(at, at, 5, 19));
     _emit(a64.addRegisters(at, a64.link, at, 2));
     jumpRegister(at);

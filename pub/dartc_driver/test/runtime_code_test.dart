@@ -68,6 +68,7 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
   for (final part in [
     'capacity.dart',
     'frames.dart',
+    'handlers.dart',
     'isolates.dart',
     'libraries.dart',
     'threads.dart',

@@ -9,12 +9,15 @@ const _writtenFunctions = [
   ...workerFunctions,
   isUnloaded,
   isEnding,
-  doNothing,
   lookupFrame,
+  searchHandler,
+  searchLarge,
   growStorage,
   releaseStorage,
   joinStrings,
   copyString,
+  // Any name can stand for it in a program that lacks what others have.
+  doNothing,
 ];
 
 /// What they may call besides each other and what moves and fills bytes. A call
@@ -36,11 +39,16 @@ final _writtenAddresses = {
   'libraryEnd': _serviceSymbol(closeHosts),
   'hostEnd': _serviceSymbol(leaveHost),
   'imageEnd': _serviceSymbol(closeLibrary),
+  'caughtObject': caughtObject,
 };
 
 /// What the runtime calls by the names there, with how many arguments, and which
 /// primitives of the libraries it does.
-final _namedCalls = {...poolCalls, ...isolateSystem};
+final _namedCalls = {
+  ...poolCalls,
+  ...isolateSystem,
+  'strayThrow': (strayThrow, 3),
+};
 const _primitives = [compareExchange, setThreadValue, closeLibrary];
 
 /// What of that a system or the library of C has.
@@ -168,6 +176,7 @@ extension on _Codegen {
   ) async {
     final pool = _serviceSymbol(runRanges);
     if (heap.isEmpty &&
+        !_throws(code.fragments) &&
         isolates == null &&
         !code.fragments.any(
           (f) => f.relocations.any((r) => r.symbol == pool),
@@ -214,14 +223,14 @@ Uint8List _codeAt(Uint8List packed, int start, int number) {
 
 /// Adds to [code] the functions out of the [runtime] that it and they use. All
 /// that they use goes into [used]. A library with isolates has the services of
-/// [hosts]. This comes before the frames of a program are told, for what it adds
+/// [names]. This comes before the frames of a program are told, for what it adds
 /// keeps references while it allocates.
 void _addRuntime(
   _CompiledCode code,
   List<Uint8List> runtime,
   Set<String> used,
   String Function(Declaration) symbolOf,
-  Map<String, String> hosts,
+  Map<String, String> names,
 ) {
   // Where they were compiled, nothing told what moves and fills the bytes of
   // this program, or what a library has.
@@ -229,7 +238,7 @@ void _addRuntime(
   final isLimited = code.fragments.any((f) => f.symbol == limit);
   String named(String symbol) {
     if (symbol == limit && !isLimited) return _serviceSymbol(processors);
-    final service = hosts[symbol] ?? symbol;
+    final service = names[symbol] ?? symbol;
     for (final id in const [moveBytes, fillBytes]) {
       if (service != id.name) continue;
       code.imports.add(service);
@@ -243,7 +252,6 @@ void _addRuntime(
   if (used.contains(_serviceSymbol(runRanges))) {
     used.addAll([closePool, openPool].map(_serviceSymbol));
   }
-  if (hosts.isNotEmpty) used.add(_serviceSymbol(closeHosts));
   for (final (i, packed) in runtime.indexed) {
     if (!used.contains(_serviceSymbol(_writtenFunctions[i]))) continue;
     final added = Fragment.unpack(packed, named);
@@ -252,23 +260,26 @@ void _addRuntime(
   }
 }
 
-/// Adds [services] to [code] with what only they use of the [runtime].
+/// Adds [services] to [code] with what only they use of the [runtime], and what
+/// finds handlers in the table of [unwinding], if something throws.
 void _addServices(
   _CompiledCode code,
   List<Uint8List> runtime,
-  List<Fragment> services,
   String Function(Declaration) symbolOf,
+  UnwindTable? unwinding,
+  List<Fragment> services,
 ) {
-  code.fragments.addAll(services);
-  if (_enters(services, lookupFrame)) {
-    _addRuntime(
-      code,
-      runtime,
-      {_serviceSymbol(lookupFrame)},
-      symbolOf,
-      const {},
-    );
-  }
+  final fragments = code.fragments..addAll(services);
+  final stray = _serviceSymbol(strayThrow);
+  final used = {
+    if (_enters(services, lookupFrame)) _serviceSymbol(lookupFrame),
+    if (unwinding != null) _serviceSymbol(unwinding.layout.search),
+  };
+  _addRuntime(code, runtime, used, symbolOf, {
+    // Where nothing reports what nobody catches, all throws are caught.
+    if (!fragments.any((f) => f.symbol == stray))
+      stray: _serviceSymbol(_reports(fragments) ? uncaughtObject : doNothing),
+  });
 }
 
 /// What a checkout compiled so far, for it has only the sources.
@@ -359,6 +370,7 @@ Future<List<Uint8List>> _compileRuntime(
                 if (isolated) ...{
                   heapState: IsolateLayout.heapPlace,
                   isolateState: 0,
+                  caughtObject: isolateCaught,
                 },
               },
               hostLinked: !use.isCommand,

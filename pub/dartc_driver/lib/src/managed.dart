@@ -218,15 +218,16 @@ _ProgramImage _assembleProgram(
     isolated: isolated,
     hostLinked: hostLinked,
   );
-  final used = _requested(isa, all, code.imports);
+  final used = _requested(isa, all, code.imports, hosts);
   _addRuntime(code, runtime, used, symbolOf, hosts);
   final uses = _frameUses(all);
   final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
-  final services = [
-    if (unwinding != null) _unwinding(target, unwinding, fragments, split),
+  _addServices(code, runtime, symbolOf, unwinding, [
+    ..._throwServices(unwinding, split?.space, fragments).map(compiled),
+    ..._throwEntries(target, all, unwinding, isolated),
     if (heap != null)
-      ...heap._services(
+      for (final service in heap._services(
         target,
         used,
         anchor,
@@ -235,10 +236,9 @@ _ProgramImage _assembleProgram(
         modules: split?.space,
         tracers: tracers,
         program: all,
-      ),
-  ];
-  _addServices(code, runtime, services.map(compiled).toList(), symbolOf);
-  fragments.addAll(_throwEntries(target, all, anchor, isolated));
+      ))
+        compiled(service),
+  ]);
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
   final wrapper = _startup(target, entry, fragments);
@@ -299,15 +299,18 @@ Map<String, int> _programStorage(
   };
 }
 
-/// The runtime services that [fragments] and their [imports] name.
+/// The runtime services that [fragments] and their [imports] name, and the one
+/// that a loader calls at the end of a library with [hosts].
 Set<String> _requested(
   Isa isa,
   Iterable<Fragment> fragments,
   Set<String> imports,
+  Map<String, String> hosts,
 ) {
   final requests = {..._requests, ...isa.services.keys};
   return {
     ...requests.intersection(imports),
+    if (hosts.isNotEmpty) _serviceSymbol(closeHosts),
     for (final fragment in fragments)
       for (final r in fragment.relocations)
         if (requests.contains(r.symbol)) r.symbol,

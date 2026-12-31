@@ -12,8 +12,8 @@ const isolateBody = 24, isolateAbandon = 32, isolateStack = 40;
 /// The record of the worker of a library, and the state of the heap.
 const isolateRecord = 64, isolateHeap = 72;
 
-/// The frames that wait for C to return.
-const isolateSuspended = 56;
+/// The object that is caught, and the frames that wait for C to return.
+const isolateCaught = 48, isolateSuspended = 56;
 
 /// Among the words that all isolates share: one more than the key of the
 /// threads, the block and the stack that the next isolate can have, and the

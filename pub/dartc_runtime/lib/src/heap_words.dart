@@ -18,6 +18,9 @@ const granuleBits = 3, wideBits = 10;
 /// bytes.
 const frameSliceBits = 11;
 
+/// The bytes before the ends in the table of how a throw leaves functions.
+const unwindHeader = 16;
+
 /// The arena grows by chunks. New objects go into smaller ones.
 const chunkBytes = 1 << 16, nookBits = 15;
 
