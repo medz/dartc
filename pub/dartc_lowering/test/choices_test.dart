@@ -19,6 +19,8 @@ void main() {
 
   test('a choice on a comparison being false tests the comparison', _negated);
 
+  test('a branch on a byte being no zero tests the byte', _byte);
+
   test('results of integers and of doubles stay on their paths', _paths);
 
   test('a number that a loop carries is in both kinds of register', _carried);
@@ -219,6 +221,34 @@ void _negated() {
     [for (final s in ops.whereType<SelectI64>()) (s.condition, s.ifTrue)],
     [(_v(2), _v(0)), (_v(2), _v(1))],
   );
+}
+
+/// `loadUint8(address) != 0` is false if the comparison with zero is true.
+void _byte() {
+  final f = MirFunction(Declaration(library: 'test', name: 'marked'), [
+    BasicBlock(
+      BlockId(0),
+      [_v(0), _v(1)],
+      [
+        (_v(2), NullLiteral()),
+        (_v(3), IntLiteral(0)),
+        (_v(4), ReadSpan(_v(2), _v(0), _v(3), bytes: 1)),
+        (_v(5), WordEquals(_v(4), _v(3))),
+        (_v(6), WordEquals(_v(5), _v(3))),
+      ],
+      Branch(_v(6), Edge(BlockId(1)), Edge(BlockId(2))),
+    ),
+    BasicBlock(BlockId(1), [], [], Return(_v(0))),
+    BasicBlock(BlockId(2), [], [
+      (_v(7), StaticCall(Declaration(library: 'test', name: 'mark'), [_v(1)])),
+    ], Return(_v(7))),
+  ]).lower();
+  final Branch(:condition, :yes) = f.blocks.first.end as Branch;
+  final MapEntry(key: byte) = {
+    for (final (id, op) in f.blocks.first.definitions)
+      if (op is LoadWord) id: op,
+  }.entries.single;
+  expect((condition, yes.block), (byte, BlockId(1)));
 }
 
 /// Adds to a number as an integer or as a double in each trip.

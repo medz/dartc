@@ -479,12 +479,15 @@ int _size(
       IntAdd(:final left) ||
       IntSubtract(:final left) ||
       IntAnd(:final left) ||
+      IntXor(:final left) ||
       IntLess(:final left) ||
       IntBelow(:final left) ||
       WordEquals(:final left) ||
       IntShiftLeft(:final left) ||
       IntShiftRight(:final left) ||
       IntRotateRight32(:final left) => [left],
+      ReadSpan(:final address) => [address],
+      WriteSpan(:final address, :final value) => [address, value],
       _ => op.inputs,
     });
   }
