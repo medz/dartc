@@ -36,6 +36,7 @@ void _write(String name, String text) => File('${_work.path}/$name')
 Future<(int, String, String)> _dartc(
   List<String> arguments, {
   String directory = 'app',
+  Map<String, String> environment = const {},
 }) async {
   final result = await Process.run(
     _command.first,
@@ -45,6 +46,7 @@ Future<(int, String, String)> _dartc(
       'PUB_HOSTED_URL': _url,
       'PUB_CACHE': '${_work.path}/pub',
       'DARTC_CACHE': '${_work.path}/cache',
+      ...environment,
     },
   );
   return (result.exitCode, '${result.stdout}', '${result.stderr}');
@@ -97,6 +99,8 @@ void main() {
     test('works on a project without the name of a file', _project);
     test('checks all of a project', _whole);
     test('starts a project', _created);
+    test('copies a template', _copied);
+    test('runs a package that is a template', _generated);
     test('tells what is wrong and what to write', _told);
     test('runs the tests of a workspace', _tests);
     test(
@@ -336,7 +340,7 @@ Future<void> _told() async {
 
 Future<void> _created() async {
   // Without `package:test`, all but the tests is there.
-  final (code, output, _) = await _dartc(['create', 'My-App'], directory: '.');
+  final (code, output, _) = await _dartc(['init', 'My-App'], directory: '.');
   expect(code, 0);
   expect(output, startsWith('Created my_app in My-App.\n'));
   expect(output, contains('\n  cd My-App\n  dartc add -d test\n  dartc run\n'));
@@ -345,37 +349,146 @@ Future<void> _created() async {
     'Hello, world!\n',
     '',
   ));
-  final (again, _, errors) = await _dartc(['create'], directory: 'My-App');
+  final (again, _, errors) = await _dartc(['init'], directory: 'My-App');
   expect((again, errors), (64, 'There is a pubspec.yaml in . already.\n'));
   _offerTest();
-  expect(await _dartc(['create', 'near/by'], directory: '.'), (
+  expect(await _dartc(['init', 'near/by'], directory: '.'), (
     0,
     'Created by in near/by.\n\n  cd near/by\n  dartc run\n  dartc test\n',
     '',
   ));
   final pubspec = File('${_work.path}/near/by/pubspec.yaml').readAsStringSync();
   expect(pubspec, contains('dev_dependencies:\n  test: ^1.0.0\n'));
-  final (_, spaced, _) = await _dartc(['create', 'My Own'], directory: '.');
+  final (_, spaced, _) = await _dartc(['init', 'My Own'], directory: '.');
   expect(spaced, contains('\n  cd "My Own"\n'));
   // Next to code, there is no example.
   _write('tools/tool/main.dart', 'void main() {}');
-  expect(await _dartc(['create'], directory: 'tools'), (
+  expect(await _dartc(['init'], directory: 'tools'), (
     0,
     'Created tools.\n',
     '',
   ));
   _write('app/app.dart', 'void main() => print("mine");');
   _write('app/.gitignore', 'mine');
-  expect(await _dartc(['create']), (0, 'Created app.\n', ''));
+  expect(await _dartc(['init']), (0, 'Created app.\n', ''));
   final app = Directory('${_work.path}/app');
   expect([
     for (final it in app.listSync()) it.path.substring(app.path.length + 1),
   ], unorderedEquals(['.gitignore', 'app.dart', 'pubspec.yaml']));
   expect(File('${app.path}/.gitignore').readAsStringSync(), 'mine');
   for (final name in ['test', 'True', 'null']) {
-    expect((await _dartc(['create', name])).$1, 64, reason: name);
+    expect((await _dartc(['init', name])).$1, 64, reason: name);
     expect(Directory('${app.path}/$name').existsSync(), isFalse);
   }
+}
+
+/// The template is a repository in which files bear its name.
+Future<void> _copied() async {
+  _offerTest();
+  const kept = "// 'more/old.dart' of package:older/old.dart\n";
+  final files = {
+    'pubspec.yaml':
+        'name: old\n${_environment}resolution: workspace\n'
+        'executables:\n  old:\ndev_dependencies:\n  test: ^1.0.0\n',
+    'bin/old.dart': "import 'package:old/old.dart';\nvoid main() => tell();\n",
+    'lib/old.dart':
+        "import 'src/other.dart';\nvoid tell() => print('old \$other');\n",
+    'lib/src/other.dart': "import '../old.dart' as all;\nfinal other = 1;\n",
+    'test/old_test.dart': "import 'package:old/old.dart';\nvoid main() {}\n",
+    'NOTES': "'old.dart' package:old/old.dart",
+    'lib/src/kept.dart': kept,
+  };
+  files.forEach((name, text) => _write('old/$name', text));
+  Link('${_work.path}/old/link').createSync('NOTES');
+  Future<void> git(List<String> arguments) async {
+    final result = await Process.run('git', [
+      ...['-c', 'user.name=a', '-c', 'user.email=a@b.c'],
+      ...arguments,
+    ], workingDirectory: '${_work.path}/old');
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+  }
+
+  await git(['init', '--quiet', '-b', 'main']);
+  await git(['add', '.']);
+  await git(['commit', '--quiet', '-m', 'One']);
+  await git(['tag', 'one']);
+  _write('old/later', '');
+  _write('old/.dart_tool/x', '');
+  _write('old/build/x', '');
+  // One that is here comes as it is, but without what tools made.
+  final (code, output, errors) = await _dartc([
+    ...['create', './old', 'My-Shop'],
+  ], directory: '.');
+  expect((code, errors), (0, ''));
+  expect(output, startsWith('Created my_shop in My-Shop from ${_work.path}/'));
+  expect(output, endsWith('.\n\n  cd My-Shop\n  dartc run\n  dartc test\n'));
+  String read(String name) =>
+      File('${_work.path}/My-Shop/$name').readAsStringSync();
+  expect(read('later'), '');
+  expect(Directory('${_work.path}/My-Shop/build').existsSync(), isFalse);
+  expect(Directory('${_work.path}/My-Shop/.git').existsSync(), isFalse);
+  expect(read('pubspec.yaml'), contains('name: my_shop\n'));
+  expect(read('pubspec.yaml'), contains('executables:\n  my_shop:\n'));
+  expect(read('lib/src/other.dart'), startsWith("import '../my_shop.dart'"));
+  expect(read('test/my_shop_test.dart'), contains('package:my_shop/my_shop.'));
+  expect(read('link'), files['NOTES']);
+  expect(read('lib/src/kept.dart'), kept.replaceFirst('old', 'my_shop'));
+  expect(await _dartc(['run'], directory: 'My-Shop'), (0, 'old 1\n', ''));
+
+  Directory('${_work.path}/app').createSync();
+  // One on GitHub comes at the commit, with a directory or not.
+  final (there, told, problem) = await _dartc(
+    ['create', 'me/old#one'],
+    environment: {
+      'GIT_CONFIG_COUNT': '1',
+      'GIT_CONFIG_KEY_0': 'url.${_work.path}/.insteadOf',
+      'GIT_CONFIG_VALUE_0': 'https://github.com/me/',
+    },
+  );
+  expect((there, problem), (0, ''));
+  expect(
+    told,
+    matches(r'^Created old in old from https://github.com/me/old at '),
+  );
+  final made = Directory('${_work.path}/app/old');
+  expect(File('${made.path}/later').existsSync(), isFalse);
+  expect(
+    File('${made.path}/lib/old.dart').readAsStringSync(),
+    files['lib/old.dart'],
+  );
+
+  for (final (arguments, message) in [
+    (['../old', 'old'], 'There are files in old already.'),
+    (['../none', 'new'], 'is no package'),
+    (['my-app'], 'dartc init my-app'),
+    (['me/old/../..', 'new'], 'leads out of'),
+    (['../old', 'new', 'more'], 'Only one directory'),
+    (<String>[], 'dartc init'),
+  ]) {
+    final (code, _, errors) = await _dartc(['create', ...arguments]);
+    expect(code, 64);
+    expect(errors, contains(message));
+    expect(Directory('${_work.path}/app/new').existsSync(), isFalse);
+  }
+}
+
+/// The template is a package, whose program runs once the user agrees.
+Future<void> _generated() async {
+  _offer('site', '1.0.0', ['create', 'site']);
+  _write('app/pubspec.yaml', _app);
+  final (code, _, errors) = await _dartc(['create', 'site', 'blog']);
+  expect(code, 64);
+  expect(errors, contains('dartc init site'));
+  expect(errors, contains('dartc create --yes site'));
+  expect(_server.asked, isEmpty);
+  expect(await _dartc(['create', '--yes', 'site', 'blog', '--dark']), (
+    0,
+    'create 1.0.0 [blog, --dark]\n',
+    '',
+  ));
+  // It is known now, and only in that version.
+  expect((await _dartc(['create', 'site', 'blog'])).$1, 0);
+  expect((await _dartc(['create', 'site@1.0.0', 'blog'])).$1, 64);
 }
 
 /// Offers a `package:test` that runs `main` and nothing else.

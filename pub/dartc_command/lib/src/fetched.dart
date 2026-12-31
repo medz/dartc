@@ -20,8 +20,10 @@ String _placeOf(String name, String? versions) {
   return '$cache/packages/${Uri.encodeComponent(text)}';
 }
 
-/// Whether the latest version of the package [name] was run without a project.
-bool wasFetched(String name) => Directory(_placeOf(name, null)).existsSync();
+/// Whether the package [name] was run without a project, in the latest version
+/// or that of [versions].
+bool wasFetched(String name, [String? versions]) =>
+    Directory(_placeOf(name, versions)).existsSync();
 
 /// Gets the package [name] with what it needs into a directory of its own, and
 /// gives that. It has the latest of its [versions], by default of all, as of

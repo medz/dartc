@@ -82,13 +82,28 @@ final class Repositories(final String _cache, final String _root) {
     }
   }
 
+  /// Puts the files that [ref] names at [url] into [directory], without what
+  /// came before them, and gives the commit.
+  static Future<String> copy(String url, String ref, String directory) async {
+    var last = '';
+    for (final command in [
+      ['init', '--quiet'],
+      ['fetch', '--quiet', '--depth=1', '--', url, ref],
+      ['checkout', '--quiet', 'FETCH_HEAD'],
+      ['rev-parse', '--short', 'HEAD'],
+    ]) {
+      last = await _run(['-C', directory, ...command]);
+    }
+    return last;
+  }
+
   static Future<String> _run(List<String> arguments) async {
     final ProcessResult result;
     try {
       result = await Process.run('git', arguments);
     } on ProcessException {
       throw PackageFailure(
-        'A package is in a repository, and git is not here.',
+        'What is in a repository needs git, which is not here.',
       );
     }
     if (result.exitCode != 0) {

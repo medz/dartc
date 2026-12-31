@@ -12,7 +12,7 @@ final class const Mistaken(final Command command) implements Exception;
 /// for all others.
 String? _insteadOf(String name) => switch (name) {
   'analyze' => 'To find errors, run "dartc check".',
-  'init' || 'new' => 'To start a project, run "dartc create".',
+  'new' => 'To start a project, run "dartc init".',
   'compile' => 'To compile a program, run "dartc build".',
   'get' || 'pub' => 'To install packages, run "dartc install".',
   'upgrade' => 'To update packages, run "dartc update".',

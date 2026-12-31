@@ -191,8 +191,22 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
-`dartc create hello` starts a project with a program, a library and a test. In a
-directory that has code already, `dartc create` only adds what makes it a project.
+`dartc init hello` starts a project with a program, a library and a test. In a
+directory that has code already, `dartc init` only adds what makes it a project.
+`dartc create` starts one from a template:
+
+```sh
+dartc create user/repo shop           # a repository on GitHub
+dartc create user/repo/examples/web   # a directory in it
+dartc create user/repo#v1.2.0 shop    # a branch, tag or commit
+dartc create ../template shop         # a directory here
+dartc create jaspr shop               # a package with a bin/create.dart
+```
+
+Every project is a template. dartc copies its files and puts the new name in place
+of the old one, in `pubspec.yaml`, in imports and in the names of files. It runs
+nothing from there. A package runs its own program, so dartc asks before the first
+time, or does not with `--yes`.
 
 dartc brings the packages of a project too, and needs no Dart SDK for that:
 
