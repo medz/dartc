@@ -476,6 +476,8 @@ final class _Ranges(final MirFunction _body) {
         return within(0, 1);
       case ReadByte():
         return within(0, 255);
+      case ReadSpan(:final bytes, signed: false) when bytes < 8:
+        return within(0, (1 << 8 * bytes) - 1);
       case BitCount(:final of, :final value):
         return within(0, of != .ones && _isNotZero(value, at) ? 63 : 64);
       case IntRotateRight32():
