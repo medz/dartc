@@ -451,6 +451,11 @@ int compareExchange(int address, int expected, int value) {
 }
 
 int loadShared(int address) => loadInt64(address);
+void storeShared(int address, int value) => store64(address, value);
+void moveBytes(int to, int from, int count) =>
+    throw UnsupportedError('Memory of C');
+void fillBytes(int at, int byte, int count) =>
+    throw UnsupportedError('Memory of C');
 
 bool makesTypes() => true;
 bool hasGenericFunctions() => true;

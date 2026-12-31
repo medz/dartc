@@ -34,6 +34,7 @@ sealed class SpanOp() extends MirOp {
     ),
     FillSpan o => FillSpan(use(o.owner), use(o.to), use(o.count), use(o.value)),
     ReadShared o => ReadShared(use(o.address)),
+    WriteShared o => WriteShared(use(o.address), use(o.value)),
   };
 
   @override
@@ -42,7 +43,8 @@ sealed class SpanOp() extends MirOp {
     FinishText() ||
     CopySpan() ||
     FillSpan() ||
-    ReadShared() => runtimeType,
+    ReadShared() ||
+    WriteShared() => runtimeType,
     ReadSpan o => (ReadSpan, o.bytes, o.scale, o.signed, o.constant),
     WriteSpan o => (WriteSpan, o.bytes, o.scale),
   };
@@ -63,6 +65,11 @@ sealed class SpanOp() extends MirOp {
     ReadShared() => const Effects(
       reads: MemoryKind.values,
       writes: MemoryKind.values,
+    ),
+    WriteShared() => const Effects(
+      reads: MemoryKind.values,
+      writes: MemoryKind.values,
+      result: .none,
     ),
   };
 }
@@ -115,3 +122,8 @@ final class FillSpan(
 /// Reads the word at [address], which eight divides. What another thread wrote
 /// before it stored that word there is visible after this.
 final class ReadShared(final ValueId address) extends SpanOp;
+
+/// Stores the word at [address], which eight divides. Who finds [value] there
+/// with [ReadShared] also finds everything written before it.
+final class WriteShared(final ValueId address, final ValueId value)
+    extends SpanOp;

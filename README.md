@@ -355,6 +355,37 @@ it is done. `exit` of `dart:io` and an uncaught error still end the process.
 
 </details>
 
+<details>
+<summary><strong>Memory outside of the heap · An experiment</strong></summary>
+
+`package:dartc/memory.dart` reads and writes memory that no collector looks
+after. A later version may change it. Isolates can work on the same memory:
+
+```dart
+import 'dart:isolate';
+import 'package:dartc/memory.dart';
+
+Future<void> main() async {
+  final count = Address.allocate(8)..int64 = 0;
+  final at = count.value;
+  await [
+    for (var i = 0; i < 4; i++)
+      Isolate.run(() => Address(at).fetchAddInt64(1)),
+  ].wait;
+  print(count.int64); // 4
+  count.free();
+}
+```
+
+Nothing is checked, as for a pointer of C: a wrong address can end the process or
+change other values. Like `package:dartc/ffi.dart`, it is a library that dartc
+brings itself, `dartc:memory`. With the official `dart`, it works through
+`dart:ffi`, except for the four operations that threads can use on one word at
+the same time. `bool.fromEnvironment('dartc.library.memory')` tells whether those
+are there.
+
+</details>
+
 ## 🧩 Fit your build
 
 An executable is ready to run. Libraries let you bring compiled Dart functions into another application.

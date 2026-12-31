@@ -123,7 +123,7 @@ extension on WordBlock {
 
 List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
   _walkService(pages, features.plan.space),
-  _armNooks(),
+  _armNooks(features.plan.space),
   _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
     if (features.entries.contains(id))

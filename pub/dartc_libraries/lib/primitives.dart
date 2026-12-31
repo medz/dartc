@@ -7,6 +7,8 @@
 /// Dart VM, so a library can run before the compiler builds it.
 library;
 
+part 'memory_primitives.dart';
+
 /// An array of [length] values, each in the representation of [E]. A slot
 /// starts as null if [E] has null. Another slot must be written before it is
 /// read.
@@ -138,25 +140,6 @@ external Halves chooseBits(Halves mask, Halves yes, Halves no);
 /// Two lanes of 32 bits from [a] and then two from [b]. Two bits of [order] for
 /// each tell which, the lowest for the first.
 external Halves shuffleLanes(Halves a, Halves b, int order);
-
-/// Values in memory that no object owns, at [address] in the byte order of the
-/// machine.
-external int loadInt8(int address);
-external int loadUint8(int address);
-external int loadInt16(int address);
-external int loadUint16(int address);
-external int loadInt32(int address);
-external int loadUint32(int address);
-external int loadInt64(int address);
-external double loadFloat32(int address);
-external double loadFloat64(int address);
-
-external void store8(int address, int value);
-external void store16(int address, int value);
-external void store32(int address, int value);
-external void store64(int address, int value);
-external void storeFloat32(int address, double value);
-external void storeFloat64(int address, double value);
 
 /// Text under construction, with one byte for each unit. Its
 /// units are undefined until they are written. [finish] makes it a String
@@ -460,27 +443,12 @@ external int collections();
 external int monotonicNanoseconds();
 external int wallMicroseconds();
 
-/// Stores [value] at the [address] of a word that eight divides if [expected]
-/// is there. Gives what was there. Another thread that finds the value with
-/// this also finds everything written before it.
-external int compareExchange(int address, int expected, int value);
-
-/// The word at [address], which eight divides. Who finds the value of a
-/// [compareExchange] with this also finds everything written before it. No such
-/// read comes before an earlier [compareExchange] of the same thread.
-external int loadShared(int address);
-
 /// Whether an isolate can end before the process, or another one can end it as
 /// it runs, and whether some code lets C send objects or have handles.
 external bool endsEarly();
 external bool interrupts();
 external bool receivesFromC();
 external bool servesHandles();
-
-/// Memory of C, which stays until [freeMemory]. C calls that at [freeFunction].
-external int allocateMemory(int bytes);
-external void freeMemory(int address);
-external int freeFunction();
 
 /// Stores the key of a new word for each thread at [address].
 external void makeThreadKey(int address);
