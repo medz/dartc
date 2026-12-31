@@ -35,7 +35,12 @@ extension on _Builder {
       'workerCode' ||
       'isolateState' ||
       'isolateTemplate' ||
-      'isolateCode' => _integer(_define(FunctionReference(id))),
+      'isolateCode' ||
+      'processEnding' ||
+      'libraryLock' ||
+      'libraryEnd' ||
+      'hostEnd' ||
+      'imageEnd' => _integer(_define(FunctionReference(id))),
       _ => _calling(id, args, _declared(target.returnType)!),
     };
   }

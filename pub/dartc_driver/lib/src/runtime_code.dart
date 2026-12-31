@@ -1,10 +1,15 @@
 part of '../dartc_driver.dart';
 
 /// The functions of the runtime that are written in Dart, each before those of
-/// them that it calls.
+/// them that it calls. The private ones there become parts of these.
 const _writtenFunctions = [
   ...poolFunctions,
+  ...hostFunctions,
   ...isolateFunctions,
+  ...workerFunctions,
+  isUnloaded,
+  isEnding,
+  doNothing,
   growStorage,
   releaseStorage,
   joinStrings,
@@ -24,6 +29,11 @@ final _writtenAddresses = {
   'isolateState': isolateState,
   'isolateTemplate': isolateTemplate,
   'isolateCode': _serviceSymbol(isolateMain),
+  'processEnding': processEnds,
+  'libraryLock': _exportMutex,
+  'libraryEnd': _serviceSymbol(closeHosts),
+  'hostEnd': _serviceSymbol(leaveHost),
+  'imageEnd': _serviceSymbol(closeLibrary),
 };
 
 /// What the runtime calls by the names there, with how many arguments, and which
@@ -201,16 +211,20 @@ Uint8List _codeAt(Uint8List packed, int start, int number) {
 }
 
 /// Adds to [code] the functions out of the [runtime] that it and they use. All
-/// that they use goes into [used].
+/// that they use goes into [used]. A library with isolates has the services of
+/// [hosts]. This comes before the frames of a program are told, for what it adds
+/// keeps references while it allocates.
 void _addRuntime(
   _CompiledCode code,
   List<Uint8List> runtime,
   Set<String> used,
   String Function(Declaration) symbolOf,
+  Map<String, String> hosts,
 ) {
   // Where they were compiled, nothing told what moves and fills the bytes of
-  // this program.
+  // this program, or what a library has.
   String named(String symbol) {
+    if (hosts[symbol] case final service?) return service;
     for (final id in const [moveBytes, fillBytes]) {
       if (symbol != id.name) continue;
       code.imports.add(symbol);
@@ -224,6 +238,7 @@ void _addRuntime(
   if (used.contains(_serviceSymbol(runRanges))) {
     used.addAll([closePool, openPool].map(_serviceSymbol));
   }
+  if (hosts.isNotEmpty) used.add(_serviceSymbol(closeHosts));
   for (final (i, packed) in runtime.indexed) {
     if (!used.contains(_serviceSymbol(_writtenFunctions[i]))) continue;
     final added = Fragment.unpack(packed, named);
@@ -278,7 +293,14 @@ Future<List<Uint8List>> _compileRuntime(
   code._take(read.facts);
   final bodies = {...plan._functions};
   final roots = {for (final id in bodies.keys) _runtimeFunction(id.name): id};
-  await code._prepare([for (final id in _writtenFunctions) roots[id]!], bodies);
+  await code._prepare(
+    [for (final id in _writtenFunctions) roots[id]!],
+    bodies,
+    parts: {
+      for (final id in bodies.keys)
+        if (id.name.startsWith('_')) id,
+    },
+  );
   code._settleLoops(bodies, late: false);
   final hasServices = servicesOf(target) != null;
   String symbol(Declaration id) {
@@ -298,7 +320,10 @@ Future<List<Uint8List>> _compileRuntime(
   final named = {for (final id in bodies.keys) id: _runtimeFunction(id.name)};
   return [
     for (final (i, id) in _writtenFunctions.indexed)
-      if (!isolated && isolateFunctions.contains(id))
+      if (id == isEnding && (use.isCommand || target.kernel != .windows) ||
+          !isolated && isolateFunctions.contains(id) ||
+          (!isolated || use.isCommand) &&
+              (hostFunctions.contains(id) || workerFunctions.contains(id)))
         Uint8List(0)
       else
         isaOf(target)

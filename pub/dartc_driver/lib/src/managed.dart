@@ -202,6 +202,7 @@ _ProgramImage _assembleProgram(
   _Split? split,
   MarkingThreads? tracers,
   required List<Uint8List> runtime,
+  Map<String, String> hosts = const {},
 }) {
   final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
@@ -219,8 +220,7 @@ _ProgramImage _assembleProgram(
     hostLinked: hostLinked,
   );
   final used = _requested(isa, all, code.imports);
-  // They keep references while they allocate, which the frames have to tell.
-  _addRuntime(code, runtime, used, symbolOf);
+  _addRuntime(code, runtime, used, symbolOf, hosts);
   final uses = _frameUses(all);
   final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);

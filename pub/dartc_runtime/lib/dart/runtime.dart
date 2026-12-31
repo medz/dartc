@@ -15,6 +15,7 @@ import '../src/isolate_words.dart';
 import '../src/pool_words.dart';
 
 part 'isolates.dart';
+part 'libraries.dart';
 part 'threads.dart';
 
 /// Whether this asks the kernel, or the C library for the threads of that.
