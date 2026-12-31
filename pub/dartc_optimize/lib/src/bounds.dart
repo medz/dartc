@@ -70,8 +70,8 @@ final class _Bounds(final MirFunction _body) {
       if (count <= 0) return null;
       if (from != 0) of = define(IntAdd(of, define(IntLiteral(-from))));
       length = define(IntLiteral(count));
-    } else if (from != 0 ||
-        !_ranges._natural(length, _Point(second.id, .end))) {
+    } else if (from != 0 || !_ranges._natural(length, _Point(block.id, .end))) {
+      // What the first test says of the length does not hold for the new one.
       return null;
     }
     return block.changed(

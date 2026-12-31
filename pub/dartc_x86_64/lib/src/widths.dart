@@ -62,7 +62,7 @@ bool _staysOutside(
     final from = -(constants[right] ?? 0), count = constants[limit] ?? 0;
     return from > 0 &&
         count > 0 &&
-        from + count <= 1 << 32 &&
+        from <= (1 << 32) - count &&
         width(left) <= 32 &&
         function.usesOf(word) == 1;
   }

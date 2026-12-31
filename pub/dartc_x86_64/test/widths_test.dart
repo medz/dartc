@@ -249,5 +249,12 @@ void _testRanges() {
     same(.half, 48, 10, narrow: true);
     same(.word32, 48, 10, narrow: true);
     same(.word, 48, 10, narrow: false);
+    // Neither the end of the range nor the sum of both numbers is a word.
+    final far = _code((b, x) {
+      final sum = b.offset(b.add(LoadWord(x, .word32)), -0x7ffffffffffffffe);
+      return b.add(UnsignedLessI64(sum, b.number(3)));
+    });
+    final whole = _bytes((a) => a.binaryImmediate(.cmp, _rax, 3));
+    expect(far.join(' '), contains(whole.sublist(0, 4).join(' ')));
   });
 }

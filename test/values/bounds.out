@@ -17,5 +17,10 @@
 91: other false false false false false
 4294967345: other false false false false false
 9223372036854775807: other true false false false false
+false
+false
+false
+true
+false
 [-1, -2, 9]
 [4, 2, 0]

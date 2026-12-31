@@ -20,6 +20,15 @@ bool isIndex(int n, String text) => !(n < 0 || n >= text.length);
 @pragma('vm:never-inline')
 bool isBetween(int n, int first, int last) => n >= first && n < last;
 
+/// Only the first test says that the end is not negative either.
+@pragma('vm:never-inline')
+bool isIn(int start, int end) {
+  if (start <= end) {
+    if (start >= 0 && start < end) return true;
+  }
+  return false;
+}
+
 /// The number that is tested is the one that the loop counts.
 @pragma('vm:never-inline')
 int back(int from, String text) {
@@ -68,6 +77,9 @@ void main(List<String> arguments) {
       '${isIndex(n + some, 'words')} ${isBetween(n + some, -5, 5)} '
       '${isBetween(n + some, 5, -5)}',
     );
+  }
+  for (final (start, end) in [(-5, -3), (-5, 3), (0, 0), (0, 1), (2, 1)]) {
+    print(isIn(start + some, end + some));
   }
   print([back(3, 'words'), back(4, 'words'), back(9, 'words')]);
   print([digits('/0189:'), digits('é4\u{4e00}5\u{ff10}'), digits('')]);
