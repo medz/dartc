@@ -14,6 +14,10 @@ const markPlace = 5, countPlace = 16, elementsPlace = 24;
 /// Marks tell granules apart. A free span this wide covers a word of them.
 const granuleBits = 3, wideBits = 10;
 
+/// The tables of frames divide the code into slices of 1 << [frameSliceBits]
+/// bytes.
+const frameSliceBits = 11;
+
 /// The arena grows by chunks. New objects go into smaller ones.
 const chunkBytes = 1 << 16, nookBits = 15;
 
