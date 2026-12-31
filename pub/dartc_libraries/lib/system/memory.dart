@@ -208,8 +208,11 @@ final class Trampoline._(final int code, final int _data) {
   // gave and whether an isolate has the page.
   static const _behind = _distance + _count * _dataBytes;
   static const _next = _behind + 8, _mapped = _behind + 16;
-  static const _isTaken = _behind + 24;
   static bool get _sharesPages => isLibrary && currentIsolate() != 0;
+
+  /// Whether an isolate has [page]. On macOS a page starts where the program has
+  /// the code, but only a multiple of 8 can be compared and exchanged.
+  static int _isTaken(int page) => page + _behind + 31 & -8;
   static int get _first => sharedWord() + 112;
   static final _ownPages = <int>[];
 
@@ -233,11 +236,11 @@ final class Trampoline._(final int code, final int _data) {
   static int _takePage() {
     var page = loadShared(_first);
     while (page != 0) {
-      if (compareExchange(page + _isTaken, 0, 1) == 0) return page;
+      if (compareExchange(_isTaken(page), 0, 1) == 0) return page;
       page = loadInt64(page + _behind);
     }
     page = _newPage();
-    store64(page + _isTaken, 1);
+    store64(_isTaken(page), 1);
     while (true) {
       final first = loadShared(_first);
       store64(page + _behind, first);
@@ -324,7 +327,7 @@ void leaveTrampolines() {
       used = i + 1;
     }
     store64(page + Trampoline._next, (next + used) % Trampoline._count);
-    compareExchange(page + Trampoline._isTaken, 1, 0);
+    compareExchange(Trampoline._isTaken(page), 1, 0);
   }
   Trampoline._ownPages.clear();
 }
