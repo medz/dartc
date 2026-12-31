@@ -22,18 +22,3 @@ const stressedChunks = int.fromEnvironment('dartc.stress');
 
 /// Whether programs test the collector.
 const stressesCollector = stressedChunks > 0;
-
-/// Of two to the power of so many collections of chunks, one becomes full.
-final _stressFull = 3 + stressedChunks.bitLength ~/ 2;
-
-extension on WordBlock {
-  /// Whether [word], whatever it counts, comes to a chance of one in two to the
-  /// power of [bits]. Each odd number [by] gives another answer.
-  ValueId seldom(ValueId word, int bits, {int by = 0x2545f4914f6cdd1d}) {
-    final product = times(offset(word, 0x51ed), number(by));
-    final high = add(
-      ShiftRightByI64(product, number(64 - bits), signed: false),
-    );
-    return equal(high, number(0));
-  }
-}

@@ -8,18 +8,11 @@ part of '../dartc_runtime.dart';
 // gaps as they do in a small program: if most of them live on for a while and
 // then die, or if each collection reads more again than is new. A cache is both.
 
-/// What lived after the last full collection, and had been granted before it.
-const _lived = heapRests + 8, _grantedThen = _lived + 8;
-
 const _nurseryEnd = heapNooks + 8 * mostNooks;
 
 /// Large enough that few objects are at an end, and small enough that the free
 /// spans of a small heap have room for some.
 const _nookBits = nookBits, _nook = 1 << _nookBits;
-
-/// A chunk with more objects than this that stay becomes a part of the old
-/// space, less one.
-const _mostPins = 32;
 
 /// What `lib/dart/nursery.dart` and `lib/dart/chunks.dart` have.
 const exchangeGrants = Declaration(
@@ -39,9 +32,13 @@ const walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
 const gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
 const armNooks = Declaration(library: 'dartc:runtime', name: 'armNooks');
 
+/// What `lib/dart/settling.dart` has.
+const _settleHeap = Declaration(library: 'dartc:runtime', name: 'settle');
+
 /// Those in the order in which each comes before what it calls, with how many
 /// arguments they take.
 final nurseryFunctions = {
+  _settleHeap: 4,
   armNooks: 0,
   renewGrant: 1,
   moveObject: 2,
@@ -59,6 +56,8 @@ final nurseryFunctions = {
 final nurseryCalls = {
   'allocateRoom': (allocateObject, 2),
   'adviseSystem': (discardPages, 3),
+  'extendHeap': (_extendHeap, 3),
+  'emptyWork': (_emptyWork, 2),
 };
 
 /// As [allocateBytes] and [allocateUnset] for memory whose address others keep.
@@ -106,15 +105,9 @@ LirFunction _holdStill({required bool moves}) {
 
 extension on WordBlock {
   void exchange() => call(exchangeGrants, [number(-1)]);
-
-  /// Whether a collection of [chunks] bytes reads so much [again] that fewer
-  /// and larger ones are better.
-  ValueId vain(ValueId again, ValueId chunks) =>
-      less(advance(chunks, chunks, 2), scaled(again, 4));
 }
 
 List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
-  _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
     if (features.entries.contains(id))
       _allocateFixed(id, base, features.plan.space),
@@ -168,6 +161,16 @@ extension on _Collector {
     drop.jump(ready);
     chunks = ready.read(heap, heapChunks);
     return ready;
+  }
+
+  /// Ends the collection, or begins another one at once.
+  void _settleMoved(WordBlock b, ValueId before, ValueId youngOnly) {
+    final external = features.native ? b.read(heap, _external) : b.number(0);
+    final young = b.call(_settleHeap, [before, external, youngOnly, full]);
+    final done = f.block();
+    b.branch(b.less(b.number(1), young), again, done);
+    if (features.native) _limitExternal(done, done.read(heap, heapBudget));
+    done.end = Return(young);
   }
 
   /// While objects move, the search for room always goes on, and not in chunks.

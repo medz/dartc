@@ -74,16 +74,16 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = 80;
+const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = heapThreshold;
 // The bytes that this collection read apart from the objects it marked.
-const _scanned = 96;
+const _scanned = heapScanned;
 // The bytes of the marked objects in which there are no references.
 const _untraced = heapUntraced;
 const _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
 // how much of that came before the program last needed all that it may use, or
 // less than zero in a frugal program.
-const _largest = heapLargest, _granted = 160, _needed = 168;
+const _largest = heapLargest, _granted = heapGranted, _needed = heapNeeded;
 // What a collection marks before other threads help.
 const _alone = 176;
 
@@ -131,13 +131,6 @@ final class const HeapSpace([final int bits = 33]) {
 /// The heap's first size.
 const _chunk = chunkBytes;
 const _minimumWindow = 8 * _chunk;
-
-/// Up to 16 MiB of traced objects have at least as much room as they take, and
-/// more than that have less. A program that moves objects has half of that until
-/// it was granted [_longRun]. One that ends before would pay more for new pages
-/// than it saves by tracing less.
-const _rootScale = stressesCollector ? 1 << 6 : 1 << 12;
-const _longRun = stressesCollector ? 1 << 20 : 1 << 28;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.
@@ -290,7 +283,10 @@ final class HeapPlan(
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
       if (threads != null) ..._sharedTracing(this, features, threads),
-      if (pages.commit case final commit?) _extend(features, commit),
+      if (pages.commit case final commit?) ...[
+        _extend(features, commit),
+        if (moves) _emptied(this),
+      ],
       ..._lifetimeServices(features),
       if (entries.contains(countCollections)) _countCollections(),
       if (entries.contains(wordOfReference))

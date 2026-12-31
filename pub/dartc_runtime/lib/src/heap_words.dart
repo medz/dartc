@@ -11,6 +11,19 @@ const heapOld = 72, heapUntraced = 128, heapLargest = 152;
 /// the arena it does without. A collection comes before it uses that too.
 const heapBudget = 88, heapIdle = 112;
 
+/// How many live bytes make the next collection a full one, and how many bytes
+/// the last one read apart from the objects it marked.
+const heapThreshold = 80, heapScanned = 96;
+
+/// All that was granted before the last collection, and how much of that came
+/// before the program last needed all that it may use, or less than zero in a
+/// frugal program.
+const heapGranted = 160, heapNeeded = 168;
+
+/// How many bytes the objects hold elsewhere, and how many make a full
+/// collection due.
+const heapExternal = 208, heapExternalLimit = 224;
+
 /// Where the arena began to grow for the array being made. What it adds is
 /// still zero.
 const heapAdded = 120;
@@ -36,6 +49,9 @@ const heapAside = 232, heapChunks = 264, heapArmed = 272;
 /// Not zero while no object may move, while a new object may never move, and
 /// while new objects stay where they are.
 const heapStill = 280, heapFixed = 288, heapRests = 304;
+
+/// What lived after the last full collection, and had been granted before it.
+const heapLived = 312, heapGrantedThen = 320;
 
 /// Where the last mark of a collection ends. What follows was granted at once.
 const heapLastMark = 296;
