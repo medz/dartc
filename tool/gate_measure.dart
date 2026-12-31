@@ -64,8 +64,11 @@ List<List<int>> _grantsIn(Directory checkout) {
       place(words, '(?:heap$name|_${name.toLowerCase()})'),
   ];
   if (!File('$source/nursery.dart').existsSync()) return [grant];
-  final aside =
-      place(text('lifetime.dart'), '_externalLimit') + 8 - grant.first;
+  // Up to 0.9.5 only what comes before this has a number.
+  final start = words.contains('heapAside =')
+      ? place(words, 'heapAside')
+      : place(text('lifetime.dart'), '_externalLimit') + 8;
+  final aside = start - grant.first;
   return [
     grant,
     [for (final field in grant) field + aside],

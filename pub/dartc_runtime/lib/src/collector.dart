@@ -100,10 +100,7 @@ final class _Collector(
     if (threads != null) _allowAlone(setup);
     setup.end = Jump(_drain(drained).edge());
     if (moves) {
-      final young = drained.call(_settleHeap, [old, youngOnly!, full]);
-      final anew = drained.less(drained.number(1), young), done = f.block();
-      drained.branch(anew, again, done);
-      done.end = Return(young);
+      _settleMoved(drained, old, youngOnly!);
     } else {
       _resize(drained, old, youngOnly);
     }

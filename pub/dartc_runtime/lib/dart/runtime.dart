@@ -7,6 +7,8 @@
 /// collects. The build checks all of that.
 library;
 
+import 'dart:math' show sqrt;
+
 import 'package:dartc_ir/tags.dart';
 import 'package:dartc_libraries/primitives.dart';
 
@@ -22,6 +24,7 @@ part 'isolates.dart';
 part 'libraries.dart';
 part 'nursery.dart';
 part 'refill.dart';
+part 'settling.dart';
 part 'spans.dart';
 part 'threads.dart';
 

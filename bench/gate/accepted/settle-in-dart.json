@@ -1,0 +1,6 @@
+{
+  "why": "The end of a collection is a function in Dart now for programs whose new objects go into chunks. dartc brings its code for each system and kind of program, 2.7 KB more than what built it before, as small programs keep that until the rest of the collector is in Dart too. No program that the gate measures grows.",
+  "bytes": {
+    "dartc": 2728
+  }
+}

@@ -1,6 +1,20 @@
 part of '../dartc_runtime.dart';
 
 const _extendHeap = Declaration(library: 'dartc:runtime', name: 'extendHeap');
+const _emptyWork = Declaration(library: 'dartc:runtime', name: 'emptyWork');
+
+/// Gives back what the first bytes of an empty work stack take.
+LirFunction _emptied(HeapPlan plan) {
+  final f = WordBuilder(_emptyWork), b = f.block(2);
+  final [from, bytes] = b.parameters;
+  if (plan.commitsOnUse) {
+    b.call(retirePages, [from, bytes]);
+  } else {
+    b.call(discardPages, [from, bytes, b.number(4)]);
+  }
+  b.end = Return(b.number(0));
+  return f.finish();
+}
 
 /// Makes the heap at the first parameter usable from the second one up to the
 /// third, with the parts of its tables that such objects can need.
