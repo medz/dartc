@@ -110,10 +110,7 @@ final class Members(
         first = found[index].$1;
         best = own;
       } else if (own != best) {
-        final merged = canonical.merge(
-          canonical.normalize(best),
-          canonical.normalize(own),
-        );
+        final merged = canonical.merge(best, own);
         if (merged != TypeId.none) best = merged;
       }
     }
