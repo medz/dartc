@@ -84,7 +84,13 @@ Future<void> copyTemplate(Arguments given, StringSink output) async {
     if (!_isPackage(old)) {
       throw UsageError('$template is no template, as it is no package.');
     }
-    _copy(Directory(source), target.path, old, name, isRoot: true);
+    try {
+      _copy(Directory(source), target, old, name);
+    } catch (_) {
+      // The next try finds no half of a project.
+      if (target.existsSync()) target.deleteSync(recursive: true);
+      rethrow;
+    }
   } finally {
     made?.deleteSync(recursive: true);
   }
@@ -95,63 +101,92 @@ Future<void> copyTemplate(Arguments given, StringSink output) async {
   ]);
 }
 
-/// Copies what is in [from] to the directory [to], apart from what tools left
-/// there. The package [old] is called [name] there, and so are files with its
-/// name, as `lib/old.dart` and `test/old_test.dart`.
-void _copy(
-  Directory from,
-  String to,
-  String old,
-  String name, {
+/// Copies the package [old] in [from] to [to], where it is called [name], and so
+/// are files with its name, as `lib/old.dart` and `test/old_test.dart`.
+void _copy(Directory from, Directory to, String old, String name) {
+  final file = RegExp('(^|[/\\\\])$old$_ends');
+  String renamed(String path) =>
+      path.replaceFirstMapped(file, (match) => '${match[1]}$name');
+  // All are known before the first is made, as [to] can be in [from].
+  final all = <FileSystemEntity>[];
+  _addAll(all, from, isRoot: true);
+  to.createSync(recursive: true);
+  for (final it in all) {
+    final path = it.path
+        .substring(from.path.length)
+        .replaceFirst(RegExp(r'^[/\\]'), '');
+    final place = '${to.path}${renamed(path)}';
+    if (it is Directory) {
+      Directory(place).createSync();
+    } else if (it is Link) {
+      final target = it.targetSync();
+      Link(place).createSync(target.startsWith('/') ? target : renamed(target));
+    } else if (File(place).existsSync()) {
+      throw UsageError('The template has another file $place.');
+    } else {
+      final copy = (it as File).copySync(place);
+      if (!path.contains(RegExp(r'\.(?:dart|yaml|md)$'))) continue;
+      final text = copy.readAsStringSync();
+      var made = _renamed(text, old, name);
+      if (path.contains(RegExp(r'\bpubspec\w*\.yaml$'))) {
+        made = _renamedKeys(made, old, name);
+      }
+      if (path == 'pubspec.yaml') made = _renamedPackage(made, old, name);
+      if (made != text) copy.writeAsStringSync(made);
+    }
+  }
+}
+
+/// Adds what is in [directory] to [all], apart from what tools left there. Each
+/// directory comes before what it has.
+void _addAll(
+  List<FileSystemEntity> all,
+  Directory directory, {
   bool isRoot = false,
 }) {
-  final all = from.listSync(followLinks: false);
-  Directory(to).createSync(recursive: true);
-  for (final it in all) {
+  for (final it in directory.listSync(followLinks: false)) {
     final called = it.uri.pathSegments.lastWhere((part) => part != '');
     if (called == '.git' ||
         called == '.dart_tool' ||
         isRoot && called == 'build') {
       continue;
     }
-    final place = '$to/${called.replaceFirst(RegExp('^$old$_ends'), name)}';
-    if (it is Directory) {
-      _copy(it, place, old, name);
-    } else if (it is Link) {
-      Link(place).createSync(it.targetSync());
-    } else if (File(place).existsSync()) {
-      throw UsageError('The template has another file $place.');
-    } else {
-      final file = (it as File).copySync(place);
-      if (!called.contains(RegExp(r'\.(?:dart|yaml|md)$'))) continue;
-      final text = file.readAsStringSync();
-      final isOwn = isRoot && called == 'pubspec.yaml';
-      final made = _renamed(text, old, name, isOwn: isOwn);
-      if (made != text) file.writeAsStringSync(made);
-    }
+    all.add(it);
+    if (it is Directory) _addAll(all, it);
   }
 }
 
 /// What stands behind the name of a package in that of a file.
 const _ends = r'(?=(?:_test)?(?:\.\w+)*\.dart\b)';
 
-/// The [text] of a file with [name] in place of the package [old]. If it
-/// [isOwn], it is the `pubspec.yaml` of that.
-String _renamed(String text, String old, String name, {required bool isOwn}) {
-  final made = text
-      .replaceAllMapped(
-        RegExp('(package:$old/|["\'])([\\w./-]*/)?$old$_ends'),
-        (match) => '${match[1]}${match[2] ?? ''}$name',
-      )
-      .replaceAll('package:$old/', 'package:$name/');
-  if (!isOwn) return made;
-  // The workspace that it was in stays behind.
-  final alone = made.replaceFirst(
-    RegExp(r'^resolution: *workspace\b.*\n?', multiLine: true),
-    '',
-  );
-  return alone.replaceAllMapped(
-    RegExp(r'^(?:name:.*|executables:.*(?:\n[ \t].*)*)', multiLine: true),
-    (match) => match[0]!.replaceAll(RegExp('\\b$old\\b'), name),
-  );
-}
+/// The [text] of a file with [name] in place of the package [old].
+String _renamed(String text, String old, String name) => text
+    .replaceAllMapped(
+      RegExp('(package:$old/|["\'])([\\w./-]*/)?$old$_ends'),
+      (match) => '${match[1]}${match[2] ?? ''}$name',
+    )
+    .replaceAll('package:$old/', 'package:$name/');
+
+/// The [text] of a `pubspec.yaml` with [name] for the key [old], as an example
+/// has it that depends on the package.
+String _renamedKeys(String text, String old, String name) =>
+    text.replaceAllMapped(
+      RegExp('(^[ \\t]+|[{,]\\s*)(["\']?)$old(?=\\2\\s*:)', multiLine: true),
+      (match) => '${match[1]}${match[2]}$name',
+    );
+
+/// The [text] of the `pubspec.yaml` of the package [old], for that called
+/// [name].
+String _renamedPackage(String text, String old, String name) => text
+    // The workspace that it was in stays behind.
+    .replaceFirst(
+      RegExp(r'^resolution: *workspace\b.*\r?\n?', multiLine: true),
+      '',
+    )
+    .replaceAllMapped(
+      RegExp(
+        r"""(?:^|[{,])\s*["']?(?:name|executables)["']?\s*:.*(?:\r?\n[ \t].*)*""",
+        multiLine: true,
+      ),
+      (match) => match[0]!.replaceAll(RegExp('\\b$old\\b'), name),
+    );
