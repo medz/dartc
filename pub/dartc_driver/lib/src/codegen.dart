@@ -31,6 +31,7 @@ final class _Codegen(
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
+  var readsTraces = false;
   late final Set<Declaration> _scalars;
 
   /// The functions that C enters, each by types of its own.
@@ -75,6 +76,7 @@ final class _Codegen(
     general = front.generalTags;
     constants = .of(front.constants);
     labels = front.labels;
+    readsTraces = front.readsTraces;
     edges = front.layouts;
     servesHandles = front.servesHandles;
     _scalars = front.scalarFunctions;
@@ -313,7 +315,11 @@ final class _Codegen(
     Set<Declaration> returningEntries = const {},
     Features? features,
   }) async {
-    final suspensions = _split = Suspensions(bodies.values, edges);
+    final suspensions = _split = Suspensions(
+      bodies.values,
+      edges,
+      keepsLines: readsTraces,
+    );
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
       _signatures?[next.declaration] = next.parameters.length;

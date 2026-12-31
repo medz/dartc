@@ -199,7 +199,10 @@ extension on _Builder {
           begin = objects.ownFunction('_begin', [_futureType]);
       final kind = _declared(begin.element.formalParameters.single.type);
       final call = _activate(.body, id, values, kind as _Suspended);
+      // The function only hands its body on, which is what a trace shows.
+      _leftOut = true;
       final future = _staticCall(begin, [call]);
+      _leftOut = false;
       _isEntry ? _finishVoid() : _exit(_as(future, _result));
       return _finish(id);
     }

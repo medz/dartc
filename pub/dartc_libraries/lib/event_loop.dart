@@ -16,6 +16,16 @@ abstract class Task() {
   void run();
 }
 
+/// What makes an `async` body go on after a wait, which knows who waits for it.
+abstract interface class ResumedBody() {
+  /// For each body that waits for this one, where that goes on and the line at
+  /// which it stopped.
+  List<int> callers();
+}
+
+/// Set while a body goes on like that, in a program that records traces.
+ResumedBody? resumedBody;
+
 Task? _first;
 Task? _last;
 

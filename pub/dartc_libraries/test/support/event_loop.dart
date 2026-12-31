@@ -9,6 +9,13 @@ abstract class Task() {
   void run();
 }
 
+/// Only a program that dartc builds records who waits for a body.
+abstract interface class ResumedBody() {
+  List<int> callers();
+}
+
+ResumedBody? resumedBody;
+
 /// The VM does not tell, so a task never goes on in place of the next.
 bool get hasTasks => true;
 

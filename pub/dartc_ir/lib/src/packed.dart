@@ -64,17 +64,15 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   }
 
   /// Has [change] for each operation in its place. No function is packed later.
-  /// A call stays a call and no other becomes one, which tells whether the bytes
-  /// of a function have a line after it.
+  /// What takes a line stays so and nothing else comes to, which tells whether
+  /// the bytes of a function have a line after it.
   void replace(MirOp Function(MirOp op) change) {
     for (var i = 0; i < operations.length; i++) {
       final op = change(operations[i]);
-      assert(_hasLine(op) == _hasLine(operations[i]));
+      assert(op.takesLine == operations[i].takesLine);
       operations[i] = op;
     }
   }
-
-  static bool _hasLine(MirOp op) => op is StaticCall || op is Invoke;
 
   /// [MirOp.form] with what only some phases look at.
   static Object _whole(MirOp op) => switch (op) {
@@ -158,7 +156,7 @@ final class _Packing(final PackedForms _forms) {
       _number(_forms._placeOf(op));
       _value(id);
       _values(op.inputs);
-      if (PackedForms._hasLine(op)) _line(op.sourceLine);
+      if (op.takesLine) _line(op.sourceLine);
     }
     switch (block.end) {
       case Return(:final value, :final rest):
@@ -272,7 +270,7 @@ final class _Opening(
   (ValueId, MirOp) _definition() {
     final op = _operations[_number()];
     final value = _value(), read = op._on(_values());
-    if (!PackedForms._hasLine(op)) return (value, read);
+    if (!op.takesLine) return (value, read);
     final line = _number(), lines = _function._lines;
     return (
       value,

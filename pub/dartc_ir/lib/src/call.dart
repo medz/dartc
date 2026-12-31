@@ -18,7 +18,7 @@ sealed class FunctionOp() extends MirOp {
       line: o.line,
     ),
     Activate o => Activate(o.target, o.arguments.map(use), o.classTag),
-    Suspend o => Suspend(use(o.value), toOne: o.toOne),
+    Suspend o => Suspend(use(o.value), toOne: o.toOne, line: o.line),
     StaticCall o => o._withArguments(o.arguments.map(use), o.line),
   };
 
@@ -175,8 +175,13 @@ final class Activate(
 /// Returns [value] to whoever resumed this activation. The next one to do so
 /// passes the reference that is the result here, where the body goes on. In a
 /// body that suspends [toOne], everyone passes what the last parameter is.
-final class Suspend(final ValueId value, {final bool toOne = false})
-    extends FunctionOp;
+final class Suspend(
+  final ValueId value, {
+  final bool toOne = false,
+
+  /// Where it waits, for a stack trace of what it waits for.
+  final SourceLine? line,
+}) extends FunctionOp;
 
 /// All that a call can write that was there before: each field with the index
 /// of the argument that has it, or -1 for any object, and `elements`. One
@@ -217,14 +222,20 @@ final class StaticCall(
       );
 }
 
-/// The lines of calls, which only a program that records traces has.
+/// The lines of calls and of waits, which only a program that records traces
+/// has.
 extension CallLines on MirOp {
+  /// Whether this is an operation that can have a line.
+  bool get takesLine => this is StaticCall || this is Invoke || this is Suspend;
+
   SourceLine? get sourceLine => switch (this) {
-    StaticCall(:final line) || Invoke(:final line) => line,
+    StaticCall(:final line) ||
+    Invoke(:final line) ||
+    Suspend(:final line) => line,
     _ => null,
   };
 
-  /// This operation with [line], if it is a call.
+  /// This operation with [line], if it [takesLine].
   MirOp atLine(SourceLine? line) => switch (this) {
     StaticCall call => call._withArguments(call.arguments, line),
     Invoke call => Invoke(
@@ -233,6 +244,7 @@ extension CallLines on MirOp {
       signature: call.signature,
       line: line,
     ),
+    Suspend wait => Suspend(wait.value, toOne: wait.toOne, line: line),
     _ => this,
   };
 

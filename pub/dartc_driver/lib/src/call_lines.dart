@@ -20,9 +20,10 @@ final class _CallLines(
       final frames = <_TracedFrame>[];
       var line = call.line as SourceLine;
       for (; line.within != null; line = line.within!) {
-        // A function that a trace leaves out has no name.
+        // A function that a trace leaves out has no name, and one that only
+        // hands on has a line below zero.
         final name = declared[line.function] ?? '';
-        if (name.isNotEmpty) frames.add((name, line.line));
+        if (name.isNotEmpty && line.line >= 0) frames.add((name, line.line));
       }
       if (line.line == 0 && frames.isEmpty) continue;
       frames.add(('', line.line));

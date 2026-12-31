@@ -36,36 +36,47 @@ String _reportedTrace() {
 /// The calls that had not returned when it was made, the last one first. C
 /// around them ends it. Most traces are never read, so it only keeps where the
 /// calls return to.
+///
+/// In an `async` body that has waited, the calls have what made it go on below
+/// the body. After them a zero word tells of the wait, and then for each body
+/// that waits for the one before come where it goes on, the line at which it
+/// stopped and another zero word.
 final class _CallTrace implements StackTrace {
   final Bytes _addresses;
 
   _CallTrace(int record) : _addresses = _around(record);
 
   static Bytes _around(int record) {
-    final addresses = Bytes.unset(8 * _countAround(record));
-    for (var at = 0; at < addresses.length; at += 8) {
-      addresses.set64(at, loadInt64(record + 8));
-      record = loadInt64(record);
-    }
-    return addresses;
-  }
-
-  /// How many frames of the program follow each other from [record] on. The
-  /// first one of a thread that dartc starts names no other.
-  static int _countAround(int record) {
+    final waiting = resumedBody?.callers();
     final table = functionNames();
     final start = namesBase() + loadInt32(table) + 1;
     final length = loadInt32(table + 4);
-    var count = 0;
-    while (record != 0) {
-      final address = loadInt64(record + 8);
+    // The first frame of a thread that dartc starts names no other.
+    var count = 0, last = record;
+    while (last != 0) {
+      final address = loadInt64(last + 8);
       if (!isIndex(address - start, length) && _placeInFeatures(address) < 0) {
         break;
       }
       count++;
+      last = loadInt64(last);
+    }
+    final words = waiting == null ? 0 : 1 + 3 * (waiting.length >> 1);
+    final addresses = Bytes.unset(8 * (count + words));
+    for (var at = 0; at < 8 * count; at += 8) {
+      addresses.set64(at, loadInt64(record + 8));
       record = loadInt64(record);
     }
-    return count;
+    if (waiting == null) return addresses;
+    var at = 8 * count;
+    addresses.set64(at, 0);
+    for (var i = 0; i < waiting.length; i += 2) {
+      addresses
+        ..set64(at += 8, waiting[i])
+        ..set64(at += 8, waiting[i + 1])
+        ..set64(at += 8, 0);
+    }
+    return addresses;
   }
 
   /// How far into the space for features the call lies that returns to
@@ -80,28 +91,46 @@ final class _CallTrace implements StackTrace {
   String toString() {
     final text = StringBuffer();
     var count = 0;
+    var waits = false;
+    calls:
     for (var at = 0; at < _addresses.length; at += 8) {
-      final (table, place) = _tableOf(_addresses.getInt64(at));
-      // The frames of the functions that are part of this one come first.
-      final frames = _framesAt(table, place);
-      for (var i = frames.length - 1; i > 0; i--) {
-        final (name, line) = frames[i];
-        text.write('#$count ');
-        text._length = _writeUnits(text, table, name, 0, text._length);
-        _writeLine(text, line);
-        count++;
+      final address = _addresses.getInt64(at);
+      if (address == 0) {
+        text.write('<asynchronous suspension>\n');
+        waits = true;
+        continue;
       }
-      final start = text._length;
-      text.write('#$count ');
-      final from = text._length;
-      text._length = _writeName(text, table, place, from);
-      final first = text._narrow[from];
-      if (first > 0x0a) {
-        _writeLine(text, frames.isEmpty ? 0 : frames[0].$2);
-        count++;
-      } else {
+      final (table, place) = _tableOf(address);
+      // The frames of the functions that are part of this one come first. A
+      // body that waits has its line beside it.
+      final frames = waits ? const <(int, int)>[] : _framesAt(table, place);
+      final waited = waits ? _addresses.getInt64(at += 8) : 0;
+      // The last is the function itself, whose name goes by the place.
+      for (var i = frames.isEmpty ? 0 : frames.length - 1; i >= 0; i--) {
+        final line = frames.isEmpty ? waited : frames[i].$2;
+        final start = text._length;
+        text.write('#$count ');
+        final from = text._length;
+        text._length = i == 0
+            ? _writeName(text, table, place, from)
+            : _writeUnits(text, table, frames[i].$1, 0, from);
+        final first = text._narrow[from];
+        // A line below zero is that of a function which only hands on.
+        if (first > 0x0a && line >= 0) {
+          _writeLine(text, line);
+          count++;
+          continue;
+        }
         text._length = start;
-        if (first == 1) break;
+        if (first == 1) break calls;
+        if (first == 2) {
+          // What is below made a body go on after a wait.
+          while (at < _addresses.length && _addresses.getInt64(at) != 0) {
+            at += 8;
+          }
+          at -= 8;
+          continue calls;
+        }
       }
     }
     return text.toString();

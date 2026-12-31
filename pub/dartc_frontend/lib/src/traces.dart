@@ -114,6 +114,23 @@ extension on _Builder {
     return _flag(true);
   }
 
+  /// Whether the program records traces, which is known once all of it is.
+  _Typed _tracesRead() {
+    const id = Declaration(library: 'dartc:runtime', name: 'readsTraces');
+    _deferred(
+      id,
+      const [],
+      _Value.boolean,
+      (f, _) => f._flag(f.sources._recordsThrows),
+    );
+    final call = StaticCall(
+      id,
+      const [],
+      signature: sources._callSignature([], _Value.boolean),
+    );
+    return .of(_Value.boolean, _define(call));
+  }
+
   Never _throwAgain(List<_Typed> args) {
     final [object, trace] = [for (final a in args) _toGeneral(a).word];
     _throw((object: object, trace: _traceOf(object, trace)));
@@ -137,13 +154,19 @@ extension on _Builder {
 /// alone, so that the same sources give the same bytes wherever they lie.
 String _frame(ExecutableElement element) {
   final name = _label(element);
-  if (name.isEmpty) return '';
+  if (name.isEmpty || name == _goesOn) return name;
   // A part is a source of its own. Both are ASCII, which is all that the table
   // of names holds.
   final source = element.source.file.uri;
   final from = source.isScheme('file') ? source.path.split('/').last : source;
   return '$name ($from)';
 }
+
+/// The name of a function that makes a body go on after a wait, where a trace
+/// goes from the calls to what waits for the body.
+const _goesOn = '\x02';
+
+bool _isAsync(Element element) => '${element.library.uri}' == 'dart:async';
 
 /// How a stack trace names [element], or nothing for what records the trace.
 String _label(Element element) {
@@ -152,6 +175,16 @@ String _label(Element element) {
     LocalFunctionElement(:final name) =>
       '${_label(element.owner)}.${name.isEmpty ? '<anonymous closure>' : name}',
     ConstructorElement() => element.displayName,
+    // What only starts an `async` body, and what makes one go on.
+    ExecutableElement(name: '_begin') when _isAsync(element) => '',
+    MethodElement(name: '_take') when _isAsync(element) => switch (owner) {
+      InterfaceElement(name: '_Waiting') => _goesOn,
+      _ => '${owner?.name}._take',
+    },
+    MethodElement(name: '_step') when _isAsync(element) => switch (owner) {
+      InterfaceElement(name: '_Generator') => _goesOn,
+      _ => '${owner?.name}._step',
+    },
     ExecutableElement(:final displayName) when owner is InstanceElement =>
       owner.name == '_CallTrace' && owner.library.isDartCore
           ? ''

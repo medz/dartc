@@ -151,15 +151,19 @@ final class _Builder(
   OpenBlock _block([int parameters = 0]) => block(parameters);
   ValueId _define(MirOp operation) => add(operation);
 
-  /// A call gets the line of what is read, for a stack trace to tell. That is
-  /// the line of the node's own token, such as the name of a member or an
-  /// operator, and not of where its receiver starts.
+  /// Whether the calls that are built are left out of traces together with the
+  /// function that has them.
+  var _leftOut = false;
+
+  /// A call and a wait get the line of what is read, for a stack trace to tell.
+  /// That is the line of the node's own token, such as the name of a member or
+  /// an operator, and not of where its receiver starts.
   @override
   ValueId add(MirOp operation) {
     final at = site;
-    if (at == null || operation is! StaticCall && operation is! Invoke) {
-      return super.add(operation);
-    }
+    if (!operation.takesLine) return super.add(operation);
+    if (_leftOut) return super.add(operation.atLine(const SourceLine(-1)));
+    if (at == null) return super.add(operation);
     final (line, _) = model.lineOf(
       at.source.file,
       at.source.tree.start(at.node),

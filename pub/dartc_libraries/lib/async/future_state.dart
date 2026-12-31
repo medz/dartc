@@ -204,7 +204,8 @@ final class _Future<T> extends Task implements Future<T> {
             )
           : result._compute(() => zone.run(late)),
     );
-    _watch(
+    _watchFor(
+      result,
       this,
       (value) {
         if (!timer.isActive) return;
