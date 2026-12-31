@@ -10,7 +10,8 @@ extension on LibraryMir {
     final e = routine.element, all = _copies[e] ??= {};
     if (!all.add(routine) || all.length <= Sharing.limit) return;
     final hasOwn = _hasOwnTypes(e), isEndless = all.length > Sharing.named;
-    if (!(hasOwn && isEndless) && !_areTooMany(_shapesAmong(all, routine))) {
+    if (!(hasOwn && isEndless) &&
+        !_areTooMany(_shapesAmong(all, routine), hasOwn: hasOwn)) {
       return;
     }
     if (!hasOwn) return _refuseMore(e.enclosingElement!);
@@ -40,7 +41,7 @@ extension on LibraryMir {
   void _countClass(InterfaceType type) {
     final all = _classShapes[type.element] ??= [];
     all.add(type.typeArguments);
-    if (all.length > Sharing.limit && _areTooMany(all)) {
+    if (all.length > Sharing.limit && _areTooMany(all, hasOwn: false)) {
       _refuseMore(type.element);
     }
   }
@@ -57,13 +58,22 @@ extension on LibraryMir {
   /// Whether there are too many of these [shapes]. A type that tells the layout
   /// of memory or is an argument of a mixin is only there because a source names
   /// it, so one alone makes no combinations.
-  bool _areTooMany(Iterable<List<DartType>> shapes) {
+  ///
+  /// If a record has code of its own among them, records share it from then on.
+  /// So does a function that [hasOwn] types at once, as it often has too many
+  /// without the records too.
+  bool _areTooMany(Iterable<List<DartType>> shapes, {required bool hasOwn}) {
+    final sharing = model.sharing;
     final all = <String>{};
     for (final shape in shapes) {
       final own = <int>[], named = <int>[];
       for (final t in shape) {
         final hasCode = isExact(t);
-        if (hasCode && t is RecordType) model.sharing.shareRecords();
+        if (hasCode && t is RecordType) {
+          if (!hasOwn) sharing.shareRecords();
+          sharing.keepsRecords = false;
+          return true;
+        }
         (hasCode || t.isSome || t.isAny ? own : named).add(t.id.index);
       }
       if (named.length > 1) own.addAll(named);
