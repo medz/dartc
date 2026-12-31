@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 void _last(int _) => Timer.run(() => print('done'));
 

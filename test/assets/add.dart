@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 /// What programs load as the asset `package:example/add`.
 @Export<Int64 Function(Int64, Int64)>()

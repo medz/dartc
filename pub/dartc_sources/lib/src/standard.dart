@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'cache.dart';
 
-/// The `dart:` libraries that programs can use.
+/// The libraries that come with dartc, which programs name by `dart:` and
+/// `dartc:`.
 final class StandardLibraries(
   /// What gives each Dart file, by its path below `lib/`.
   final Map<String, Uint8List Function()> files, {
@@ -49,7 +50,7 @@ final class StandardLibraries(
       '$_packages$package/$path';
   static const _packages = 'packages/';
 
-  /// What a program can import.
+  /// What a program can import with `dart:`.
   static const public = [
     'async',
     'collection',
@@ -63,8 +64,9 @@ final class StandardLibraries(
     'typed_data',
   ];
 
-  /// The library for the compiler itself, whose collector it lets it steer.
-  static const _collector = 'dartc.collector';
+  /// What a program can import with `dartc:`. The collector is for the compiler
+  /// itself, which steers its own.
+  static const _own = ['collector', 'ffi'];
 
   /// The version of the language that dartc compiles, which is also that of a
   /// library that names none.
@@ -74,23 +76,11 @@ final class StandardLibraries(
   /// [Configurable URIs](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21049-L21064)
   static Map<String, String> environment(Map<String, String> declared) => {
     for (final name in public) 'dart.library.$name': 'true',
-    'dart.library.$_collector': 'true',
+    for (final name in _own) 'dartc.library.$name': 'true',
     // Tools expect the version of a release here.
     ...const {'dart.vm.product': 'true', 'dart.version': '$language.0'},
     ...declared,
   };
-
-  /// What follows `dart:` in the name of each library.
-  late final Iterable<String> names = [
-    for (final path in files.keys)
-      if (path.split('/') case [final top, final file] when file == '$top.dart')
-        _publicName(top),
-  ];
-
-  /// `dart:dartc.` begins the names of the libraries that are no part of the
-  /// language.
-  static String _publicName(String top) =>
-      public.contains(top) ? top : 'dartc.$top';
 
   /// The URI of the file at [path] below `lib/`. A main file has the name of
   /// its library, and a part is below that. The others are for the libraries
@@ -101,7 +91,11 @@ final class StandardLibraries(
       return Uri.parse('$_package$path');
     }
     final top = path.substring(0, slash), rest = path.substring(slash + 1);
-    final name = 'dart:${_publicName(top)}';
+    if (top == 'dartc') {
+      return Uri.parse('dartc:${rest.replaceFirst('.dart', '')}');
+    }
+    // Those with a line are what the others share.
+    final name = public.contains(top) ? 'dart:$top' : 'dartc:_$top';
     return Uri.parse(rest == '$top.dart' ? name : '$name/$rest');
   }
 
@@ -110,10 +104,18 @@ final class StandardLibraries(
   static String? pathOf(Uri uri) {
     final text = '$uri';
     if (text.startsWith(_package)) return text.substring(_package.length);
-    if (!uri.isScheme('dart')) return null;
     final [library, ...rest] = uri.path.split('/');
-    final top = library.startsWith('dartc.') ? library.substring(6) : library;
-    if (_publicName(top) != library) return null;
+    final String top;
+    if (uri.isScheme('dart')) {
+      if (!public.contains(library)) return null;
+      top = library;
+    } else if (uri.isScheme('dartc')) {
+      if (_own.contains(library) && rest.isEmpty) return 'dartc/$library.dart';
+      if (!library.startsWith('_')) return null;
+      top = library.substring(1);
+    } else {
+      return null;
+    }
     return '$top/${rest.isEmpty ? '$top.dart' : rest.join('/')}';
   }
 

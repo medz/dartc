@@ -227,7 +227,7 @@ Pass compilation declarations for `String.fromEnvironment`, `int.fromEnvironment
 dartc build bin/main.dart -o app -DAPP_NAME=demo --define DEBUG=false
 ```
 
-Declarations also select conditional imports and exports. They are separate from the program's OS environment. The compiler itself supplies `dart.library.*` and `dart.vm.product`; callers cannot override them.
+Declarations also select conditional imports and exports. They are separate from the program's OS environment. The compiler itself supplies `dart.library.*`, `dartc.library.*` and `dart.vm.product`; callers cannot override them.
 
 </details>
 
@@ -246,13 +246,15 @@ Save this as `math.dart`:
 
 ```dart
 import 'dart:ffi';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 @Export<Int64 Function(Int64, Int64)>(symbol: 'math_add')
 int add(int left, int right) => left + right;
 ```
 
 `@Export` gives the function a native name and signature. Here, `math_add` takes two signed 64-bit integers and returns one.
+
+`package:dartc/ffi.dart` is `dartc:ffi`, which dartc brings itself. Code that only dartc compiles can import that and needs no package.
 
 Build a shared library and its C/C++ header.
 

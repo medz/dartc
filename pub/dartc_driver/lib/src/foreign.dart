@@ -94,7 +94,7 @@ final class _ForeignTypes(
   Declaration? imported(Element target) {
     if (types.target.kernel != .windows) return null;
     final note = nativeAnnotation(target);
-    if (note == null || !note.asset.startsWith('dart:')) return null;
+    if (note == null || !_isOwnAsset(note.asset)) return null;
     final function = Declaration(library: windowsLibrary, name: note.symbol);
     assets.signatures?[function] =
         (target as ExecutableElement).formalParameters.length;
@@ -194,3 +194,8 @@ final class _ForeignTypes(
     NativeArray() || NativeVoid() => .none,
   }, t.size);
 }
+
+/// Whether [id] is that of a library of dartc, which looks up its functions in
+/// what the system brings.
+bool _isOwnAsset(String id) =>
+    id.startsWith('dart:') || id.startsWith('dartc:');

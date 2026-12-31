@@ -57,7 +57,7 @@ const name = String.fromEnvironment('name');
 const io = bool.fromEnvironment('dart.library.io');
 const list = bool.fromEnvironment('dart.library.typed_data');
 const web = bool.fromEnvironment('dart.library.html');
-const own = bool.fromEnvironment('dart.library.dartc.collector');
+const own = bool.fromEnvironment('dartc.library.collector');
 ''');
     final program = Program.load(path, _standard, declared: {'name': 'given'});
     expect(constantsOf(program), {

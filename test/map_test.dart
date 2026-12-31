@@ -38,7 +38,7 @@ void main() {
       final source = File('${work.path}/main.dart')
         ..writeAsStringSync('''
 import 'dart:ffi';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 abstract class Shape {
   int size(int n);

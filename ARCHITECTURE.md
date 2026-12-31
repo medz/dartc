@@ -49,9 +49,9 @@ These rules hold for the whole pipeline:
 - **The same input gives the same bytes**, with any number of threads, on every
   host and whichever compiler built dartc. So nothing is ordered by a hash code or
   by what was found out first.
-- **The compiler knows no package.** Only `dart:` libraries mean something to it,
-  through the operations that [primitives.dart](pub/dartc_libraries/lib/primitives.dart)
-  names. A [test](test/code_rules_test.dart) looks for the names of others.
+- **The compiler knows no package.** Only the libraries of `dart:` and
+  `dartc:` mean something to it, through the operations that
+  [primitives.dart](pub/dartc_libraries/lib/primitives.dart) names. A [test](test/code_rules_test.dart) looks for the names of others.
 
 ## Repository layout
 

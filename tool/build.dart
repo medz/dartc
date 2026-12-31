@@ -277,7 +277,7 @@ const _answering = '''
 /// which holds [libraries].
 File _writeLibraryEntry(String libraries) => _writeEntry('library', '''
 import 'dart:ffi';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 $_imports
 
 $libraries
