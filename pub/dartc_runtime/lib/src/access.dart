@@ -151,6 +151,13 @@ LirFunction _tableOfLayouts() {
   return f.finish();
 }
 
+/// The service [id] in a program without a heap has nothing to do.
+LirFunction _withoutHeap(Declaration id) {
+  final f = WordBuilder(id), b = f.block();
+  b.end = Return(b.number(0));
+  return f.finish();
+}
+
 LirFunction _dispose(Declaration id, int bytes) {
   final f = WordBuilder(id);
   final b = f.block(), release = f.block(), done = f.block();

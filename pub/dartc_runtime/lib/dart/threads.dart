@@ -46,9 +46,6 @@ const _persists = bool.fromEnvironment('pool.persists');
 /// Whether an exhausted stack ends only its isolate.
 const _hasIsolates = bool.fromEnvironment('pool.isolates');
 
-/// Whether the program has no library of C and asks the kernel.
-bool get _isKernel => !isDarwin && !isWindows;
-
 /// Fails where the stack has no room for a task and what calls that.
 external void claimStack();
 
@@ -217,7 +214,7 @@ int submit(int at, int table, int count, int requested) {
       ..batch = table
       ..unclaimed = count
       ..outstanding = 0;
-    if (_isKernel) {
+    if (_isLinux) {
       notifyWaiters(pool.ready, helpers);
     } else if (helpers == live) {
       wakeAllWaiters(pool.ready);
@@ -273,7 +270,7 @@ void drain(int at) {
     pool.outstanding = left;
   } while (pool.unclaimed != 0);
   if (left == 0) {
-    if (_isKernel) {
+    if (_isLinux) {
       notifyWaiters(pool.done, 1);
     } else {
       wakeWaiter(pool.done);
@@ -355,18 +352,18 @@ int growPool(int at, int target) {
   final pool = _Pool(at);
   var live = pool.live;
   while (live < target) {
-    final place = _isKernel ? mapWorker() : nativeAllocate(workerBytes);
+    final place = _isLinux ? mapWorker() : nativeAllocate(workerBytes);
     if (place == 0) break;
     final node = _Worker(place)
       ..owner = at
       ..link = pool.head
       ..isRetired = 0;
     final before = nanoseconds();
-    final error = _isKernel
+    final error = _isLinux
         ? startWorker(workerCode(), place)
         : createThread(node.handle, 0, workerCode(), place);
     if (_status(error) != 0) {
-      if (_isKernel) {
+      if (_isLinux) {
         unmapWorker(place);
       } else {
         nativeFree(place);
@@ -397,7 +394,7 @@ void trimPool(int at, int keep) {
   pool
     ..head = node
     ..live = count;
-  if (_isKernel) {
+  if (_isLinux) {
     notifyWaiters(pool.ready, live);
   } else {
     wakeAllWaiters(pool.ready);
@@ -405,12 +402,12 @@ void trimPool(int at, int keep) {
   unlockMutex(at);
   var leaving = head;
   do {
-    final error = _isKernel
+    final error = _isLinux
         ? joinWorker(leaving)
         : joinThread(loadInt64(_Worker(leaving).handle), 0);
     if (_status(error) != 0) abortProcess();
     final next = _Worker(leaving).link;
-    if (_isKernel) {
+    if (_isLinux) {
       unmapWorker(leaving);
     } else {
       nativeFree(leaving);

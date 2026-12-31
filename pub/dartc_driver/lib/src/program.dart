@@ -333,7 +333,7 @@ typedef _Pool = ({
   final (backed, initial) = bindings.commandData(
     target,
     mode,
-    isCopied: isolates != null,
+    isolates: isolates,
   );
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
@@ -420,7 +420,7 @@ NativeObject _linkable(
     constants: plain,
     tables: split?.tablesIn(null) ?? pool.tables,
     objects: {
-      isolates == null ? bindingData : bindingTemplate: ?backed,
+      isolates == null ? bindingData : isolateTemplate: ?backed,
       ...pointers,
     },
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
@@ -559,10 +559,12 @@ _lineCommand(
 PageServices _pages(
   Host host, {
   bool isCommand = true,
+  bool hasIsolates = false,
   String? release,
   Declaration? watch,
 }) => (
   map: Declaration(library: 'libc', name: 'mmap'),
+  mapNew: hasIsolates && host != .windows ? mapMemory : null,
   end: switch (host) {
     .linux when isCommand => exitGroup,
     .darwin when isCommand => Declaration(library: 'libc', name: '_exit'),

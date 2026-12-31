@@ -44,7 +44,7 @@ const heapSafepoints = 'dartc.safepoints';
 // A processor can forward a word just stored only to a load of that word.
 // What the program reads with the cursor lies away from it, so that no load
 // of a pair waits for every allocation to reach the cache.
-const _grant = 0, _start = heapStart, _end = 16;
+const _grant = 0, _start = heapStart, _end = heapEnd;
 
 // The words of a grant. In a chunk the second one names the first free span
 // that comes after it. Elsewhere the search for narrow spans goes on there.
@@ -95,7 +95,7 @@ const _tail = _mode, _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
 // how much of that came before the program last needed all that it may use, or
 // less than zero in a frugal program.
-const _largest = 152, _granted = 160, _needed = 168;
+const _largest = heapLargest, _granted = 160, _needed = 168;
 // What a collection marks before other threads help.
 const _alone = 176;
 
@@ -172,6 +172,9 @@ const _armed = 4, _color = markPlace;
 /// handler when its process exits or the image that holds it is unloaded.
 typedef PageServices = ({
   Declaration map,
+
+  /// What maps new usable memory of a size, if the program has that.
+  Declaration? mapNew,
   Declaration end,
 
   /// What [end] tells the caller of a command, as when the stack is exhausted.

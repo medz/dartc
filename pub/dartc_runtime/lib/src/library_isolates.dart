@@ -21,19 +21,13 @@ final _leaveImage = windowsFunction('FreeLibraryAndExitThread');
 // many of them have begun to end, the isolates of the host, whether the library
 // is gone, the functions for C that isolates left, and one more than the key
 // whose value holds the image.
-const _workers = 80, workersLeaving = 88, libraryHosts = 96, _isGone = 104;
+const workersLeaving = 88, libraryHosts = 96, _isGone = 104;
 const _imageKey = 120;
 
-// What only an isolate of a library has: before its heap the record of its
-// worker, and after it the next isolate of the host and the word that leads to
-// this one.
-const _record = IsolateLayout.heapPlace - 8;
+// What only an isolate of a library has after its heap: the next isolate of the
+// host and the word that leads to this one.
 const _nextHost = IsolateLayout.heapPlace + _held + 16;
 const _hostPlace = _nextHost + 8;
-
-/// A record of a worker has its thread, whether it has begun to end, the next
-/// one, and the image that it holds. The library sets the second.
-const _isLeaving = 8, _nextRecord = 16, _image = 24, _recordBytes = 32;
 
 /// How the isolates of a library live.
 typedef LibraryIsolates = ({
@@ -190,67 +184,6 @@ extension on _IsolateThreads {
     if (resources) b.call(closeResourcesAtExit, []);
   }
 
-  /// Gives the end of `open` a record of the worker, which holds the image, in the block
-  /// that this returns.
-  (WordBlock, ValueId) _holdImage(
-    WordBuilder f,
-    WordBlock open,
-    WordBlock release,
-  ) {
-    var b = f.block();
-    final record = open.call(nativeAllocate, [open.number(_recordBytes)]);
-    open.branch(record, b, release);
-    b.write(record, _isLeaving, b.number(0));
-    if (!_library.isShared) return (b, record);
-    final fail = _forget(f, record, release), held = f.block();
-    final own = b.data(symbol(_isolateMain));
-    if (_isWindows) {
-      final flags = b.number(4); // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
-      final place = b.offset(record, _image);
-      b.branch(b.status(_imageWith, [flags, own, place]), held, fail);
-      return (held, record);
-    }
-    final info = b.add(StackSpace(32)), found = f.block();
-    b.branch(b.status(_imageAt, [own, info]), found, fail);
-    // RTLD_NOW and RTLD_NOLOAD.
-    final mode = found.number(layout.host == .darwin ? 0x12 : 6);
-    final image = found.call(openLibrary, [found.read(info, 0), mode]);
-    found
-      ..write(record, _image, image)
-      ..branch(image, held, fail);
-    return (held, record);
-  }
-
-  WordBlock _forget(WordBuilder f, ValueId record, WordBlock next) => f.block()
-    ..call(nativeFree, [record])
-    ..jump(next);
-
-  void _startWorker(
-    WordBuilder f,
-    WordBlock open,
-    ValueId block,
-    WordBlock release,
-    WordBlock done,
-  ) {
-    final (b, record) = _holdImage(f, open, release);
-    final fail = f.block(), add = f.block();
-    b.write(block, _record, record);
-    _isWindows
-        ? _createWindows(b, block, fail, add, record)
-        : _createHost(b, block, fail, add, record);
-    if (_library.isShared) {
-      fail.call(closeLibrary, [fail.read(record, _image)]);
-    }
-    fail
-      ..call(nativeFree, [record])
-      ..jump(release);
-    final added = f.block();
-    _push(f, add, _shared(add), record, added);
-    added
-      ..call(reapWorkers, [])
-      ..jump(done);
-  }
-
   /// Adds [record] to the workers, and goes on in [next].
   void _push(
     WordBuilder f,
@@ -262,8 +195,9 @@ extension on _IsolateThreads {
   ]) {
     final swap = f.block();
     b.jump(swap);
-    final place = swap.offset(shared, _workers), first = swap.read(place, 0);
-    swap.write(record, _nextRecord, first);
+    final place = swap.offset(shared, sharedWorkers),
+        first = swap.read(place, 0);
+    swap.write(record, workerNext, first);
     swap.fork(
       swap.equal(swap.call(compareExchange, [place, first, record]), first),
       next.edge(args),
@@ -281,7 +215,7 @@ extension on _IsolateThreads {
     fail.end = Return(fail.call(abortProcess, []));
     final shared = _shared(b), zero = b.number(0);
     b.jump(check);
-    final place = check.offset(shared, _workers);
+    final place = check.offset(shared, sharedWorkers);
     final first = check.read(place, 0);
     check.branch(check.read(shared, workersLeaving), take, done);
     take.fork(
@@ -291,9 +225,9 @@ extension on _IsolateThreads {
     );
     final record = look.parameters.single;
     look.branch(record, one, done);
-    final next = one.read(record, _nextRecord);
+    final next = one.read(record, workerNext);
     one.branch(
-      one.add(AcquireWord(one.offset(record, _isLeaving))),
+      one.add(AcquireWord(one.offset(record, workerLeaving))),
       join,
       keep,
     );
@@ -361,7 +295,7 @@ extension on _IsolateThreads {
     _drop(each, block);
     each.fork(after, each.edge([after]), spare.edge());
     final ends = f.block(), clean = f.block();
-    final kept = spare.read(shared, _spareBlock);
+    final kept = spare.read(shared, spareBlock);
     spare.branch(kept, clean, ends);
     clean.add(SwapIsolate(kept));
     _drop(clean, kept);
@@ -389,7 +323,11 @@ extension on _IsolateThreads {
     final worker = f.block(1), working = f.block(), next = f.block();
     b.jump(host, [b.read(shared, libraryHosts)]);
     final at = host.parameters.single;
-    host.fork(at, hosted.edge(), worker.edge([host.read(shared, _workers)]));
+    host.fork(
+      at,
+      hosted.edge(),
+      worker.edge([host.read(shared, sharedWorkers)]),
+    );
     hosted.fork(
       hosted.read(at, layout.offsets[suspendedFrames]!),
       busy.edge(),
@@ -398,8 +336,8 @@ extension on _IsolateThreads {
     final record = worker.parameters.single;
     worker.branch(record, working, next);
     working.fork(
-      working.add(AcquireWord(working.offset(record, _isLeaving))),
-      worker.edge([working.read(record, _nextRecord)]),
+      working.add(AcquireWord(working.offset(record, workerLeaving))),
+      worker.edge([working.read(record, workerNext)]),
       busy.edge(),
     );
     return next;
@@ -407,11 +345,11 @@ extension on _IsolateThreads {
 
   WordBlock _forgetWorkers(WordBuilder f, WordBlock b, ValueId shared) {
     final each = f.block(1), forget = f.block(), next = f.block();
-    b.jump(each, [b.read(shared, _workers)]);
+    b.jump(each, [b.read(shared, sharedWorkers)]);
     final record = each.parameters.single;
     each.branch(record, forget, next);
     final thread = forget.read(record, 0);
-    final after = forget.read(record, _nextRecord);
+    final after = forget.read(record, workerNext);
     if (_isWindows) {
       forget.call(windowsCloseHandle, [thread]);
     } else if (_library.isShared) {
@@ -428,9 +366,10 @@ extension on _IsolateThreads {
 
   /// Unmaps all of the isolate that runs, which has the [block].
   void _drop(WordBlock b, ValueId block) {
-    final memory = b.read(block, _mapping);
-    if (hasHeap) b.call(dropHeap, []);
-    b.call(unmapPages, [memory, b.number(2 * layout.bytes)]);
+    final memory = b.read(block, isolateMapping);
+    b
+      ..call(dropHeap, [])
+      ..call(unmapPages, [memory, b.number(2 * layout.bytes)]);
   }
 
   /// What the thread of a worker does before its code runs, and at its end.
@@ -438,23 +377,8 @@ extension on _IsolateThreads {
     final shared = _shared(b);
     b.call(setThreadValue, [_key(b, shared), block]);
     if (_library.isShared && !_isWindows) {
-      final image = b.read(b.read(block, _record), _image);
+      final image = b.read(b.read(block, isolateRecord), workerImage);
       b.call(setThreadValue, [_key(b, shared, _imageKey), image]);
     }
-  }
-
-  void _leaveWorker(WordBlock b, ValueId block) {
-    final zero = b.number(0), record = b.read(block, _record);
-    final image = b.read(record, _image);
-    b
-      ..call(setThreadValue, [_key(b, _shared(b)), zero])
-      ..call(closeIsolate, [])
-      ..end = Return(
-        _isWindows
-            ? _library.isShared
-                  ? b.call(_leaveImage, [image, zero])
-                  : b.call(windowsExitThread, [zero])
-            : b.call(_leaveThread, [zero]),
-      );
   }
 }
