@@ -50,6 +50,8 @@ final _providers = {
         'WriteConsoleW WriteFile',
     // Its functions for text are those of C, in every process already.
     'ntdll.dll': 'RtlGetVersion strcmp strlen',
+    'api-ms-win-core-synch-l1-2-0.dll':
+        'WaitOnAddress WakeByAddressAll WakeByAddressSingle',
     'bcrypt.dll': 'BCryptGenRandom',
     'DNSAPI.dll': 'DnsFree DnsQuery_W',
     'IPHLPAPI.DLL': 'GetAdaptersAddresses',

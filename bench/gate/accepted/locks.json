@@ -1,0 +1,7 @@
+{
+  "why": "dartc carries a new library, dartc:thread, and where it waits on each system. No program that does without it has another byte.",
+  "fixes": "waiting and locks of dartc:thread, 1192 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 1192
+  }
+}

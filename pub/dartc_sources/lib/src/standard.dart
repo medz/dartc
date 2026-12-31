@@ -66,7 +66,7 @@ final class StandardLibraries(
 
   /// What a program can import with `dartc:`. The collector is for the compiler
   /// itself, which steers its own.
-  static const _own = ['collector', 'ffi', 'memory'];
+  static const _own = ['collector', 'ffi', 'memory', 'thread'];
 
   /// The version of the language that dartc compiles, which is also that of a
   /// library that names none.
