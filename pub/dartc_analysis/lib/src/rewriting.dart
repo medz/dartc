@@ -100,6 +100,11 @@ extension Rewriting on Types {
     named: [for (var i = 0; i < shape.namedCount; i++) shape.named(i)],
   );
 
+  /// The type of a function like [shape] whose type parameters have these
+  /// [bounds].
+  TypeId withBounds(FunctionShape shape, List<TypeId> bounds) =>
+      _copy(shape, (part) => part, bounds: bounds);
+
   TypeId _copy(
     FunctionShape shape,
     TypeId Function(TypeId) map, {
@@ -155,7 +160,10 @@ extension Rewriting on Types {
     TypeId Function(TypeId)? mapBound,
   }) => switch (kind(type)) {
     .futureOr => futureOr(map(partOf(type))),
-    .nullable => nullable(map(partOf(type))),
+    .nullable => switch (map(partOf(type))) {
+      final part when part == partOf(type) => type,
+      final part => nullable(part),
+    },
     .interface => interface(classOf(type), arguments(type).map(map).toList()),
     .function => _copy(
       shapeOf(type),

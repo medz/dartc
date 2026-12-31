@@ -56,6 +56,22 @@ final class Canonical(
   /// [TypeId.none].
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1889-L1935)
   TypeId merge(TypeId a, TypeId b) {
+    final merged = _merge(normalize(a), normalize(b));
+    if (_types.kind(merged) != .function) return merged;
+    final shape = _types.shapeOf(merged);
+    final own = _types.shapeOf(a), other = _types.shapeOf(b);
+    return _types.withBounds(shape, [
+      for (var i = 0; i < shape.variableCount; i++)
+        // Normalizing made it the same as no bound.
+        shape.bound(i) == _objectOrNull &&
+                own.bound(i) != _objectOrNull &&
+                other.bound(i) != _objectOrNull
+            ? _types.twiceNullable(_objectOrNull)
+            : shape.bound(i),
+    ]);
+  }
+
+  TypeId _merge(TypeId a, TypeId b) {
     if (a == b) return a;
     if (_isPlainTop(a) && _isPlainTop(b)) return _objectOrNull;
     if (_types.kind(a) != _types.kind(b)) return TypeId.none;
@@ -71,7 +87,7 @@ final class Canonical(
     final partsA = partsOf(a), partsB = partsOf(b);
     if (partsA.length != partsB.length) return TypeId.none;
     final merged = [
-      for (var i = 0; i < partsA.length; i++) merge(partsA[i], partsB[i]),
+      for (var i = 0; i < partsA.length; i++) _merge(partsA[i], partsB[i]),
     ];
     if (merged.contains(TypeId.none)) return TypeId.none;
     // What is not a part, such as the class, has to be the same, too.

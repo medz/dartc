@@ -233,6 +233,28 @@ void arguments(
   free = bound;
   bound = free;
 }
+void less<T, U extends T>() {}
+void more<T, U extends Object>() {}
+void joined(bool flag) {
+  final either = flag ? less : more;
+  either.call;
+}
+void use<R>(void Function(R Function<T extends Object?>()) f) {}
+void used() => use((g) {
+  Object? Function<T extends Object?>() h = g;
+});
+abstract class Bound {
+  T make<T extends Object?>();
+}
+abstract class Top {
+  T make<T extends dynamic>();
+}
+abstract class Both implements Bound, Top {}
+abstract class Other implements Top, Bound {}
+void merged(Both one, Other other) {
+  one.make().length; //! no member 'length' on Object?
+  other.make().length; //! no member 'length' on Object?
+}
 void dynamics(dynamic value, Object? other) {
   if (value is Object?) {}
   value = other;

@@ -557,10 +557,7 @@ final class Headers(
       _typesAbove.set(id.index, superclass, type.index);
       above.add(type);
     } else if (other != type.index) {
-      final merged = algebra.canonical.merge(
-        algebra.canonical.normalize(TypeId(other)),
-        algebra.canonical.normalize(type),
-      );
+      final merged = algebra.canonical.merge(TypeId(other), type);
       if (merged == TypeId.none) {
         _declarations.fail(id, 'implements one class with two different types');
       }
