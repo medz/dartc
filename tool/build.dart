@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dartc/compiler.dart';
 import 'package:dartc_digest/dartc_digest.dart';
+import 'package:dartc_driver/dartc_driver.dart' show packRuntime;
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'release.dart' show archive, writeRelease;
@@ -88,9 +89,7 @@ Future<void> main(List<String> arguments) async {
   _enter(checkouts.single);
   final output = rest.firstOrNull ?? 'build/${_programName(hostTarget)}';
   File(output).parent.createSync(recursive: true);
-  final libraries =
-      'final _libraries = unpackLibraries('
-      '${_literal(packLibraries(Directory.current.uri))});';
+  final libraries = await _packedLibraries();
   final command = _writeCommandEntry(libraries, forTests: forTests);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [
@@ -125,6 +124,14 @@ void _enter(String path) {
     stderr.writeln('Prepare the checkout with dart pub get.');
     exit(64);
   }
+}
+
+/// The declaration of the libraries and the code of the runtime in the compiler.
+Future<String> _packedLibraries() async {
+  final checkout = Directory.current.uri;
+  final runtime = await packRuntime(StandardLibraries.read(checkout));
+  final packed = packLibraries(checkout, runtime);
+  return 'final _libraries = unpackLibraries(${_literal(packed)});';
 }
 
 /// The version that the package dartc has, and that it leaves out what getting

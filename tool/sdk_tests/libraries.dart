@@ -1,9 +1,16 @@
-/// Which tests a change to the libraries of dartc can affect.
+/// Which tests a change of dartc can affect.
 library;
 
 import 'dart:io';
 
 const root = 'pub/dartc_libraries/lib';
+
+/// The packages that decide what a program means.
+const front = [
+  'pub/dartc_syntax/lib',
+  'pub/dartc_analysis/lib',
+  'pub/dartc_frontend/lib',
+];
 
 /// The tests of each library that the Dart SDK has tests of.
 const _areas = {

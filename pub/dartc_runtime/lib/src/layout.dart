@@ -6,8 +6,8 @@ final class const HeapFormat() {
   final tagWidth = AccessWidth.word32;
   static const _word = 8;
   final tag = 0;
-  final count = 2 * _word;
-  final payload = 3 * _word;
+  final count = countPlace;
+  final payload = elementsPlace;
 
   /// Keep requests inside one growth unit, even for unbounded chains.
   final batchBytes = _chunk;
