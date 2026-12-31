@@ -11,8 +11,8 @@
     "dartc": {
       "start": 6049652,
       "lowest": 4677380,
-      "loan": 332170,
-      "owed": 332170
+      "loan": 346146,
+      "owed": 346146
     },
     "hello": {
       "start": 1344,
@@ -28,7 +28,9 @@
     },
     "medium": {
       "start": 59336,
-      "lowest": 47720
+      "lowest": 47720,
+      "loan": 8,
+      "owed": 8
     },
     "record_list": {
       "start": 21792,
@@ -69,7 +71,9 @@
     "covariant-reads.json",
     "create.json",
     "digest-next-nonce.json",
+    "dynamic-bounds.json",
     "dynamic-spreads.json",
+    "ended-main-isolate.json",
     "equal-instantiations.json",
     "functions-in-patterns.json",
     "generic-combinations.json",
@@ -81,11 +85,14 @@
     "kept-conditions.json",
     "key-log-failure.json",
     "keys-and-certificates-in-dart.json",
+    "kill-busy-isolates.json",
     "known-parts-of-bounds.json",
     "late-initializer-locals.json",
     "mixin-applications-as-mixins.json",
     "names-of-annotations.json",
     "names-of-late-objects.json",
+    "native-accessors.json",
+    "nearer-sines.json",
     "objects-in-generic-code.json",
     "operators-of-extension-types.json",
     "packages-without-version.json",

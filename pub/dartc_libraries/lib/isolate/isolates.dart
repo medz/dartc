@@ -192,7 +192,7 @@ final class Isolate {
     } else {
       finalMessagePort?.send(message);
     }
-    _Life.current.end();
+    _Life.current.end('exit');
   }
 }
 
