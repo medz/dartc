@@ -167,7 +167,8 @@ Future<void> _escaping() async {
     Link('${work.path}/zzz/$link').createSync('${work.path}/escaped');
     if (file.endsWith('inside')) Directory('${work.path}/escaped').createSync();
     final (code, _, errors) = await dartc(['create', '../zzz', 'aaa']);
-    expect((code, errors), (64, contains('The template has another file')));
+    expect(code, 64);
+    expect(errors, contains('The template has another file'));
     final escaped = Directory('${work.path}/escaped');
     expect(File(escaped.path).existsSync(), isFalse);
     if (escaped.existsSync()) expect(escaped.listSync(), isEmpty);
