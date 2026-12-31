@@ -512,9 +512,15 @@ final class Headers(
     if (!arguments.contains(TypeId.none)) {
       return _types.interface(mixin, arguments);
     }
+    final known = [
+      for (final (i, own) in arguments.indexed)
+        own == TypeId.none ? _types.variable(VariableId(first.index + i)) : own,
+    ];
     final bounds = [
       for (final (i, bound) in _writtenBoundsOf(mixin).indexed)
-        arguments[i] == TypeId.none ? bound : arguments[i],
+        arguments[i] == TypeId.none
+            ? _types.substitute(bound, first, known)
+            : arguments[i],
     ];
     final all = defaultArguments(_types, first, bounds, variancesOf(mixin));
     return _types.interface(mixin, all.map(expand).toList());
