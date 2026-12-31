@@ -24,6 +24,27 @@ void main() {
     },
   );
 
+  test('a function of the runtime that calls another can collect', () async {
+    await _refuses({
+      '  if (to < next) return;':
+          '  if (to < next) {\n'
+          '    final more = growStorage(object, 7, bytes, 8, 0, false);\n'
+          '    store64(payloadOf(more), first);\n'
+          '    return;\n'
+          '  }',
+    }, 'needs an address after a collection');
+  });
+
+  test('a function of the runtime reads the heap after it collects', () async {
+    await _refuses({
+      '  final other = shift == 0':
+          '  final limit = _Heap(heapState()).limit;\n'
+          '  final other = shift == 0',
+      '  if (releases) releaseStorage(array);':
+          '  if (limit == count) releaseStorage(array);',
+    }, 'needs an address after a collection');
+  });
+
   test('a function of the runtime calls only what is part of it', () async {
     await _refuses({
       '  if (to < next) return;': r"  if (to < next) print('$to');",

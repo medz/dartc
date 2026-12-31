@@ -4,8 +4,8 @@ part of '../dartc_driver.dart';
 /// them that it calls.
 const _writtenFunctions = [growStorage, releaseStorage];
 
-/// What they may call besides each other and what moves and fills bytes. Only
-/// such a call is a point at which a reference can change.
+/// What they may call besides each other and what moves and fills bytes. A call
+/// that gets to one of these is a point at which a reference can change.
 final _allocating = {allocateUnset, allocateReferences};
 
 /// The storage that Dart code of the runtime names by a function which gives
@@ -35,11 +35,12 @@ int _placeOfCase(_RuntimeCase wanted) =>
     (wanted.isolated ? 1 : 0);
 
 /// The functions of the runtime in Dart, compiled from the source that the
-/// [libraries] of a checkout have, for all programs. For each case it has the number of the code of each function, and
-/// then all codes with their lengths before them.
+/// [libraries] of a checkout have, for all programs. For each case it has the
+/// number of the code of each function, and then all codes with their lengths
+/// before them. Numbers and lengths take two bytes.
 Future<Uint8List> packRuntime(StandardLibraries libraries) async {
   final each = _writtenFunctions.length, uses = _RuntimeUse.values;
-  final cases = Uint8List(Target.values.length * uses.length * 2 * each);
+  final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
   final numbers = <String, int>{}, codes = BytesBuilder();
   for (final use in uses) {
     final program = _runtimeProgram(libraries, use);
@@ -58,8 +59,7 @@ Future<Uint8List> packRuntime(StandardLibraries libraries) async {
             String.fromCharCodes(code),
             () {
               codes
-                ..addByte(code.length & 0xff)
-                ..addByte(code.length >> 8)
+                ..add(_twoBytes(code.length))
                 ..add(code);
               return numbers.length;
             },
@@ -68,8 +68,17 @@ Future<Uint8List> packRuntime(StandardLibraries libraries) async {
       }
     }
   }
-  return Uint8List.fromList([...cases, ...codes.takeBytes()]);
+  return Uint8List.fromList([
+    for (final number in cases) ..._twoBytes(number),
+    ...codes.takeBytes(),
+  ]);
 }
+
+List<int> _twoBytes(int n) => n <= 0xffff
+    ? [n & 0xff, n >> 8]
+    : throw StateError('The code of the runtime needs $n in two bytes.');
+
+int _twoBytesAt(Uint8List packed, int at) => packed[at] + (packed[at + 1] << 8);
 
 extension on _Codegen {
   _RuntimeUse _libraryUse({required bool isPerThread}) =>
@@ -110,18 +119,25 @@ List<Uint8List> _unpackRuntime(Uint8List packed, int place) {
   final cases = Target.values.length * _RuntimeUse.values.length * 2;
   return [
     for (var i = 0; i < each; i++)
-      _codeAt(packed, cases * each, packed[place * each + i]),
+      _codeAt(
+        packed,
+        cases * each * 2,
+        _twoBytesAt(packed, (place * each + i) * 2),
+      ),
   ];
 }
 
 /// The code that has [number] of those from [start] on.
 Uint8List _codeAt(Uint8List packed, int start, int number) {
-  int lengthAt(int at) => packed[at] + (packed[at + 1] << 8);
   var at = start;
   for (var left = number; left > 0; left--) {
-    at += 2 + lengthAt(at);
+    at += 2 + _twoBytesAt(packed, at);
   }
-  return Uint8List.sublistView(packed, at + 2, at + 2 + lengthAt(at));
+  return Uint8List.sublistView(
+    packed,
+    at + 2,
+    at + 2 + _twoBytesAt(packed, at),
+  );
 }
 
 /// Adds to [code] the functions out of the [runtime] that it and they use. All
@@ -190,20 +206,15 @@ Future<List<Uint8List>> _compileRuntime(
   String symbol(Declaration id) =>
       _writtenStorage[id.name] ??
       _serviceSymbol(bodies.containsKey(id) ? _runtimeFunction(id.name) : id);
+  final functions = _lowerRuntime([
+    for (final id in _writtenFunctions) bodies[roots[id]]!,
+  ], symbol);
+  final named = {for (final id in bodies.keys) id: _runtimeFunction(id.name)};
   return [
-    for (final id in _writtenFunctions)
+    for (final (i, id) in _writtenFunctions.indexed)
       isaOf(target)
           .compile(
-            _checked(
-              bodies[roots[id]]!.lower(
-                symbol: symbol,
-                heapCalls: (
-                  collecting: _allocating,
-                  retainingNothing: const {},
-                ),
-              ),
-              {for (final id in bodies.keys) id: _runtimeFunction(id.name)},
-            ),
+            _checked(functions[i], named),
             _serviceSymbol(id),
             symbol,
             isolated: {if (isolated) heapState: IsolateLayout.heapPlace},
@@ -213,13 +224,41 @@ Future<List<Uint8List>> _compileRuntime(
   ];
 }
 
+/// Lowers [bodies], in which a call collects if what it calls can.
+List<LirFunction> _lowerRuntime(
+  List<MirFunction> bodies,
+  String Function(Declaration) symbol,
+) {
+  final collecting = {..._allocating};
+  while (true) {
+    final functions = [
+      for (final body in bodies)
+        body.lower(
+          symbol: symbol,
+          heapCalls: (collecting: collecting, retainingNothing: const {}),
+        ),
+    ];
+    final known = collecting.length;
+    for (final function in functions) {
+      final calls = function.blocks
+          .expand((b) => b.definitions)
+          .map((d) => d.$2);
+      if (calls.any((op) => op is CallDirect && op.collects)) {
+        collecting.add(function.declaration);
+      }
+    }
+    if (collecting.length == known) return functions;
+  }
+}
+
 Declaration _runtimeFunction(String name) =>
     Declaration(library: growStorage.library, name: name);
 
 /// [function], if it can be part of the runtime. It calls only what it says,
 /// so it neither throws nor makes an object by itself. And no word that it
-/// works out from a reference, such as an address in an object, is needed after
-/// a call that collects, for that can move or free the object.
+/// works out from a reference, such as an address in an object, or reads from
+/// the state of the heap is needed after a call that collects, for that can move
+/// or free the object and changes the state.
 LirFunction _checked(
   LirFunction function,
   Map<Declaration, Declaration> named,
@@ -242,12 +281,12 @@ LirFunction _checked(
 }
 
 /// Whether [function] needs a word after a call that collects which it made of
-/// a reference before.
+/// a reference or read from the state of the heap before.
 bool _keepsAddress(LirFunction function) {
   final references = <ValueId>{
     for (final i in function.signature.references) function.parameters[i],
   };
-  final made = <ValueId>{};
+  final made = <ValueId>{}, states = <ValueId>{};
   final parameters = {for (final b in function.blocks) b.id: b.parameters};
   // A value is a reference or made of one if any way brings it one.
   for (var known = -1; known != references.length + made.length;) {
@@ -261,6 +300,10 @@ bool _keepsAddress(LirFunction function) {
                 references.contains(op.ifTrue) &&
                 references.contains(op.ifFalse)) {
           references.add(id);
+        } else if (op is DataAddress && op.symbol == heapState) {
+          states.add(id);
+        } else if (op is LoadWord && states.contains(op.address)) {
+          made.add(id);
         } else if (op is ComputeOp &&
             op is! Comparison &&
             op.inputs.any((v) => references.contains(v) || made.contains(v))) {
