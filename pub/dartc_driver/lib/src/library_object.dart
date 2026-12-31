@@ -138,7 +138,7 @@ final class _ExportPlan(
           unlock: _lockOf(exportUnlock),
           tryLock: _lockOf(_tryLock),
           cleanup: cleanup,
-          release: _releaseSymbol,
+          release: _release,
         );
 
   bool get _watches =>

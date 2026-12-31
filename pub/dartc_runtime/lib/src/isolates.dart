@@ -137,29 +137,11 @@ List<LirFunction> isolateServices(
       threads._openHost(),
       if (library.isPerThread) threads._leaveHost(),
       if (library.startsWorkers) threads._reapWorkers(),
+      threads._closeLibrary(library.release),
     ],
     if (watches) threads._exhausted(),
   ];
 }
-
-/// What the loader calls when the image of a library goes, or its process ends.
-LirFunction libraryEnd(
-  Declaration id,
-  IsolateLayout layout,
-  PageServices pages, {
-  required LibraryIsolates library,
-  required SignalHost signals,
-  required bool resources,
-  required String Function(Declaration) symbol,
-}) => _IsolateThreads(
-  layout,
-  pages,
-  library: library,
-  signals: signals,
-  watches: false,
-  resources: resources,
-  symbol: symbol,
-)._closeLibrary(id);
 
 final class _IsolateThreads(
   final IsolateLayout layout,

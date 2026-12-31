@@ -359,30 +359,15 @@ void _addIsolates(
 }) {
   if (isolates != null) {
     final pages = _pages(hostOf(target), isCommand: library == null);
-    final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
-    final functions = isolateServices(
+    final services = isolateServices(
       isolates,
       pages,
       signals: _signalHost(target),
       library: library,
       watches: watches,
-      resources: resources,
+      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
       symbol: _serviceSymbol,
-    );
-    if (library != null) {
-      functions.add(
-        libraryEnd(
-          _release,
-          isolates,
-          pages,
-          library: library,
-          signals: _signalHost(target),
-          resources: resources,
-          symbol: _serviceSymbol,
-        ),
-      );
-    }
-    final services = functions.map(compile).toList();
+    ).map(compile).toList();
     for (final service in services) {
       called.addAll(service.relocations.map((r) => r.symbol));
     }

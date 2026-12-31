@@ -54,9 +54,9 @@ typedef LibraryIsolates = ({
   /// what all of them share. Null if they open nothing.
   Declaration? cleanup,
 
-  /// What the loader calls at the end of the image, by its symbol. Darwin has
+  /// What the loader calls at the end of the image. Darwin has
   /// to be told of it.
-  String release,
+  Declaration release,
 });
 
 extension on _IsolateThreads {
@@ -135,7 +135,7 @@ extension on _IsolateThreads {
 
     if (layout.host == .darwin) {
       final next = f.block();
-      final release = b.data(_library.release);
+      final release = b.data(symbol(_library.release));
       b.branch(b.status(releaseAtUnload, [release]), fail, next);
       b = next;
     }
