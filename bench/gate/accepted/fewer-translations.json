@@ -1,0 +1,6 @@
+{
+  "why": "A program with too many combinations of type arguments shares its records and its functions in one step, so fvm is translated three times instead of four. It compiles in 14.3 s instead of 16.0 with 4% less memory. The code takes 180 bytes, and a read-only table grows by its next step of 512. No program changes.",
+  "bytes": {
+    "dartc": 688
+  }
+}

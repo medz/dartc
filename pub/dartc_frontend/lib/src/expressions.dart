@@ -32,7 +32,7 @@ extension on _Builder {
     );
     return _instantiated(
       call,
-      source.instantiation(node),
+      source.callInstantiation(node),
     ).typed(scope.resolve(source.coerced(node)));
   }
 

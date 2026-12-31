@@ -331,22 +331,6 @@ extension on Inference {
     return shape.result;
   }
 
-  /// Requires that the type [arguments] keep to the bounds of the function
-  /// [type].
-  void _requireBounds(Node node, TypeId type, List<TypeId> arguments) {
-    final shape = _types.shapeOf(type);
-    for (final (index, argument) in arguments.indexed) {
-      final bound = _types.open(shape.bound(index), arguments);
-      if (!_subtypes.isSubtype(argument, bound)) {
-        final text = _text(argument);
-        _fail(
-          node,
-          'type argument $text does not match its bound ${_text(bound)}',
-        );
-      }
-    }
-  }
-
   void _inferArgument(_Argument argument, TypeId context) {
     argument.type = _infer(argument.value, context);
   }
@@ -448,8 +432,9 @@ extension on Inference {
         }
       }
       for (final value in stage) {
-        final call = _callOf(value.type, inPart(value.parameter));
-        final own = call == TypeId.none ? value.type : call;
+        final wanted = inPart(value.parameter);
+        final call = _callOf(value.type, wanted);
+        final own = call == TypeId.none ? value.type : _fitted(call, wanted);
         constraints.match(own, value.parameter);
       }
     }

@@ -125,6 +125,14 @@ class Called {
   int Function() get call => () => 1;
 }
 int called() => Called()(); //! 'call' is not a method
+final int Function() torn = Called(); //! expected int Function(), found Called
+final Function held = Called().call;
+extension on Box {
+  void call() {}
+}
+class Box {}
+void ofBox() => Box()();
+final void Function() ofExtension = Box(); //! expected void Function(), found Box
 ''');
 
 void _testFinal() => expectRules('''

@@ -111,10 +111,13 @@ final class ConstructorElement(
     ];
   }();
 
+  /// What names the constructor that a factory only stands for, or none.
+  Node get target => _isDeclared ? parts.target(_tree) : Node.none;
+
   /// The constructor that a factory only stands for, with the type that this
   /// makes there.
   late final (ConstructorElement, InterfaceType)? redirection = () {
-    final target = _isDeclared ? parts.target(_tree) : Node.none;
+    final target = this.target;
     if (target.isNone) return null;
     final made = source.type(target) as FunctionType;
     final type = made.returnType as InterfaceType;

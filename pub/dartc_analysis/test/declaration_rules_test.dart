@@ -243,6 +243,19 @@ void loops(List<int> values) {
 void outside() {
   break; //! no loop or label to jump to
 }
+void hidden(int value) {
+  here:
+  while (true) {
+    switch (value) {
+      here:
+      case 1:
+        break here; //! no label 'here' around this
+      case 2:
+        continue here;
+    }
+    break here;
+  }
+}
 void unknown() {
   while (true) {
     continue here; //! no label 'here' around this
