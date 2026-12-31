@@ -336,6 +336,7 @@ typedef _Pool = ({
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
   MarkingThreads? tracers,
+  required List<Uint8List> runtime,
 }) {
   final (:fragments, :imports) = code;
   final first = fragments.first;
@@ -378,6 +379,7 @@ typedef _Pool = ({
     privateFunctions: private..remove(start),
     split: split,
     tracers: tracers,
+    runtime: runtime,
   );
   final object = _linkable(
     target,
@@ -588,13 +590,3 @@ PageServices _pages(
   release: release,
   watch: watch,
 );
-
-FrameUses _frameUses(Iterable<Fragment> functions) {
-  final uses = FrameUses();
-  for (final f in functions) {
-    for (final p in f.safepoints) {
-      uses.include(p.slots, p.registers, p.saved);
-    }
-  }
-  return uses;
-}

@@ -461,6 +461,9 @@ extension on _Builder {
         final name => _primitive(name, args),
       };
     }
+    if (target.isExternal && sources.isRuntime) {
+      return _callRuntime(target, [for (final a in _arguments(node)) a.value]);
+    }
     if (target.isExternal && _isForeign(target)) {
       return _foreignCall(target, given, node);
     }

@@ -1,5 +1,5 @@
 name: dartc_runtime
-description: The code that programs share, such as the collector and the threads, in LIR.
+description: The code that programs share, such as the collector and the threads, in LIR and in Dart.
 publish_to: none
 resolution: workspace
 
@@ -9,6 +9,8 @@ environment:
 dependencies:
   dartc_ir:
     path: ../dartc_ir
+  dartc_libraries:
+    path: ../dartc_libraries
 
 dev_dependencies:
   test: ^1.33.0

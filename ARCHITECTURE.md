@@ -22,7 +22,7 @@ links to.
    ▼
  final MIR
    │  dartc_lowering     MIR → LIR
-   │  dartc_runtime      LIR of the heap, throwing, threads and isolates
+   │  dartc_runtime      the heap, throwing, threads and isolates, in LIR and Dart
    ▼
  LIR
    │  dartc_isa with dartc_aarch64 or dartc_x86_64
@@ -85,7 +85,7 @@ There is no cycle.
 | `dartc_ir` | Defines MIR, LIR, the SSA form of both, their packed form and their verifier. | It rewrites nothing. |
 | `dartc_optimize` | Rewrites MIR to do the same with less. | It never sees LIR, the target or the source. |
 | `dartc_lowering` | Translates MIR to LIR: layouts, checks, barriers and calls of the runtime. It makes loops wide. | It chooses no instructions. |
-| `dartc_runtime` | Gives the functions in LIR that programs share. Each names what else it needs. | It holds no function that every program would have to take. |
+| `dartc_runtime` | Gives the functions that programs share, in LIR and in Dart. Each names what else it needs. | It holds no function that every program would have to take. |
 | `dartc_libraries` | The `dart:` libraries, in Dart. On Android, clients without a certificate use `pub/tls` for secure connections. | They ask the machine through `primitives.dart` alone. |
 | `dartc_isa` | What instruction sets have in common: the interface [`Isa`](pub/dartc_isa/lib/dartc_isa.dart), registers, moves, the order of blocks. | It encodes nothing. |
 | `dartc_aarch64`, `dartc_x86_64` | Select and encode the instructions of one instruction set. | They know no system. |
@@ -290,6 +290,18 @@ class can come.
 - **Each isolate has a heap of its own.** No object is in two. Several threads can
   [mark](pub/dartc_runtime/lib/src/sharing.dart) one large heap.
 - **A program without objects has no heap,** no collector and no maps.
+
+### The runtime in Dart
+
+Most functions of the runtime are written in LIR, instruction by instruction. The
+[others](pub/dartc_runtime/lib/dart/runtime.dart) are in Dart, which works on
+addresses with the primitives of the libraries. The build of dartc
+[compiles](pub/dartc_driver/lib/src/runtime_code.dart) those for every target and
+packs the machine code into the compiler, which has only to choose places for it
+in a program. The build refuses one that could throw, make an object or need an
+address after a collection. A dartc that runs from its checkout compiles them when
+a program needs them. Both kinds find the words of the heap in
+[one file](pub/dartc_runtime/lib/src/heap_words.dart).
 
 ### Throwing
 

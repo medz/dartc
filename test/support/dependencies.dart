@@ -125,6 +125,8 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_ir/verify.dart',
     'dartc_ir/word_builder.dart',
+    // What the functions in Dart ask of the machine.
+    'dartc_libraries/primitives.dart',
   },
   'dartc_sources': {
     'dartc/compiler_api.dart',

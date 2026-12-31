@@ -14,6 +14,11 @@ final class StandardLibraries(
   /// Names what decides which errors a compiler finds that was built with
   /// these libraries.
   final String? checker,
+
+  /// The code of what the runtime has in Dart, as `packRuntime` gives it, or
+  /// null for the libraries of a checkout, which have its source.
+  final Uint8List Function()? runtime,
+  final String? runtimeSource,
 }) {
   /// Reads the libraries in the repository [checkout].
   static StandardLibraries read(Uri checkout) => StandardLibraries({
@@ -24,7 +29,9 @@ final class StandardLibraries(
       // Its sockets are for programs. `dart:io` has its own.
       if (key != 'io.dart' && key != 'src/socket.dart')
         pathInPackage('tls', key): value,
-  });
+  }, runtimeSource: checkout.resolve(_runtimeSource).toFilePath());
+
+  static const _runtimeSource = 'pub/dartc_runtime/lib/dart/runtime.dart';
 
   static Map<String, Uint8List Function()> _filesBelow(Uri directory) => {
     for (final path in [

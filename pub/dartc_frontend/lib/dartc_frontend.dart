@@ -85,6 +85,7 @@ part 'src/features.dart';
 part 'src/handover.dart';
 part 'src/known_flags.dart';
 part 'src/interfaces.dart';
+part 'src/runtime_calls.dart';
 part 'src/runtime_types.dart';
 part 'src/type_objects.dart';
 part 'src/constants.dart';
@@ -160,6 +161,10 @@ final class LibraryMir(
 
   /// Whether what the program imports deferred is loaded while it runs.
   bool splits = false,
+
+  /// Whether external functions are those of the runtime itself. One without
+  /// parameters gives the address of what has its name.
+  final bool isRuntime = false,
 
   /// How errors name the place at an offset of a source.
   required final Position Function(SourceFile source, int offset) positionAt,

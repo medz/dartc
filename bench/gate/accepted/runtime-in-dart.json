@@ -1,0 +1,10 @@
+{
+  "why": "What grows and releases arrays is written in Dart and takes less code than before. With other addresses, the table of frames of dart_style has 176 bytes more in it that hold nothing, and three branches of collections go the other way.",
+  "bytes": {
+    "dart_style": 192
+  },
+  "instructions": {
+    "run class_types": 3,
+    "run medium": 3
+  }
+}
