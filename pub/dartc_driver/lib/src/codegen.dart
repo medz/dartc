@@ -315,6 +315,7 @@ final class _Codegen(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Set<Declaration> returningEntries = const {},
+    Set<Declaration> parts = const {},
     Features? features,
   }) async {
     final suspensions = _split = Suspensions(bodies.values, edges);
@@ -331,6 +332,7 @@ final class _Codegen(
       inliner = LeafInliner(
         bodies,
         returningEntries: returningEntries,
+        parts: parts,
         roots: {
           ...roots,
           ..._entered,

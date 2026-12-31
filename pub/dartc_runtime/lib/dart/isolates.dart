@@ -52,9 +52,6 @@ external Never leaveWindowsImage(int image, int status);
 external int imageAt(int address, int information);
 external int openImage(int name, int mode);
 
-/// Waits for the workers of a library that have begun to end.
-external void reapWorkers();
-
 /// Frees the memory of the heap, if the program has one.
 external void dropHeap();
 
@@ -314,12 +311,7 @@ bool _startWorker(int at) {
   if (!_isShared || _holdImage(record + workerImage)) {
     _Isolate(at).record = record;
     if (isWindows ? _createWindows(at, record) : _createHosted(at, record)) {
-      final place = sharedWord() + sharedWorkers;
-      int first;
-      do {
-        first = loadInt64(place);
-        store64(record + workerNext, first);
-      } while (compareExchange(place, first, record) != first);
+      addWorker(record);
       reapWorkers();
       return true;
     }

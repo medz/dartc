@@ -12,10 +12,19 @@ const isolateBody = 24, isolateAbandon = 32, isolateStack = 40;
 /// The record of the worker of a library, and the state of the heap.
 const isolateRecord = 64, isolateHeap = 72;
 
+/// The frames that wait for C to return.
+const isolateSuspended = 56;
+
 /// Among the words that all isolates share: one more than the key of the
 /// threads, the block and the stack that the next isolate can have, and the
 /// workers of a library that nobody has waited for.
 const sharedKey = 8, spareBlock = 24, spareStack = 40, sharedWorkers = 80;
+
+/// What follows in a library: how many of the workers have begun to end, the
+/// isolates of the host, whether the library is gone, the functions for C that
+/// isolates left, and one more than the key whose value holds the image.
+const workersLeaving = 88, libraryHosts = 96, sharedGone = 104;
+const sharedImageKey = 120;
 
 /// What a thread of macOS says about the stack that it leaves.
 const leftThread = 0, leftStack = 8;

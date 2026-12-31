@@ -2,10 +2,13 @@ part of '../dartc_optimize.dart';
 
 /// Functions that only one call enters, which can move there.
 extension SoleCalls on LeafInliner {
+  bool _isAlone(Declaration target) =>
+      _uses[target] == 1 || parts.contains(target);
+
   /// Whether the call to [callee] is the only way into it, so that inlining
   /// moves the body and saves the call.
   bool _movable(StaticCall call, _Leaf callee) =>
-      _uses[call.target] == 1 &&
+      _isAlone(call.target) &&
       !roots.contains(call.target) &&
       !(callee.loops && (_counts[call.target]?.isCounted ?? false));
 
@@ -63,7 +66,7 @@ extension SoleCalls on LeafInliner {
   /// that only fails stays, and so does one of numbers alone, whose own calls
   /// threads can share.
   _Leaf? _sole(StaticCall call) =>
-      (_uses[call.target] == 1 || _isBare(call.target)) &&
+      (_isAlone(call.target) || _isBare(call.target)) &&
           !_failing.contains(call.target) &&
           !_scalars.contains(call.target)
       ? _leaf(call.target)

@@ -86,20 +86,31 @@ final isolateSystem = <String, (Declaration, int)>{
   'createWindowsThread': (windowsCreateThread, 6),
   'closeHandle': (windowsCloseHandle, 1),
   'exitWindowsThread': (windowsExitThread, 1),
-  'holdWindowsImage': (_imageWith, 3),
+  'holdWindowsImage': (windowsFunction('GetModuleHandleExW'), 3),
   'leaveWindowsImage': (_leaveImage, 2),
   'imageAt': (_imageAt, 2),
   'openImage': (openLibrary, 2),
-  'reapWorkers': (reapWorkers, 0),
   'dropHeap': (dropHeap, 0),
+  'detachThread': (_detachThread, 1),
+  'releaseAtUnload': (releaseAtUnload, 1),
+  'watchProcess': (watchProcess, 0),
+  'swapIsolate': (swapIsolate, 1),
+  'createKey': (makeThreadKey, 2),
+  'keepThreadValue': (setThreadValue, 2),
+  'deleteThreadKey': (deleteThreadKey, 1),
+  'moduleOf': (windowsFunction('GetModuleHandleW'), 1),
+  'functionOf': (windowsFunction('GetProcAddress'), 2),
+  for (final MapEntry(key: name, value: count) in _hostCalls.entries)
+    name: (Declaration(library: 'dartc:runtime', name: name), count),
 };
 
 /// What the calls of [isolateServices] take.
 final isolateCalls = {
   openIsolate: 1,
   openHost: 0,
-  leaveHost: 1,
+  openThreadHost: 0,
   reapWorkers: 0,
+  isUnloaded: 1,
   closeIsolate: 0,
   startIsolate: 3,
   endIsolate: 0,
@@ -107,13 +118,6 @@ final isolateCalls = {
   _releaseIsolate: 0,
   _leaveIsolate: 0,
   isolateExhausted: 0,
-  deleteThreadKey: 1,
-  watchProcess: 0,
-  _moduleOf: 1,
-  _functionOf: 2,
-  _detachThread: 1,
-  releaseAtUnload: 1,
-  joinThread: 2,
 };
 
 /// What the threads of isolates run besides [isolateFunctions].
@@ -123,6 +127,10 @@ List<LirFunction> isolateServices(
   required SignalHost signals,
   required bool watches,
   required bool resources,
+
+  /// Whether code names [endIsolate], as also that for an isolate of the host
+  /// does, which does not get there.
+  required bool ends,
   required String Function(Declaration) symbol,
 }) {
   final threads = _IsolateThreads(
@@ -134,14 +142,8 @@ List<LirFunction> isolateServices(
     symbol: symbol,
   );
   return [
-    if (library?.startsWorkers ?? true) ...[threads._main(), threads._finish()],
-    if (library != null) ...[
-      threads._openHost(),
-      if (library.isPerThread) threads._leaveHost(),
-      if (library.startsWorkers) threads._reapWorkers(),
-      threads._closeLibrary(library.release),
-      if (!library.hasHeap) _withoutHeap(dropHeap),
-    ],
+    if (library?.startsWorkers ?? true) threads._main(),
+    if (ends) threads._finish(),
     if (watches && layout.host != .windows) threads._release(),
     if (watches) threads._exhausted(),
   ];

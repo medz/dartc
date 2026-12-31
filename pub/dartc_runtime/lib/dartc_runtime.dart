@@ -16,7 +16,12 @@ import 'src/isolate_words.dart';
 import 'src/pool_words.dart';
 
 export 'src/isolate_words.dart'
-    show isolateMailbox, isolateStackBase, stackGuardBytes;
+    show
+        isolateMailbox,
+        isolateStackBase,
+        libraryHosts,
+        stackGuardBytes,
+        workersLeaving;
 
 part 'src/access.dart';
 part 'src/arena.dart';

@@ -22,7 +22,7 @@ final class IsolateLayout(
   late final Map<String, int> offsets = {
     isolateState: 0,
     caughtObject: 48,
-    suspendedFrames: 56,
+    suspendedFrames: isolateSuspended,
     heapState: heapPlace,
     callbackOwner: heapPlace + _held + 8,
     bindingData: _bindingStart,

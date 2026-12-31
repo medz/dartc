@@ -11,6 +11,9 @@ final class LeafInliner(
   /// Functions that something other than a call in a body can enter.
   final Set<Declaration> roots = const {},
 
+  /// Functions that become a part of all that call them.
+  final Set<Declaration> parts = const {},
+
   /// The functions of numbers alone, if threads can share their work. The
   /// planner of that takes a loop as a function, and a term of a recursive sum
   /// as one block, so those stay calls.

@@ -95,6 +95,8 @@ extension on _Lowering {
         return ConstI64(0);
       case integerString when _digits.containsKey(id):
         return _framedDigits(call.arguments.single, _digits[id]!);
+      case swapIsolate:
+        return SwapIsolate(call.arguments.single);
     }
     final bytes = _frames?[call.target] ?? 0;
     return _returned(
@@ -200,7 +202,9 @@ extension on _Lowering {
       final host = _shared(libraryHosts), open = _label();
       _split(Branch(host, Edge(found, [host]), Edge(open)), open, const []);
     }
-    final made = _add(CallDirect(openHost, []));
+    final made = _add(
+      CallDirect(entry.mutex == null ? openThreadHost : openHost, []),
+    );
     _split(Jump(Edge(found, [made])), found, [isolate], cold: true);
     return isolate;
   }
