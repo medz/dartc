@@ -19,12 +19,36 @@ void main() {
   });
 
   test('a kill ends busy isolates at once and those with due timers', () async {
-    await expectRuns(await buildByCommand('test/isolates/killed.dart'));
+    // The last of them is the first isolate.
+    await expectResult(await buildByCommand('test/isolates/killed.dart'), (
+      exitCode: 255,
+      stdout: 'all is well\n',
+      stderr: 'isolate terminated by Isolate.kill\n',
+    ));
   });
 
   test('a kill ends isolates that search without an end', () async {
     final program = await buildByCommand('test/isolates/killed_searches.dart');
     await expectRuns(program, output: 'all is well\n');
+  });
+
+  test('a program whose first isolate is ended has failed', () async {
+    final program = await buildByCommand('test/isolates/ended.dart');
+    for (final (how, status, text) in const [
+      ('kill', 255, 'isolate terminated by Isolate.kill\n'),
+      ('immediate', 255, 'isolate terminated by Isolate.kill\n'),
+      ('timer', 255, 'isolate terminated by Isolate.kill\n'),
+      ('other', 255, 'isolate terminated by Isolate.kill\n'),
+      ('exit', 255, 'isolate terminated by Isolate.exit\n'),
+      ('nothing', 3, ''),
+    ]) {
+      await expectResult(
+        program,
+        (exitCode: status, stdout: '', stderr: text),
+        arguments: [how],
+        reason: how,
+      );
+    }
   });
 
   test('each isolate has its own values of the variables', () async {

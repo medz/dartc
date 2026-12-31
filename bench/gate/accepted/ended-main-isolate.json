@@ -1,0 +1,7 @@
+{
+  "why": "A program whose main isolate is ended by kill or Isolate.exit fails and says what ended it. The compiler holds that source of the libraries.",
+  "fixes": "#1066",
+  "bytes": {
+    "dartc": 312
+  }
+}
