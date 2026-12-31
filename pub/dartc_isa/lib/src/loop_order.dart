@@ -216,49 +216,64 @@ extension LeafLayout on RegisterAllocation {
     ];
   }
 
-  /// The moves of an edge that falls through as a block of their own where
-  /// other edges into the same block need the same ones, so that these lead
-  /// there and the function holds the moves once.
+  /// The moves that several edges into a block need as a block of their own, so
+  /// that the function holds them once. It stands where one of those edges falls
+  /// through, or else behind a block that has one, and the others lead there.
   List<BasicBlock<WordOp>> _movesOnce(List<BasicBlock<WordOp>> blocks) {
-    final into = BlockTable<List<Edge>>(_nextBlock);
-    for (final b in blocks) {
+    final into = BlockTable<List<(int, Edge)>>(_nextBlock);
+    for (final (i, b) in blocks.indexed) {
       for (final e in b.end.edges) {
-        if (e.arguments.isNotEmpty) (into[e.block] ??= []).add(e);
+        if (e.arguments.isNotEmpty) (into[e.block] ??= []).add((i, e));
       }
     }
     bool same(List<Move> a, List<Move> b) =>
         a.length == b.length && a.indexed.every((m) => m.$2 == b[m.$1]);
-    final shared = <BlockId, (List<Move>, BasicBlock<WordOp>)>{};
-    for (final (i, b) in blocks.skip(1).indexed) {
-      final way = blocks[i];
-      final edge = way.end.edges.where((e) => e.block == b.id).firstOrNull;
-      final ways = into[b.id] ?? const <Edge>[];
-      if (edge == null || ways.length < 2) continue;
-      final moves = edgeMoves(edge);
-      if (moves.isEmpty) continue;
-      if (ways.where((e) => same(edgeMoves(e), moves)).length < 2) continue;
-      final id = BlockId(_nextBlock++);
-      blockParameters[id] = const [];
-      final once = BasicBlock<WordOp>(
-        id,
-        const [],
-        const [],
-        Jump(edge),
-        cold: way.cold,
-      );
-      shared[b.id] = (moves, once);
+    final after = <int, BasicBlock<WordOp>>{}, led = <(int, Edge), Edge>{};
+    bool hosts(int at, Edge edge) =>
+        !after.containsKey(at) &&
+        blocks[at].end.edges.every((e) => identical(e, edge) || !_moves(e));
+    for (final b in blocks) {
+      final ways = into[b.id] ?? const <(int, Edge)>[];
+      if (ways.length < 2) continue;
+      final groups = <(List<Move>, List<(int, Edge)>)>[];
+      for (final way in ways) {
+        final moves = edgeMoves(way.$2);
+        if (moves.isEmpty) continue;
+        final group = groups.where((g) => same(g.$1, moves)).firstOrNull;
+        group == null ? groups.add((moves, [way])) : group.$2.add(way);
+      }
+      for (final (_, group) in groups) {
+        if (group.length < 2) continue;
+        final falls = group
+            .where((w) => blocks.elementAtOrNull(w.$1 + 1)?.id == b.id)
+            .firstOrNull;
+        final host = falls ?? group.where((w) => hosts(w.$1, w.$2)).firstOrNull;
+        if (host == null) continue;
+        final (at, edge) = host;
+        final cold = blocks[at].cold;
+        final once = BlockId(_nextBlock++);
+        blockParameters[once] = const [];
+        after[at] = BasicBlock(
+          once,
+          const [],
+          const [],
+          Jump(edge),
+          cold: cold,
+        );
+        for (final (from, e) in group) {
+          if (falls != null ||
+              from == at ||
+              blocks[from].end is Branch && blocks[from].cold == cold) {
+            led[(from, e)] = Edge(once);
+          }
+        }
+      }
     }
-    if (shared.isEmpty) return blocks;
-    Edge led(Edge edge) => switch (shared[edge.block]) {
-      (final moves, final once) when same(edgeMoves(edge), moves) => Edge(
-        once.id,
-      ),
-      _ => edge,
-    };
+    if (after.isEmpty) return blocks;
     return [
-      for (final b in blocks) ...[
-        ?shared[b.id]?.$2,
-        b.changed(end: b.end.mapEdges(led)),
+      for (final (i, b) in blocks.indexed) ...[
+        b.changed(end: b.end.mapEdges((e) => led[(i, e)] ?? e)),
+        ?after[i],
       ],
     ];
   }
