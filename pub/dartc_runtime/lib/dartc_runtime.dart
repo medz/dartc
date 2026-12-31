@@ -123,6 +123,7 @@ final libraryServices = {
   trampolines: 0,
   currentIsolate: 0,
   sharedWord: 0,
+  waitPlaces: 0,
   featureSpace: 0,
   featureTable: 0,
   featureLock: 0,

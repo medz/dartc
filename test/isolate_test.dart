@@ -70,6 +70,13 @@ void main() {
     );
   });
 
+  test('isolates sleep until another one wakes them', () async {
+    await expectRuns(
+      await buildByCommand('test/isolates/locks.dart'),
+      output: '(800000, -400000)\n4999950000\n10001\n(true, false)\n0\n',
+    );
+  });
+
   test('messages to an isolate that has ended reach no other', () async {
     await expectRuns(await buildByCommand('test/isolates/late.dart'));
   });

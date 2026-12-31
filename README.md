@@ -384,6 +384,11 @@ with `allocate`, and takes all of them back with `close`.
 numbers. dartc then refuses to compile it where it, or anything that it calls,
 makes or uses an object.
 
+`package:dartc/thread.dart` lets isolates sleep until another one has changed such
+memory: `waitInt64` and `wake` for a word, and a `Mutex` in one. A sleeping isolate
+takes no messages. In a library, that needs `--isolate-per-thread` if a later call
+is to wake it.
+
 Nothing is checked, as for a pointer of C: a wrong address can end the process or
 change other values. Like `package:dartc/ffi.dart`, it is a library that dartc
 brings itself, `dartc:memory`. With the official `dart`, it works through
