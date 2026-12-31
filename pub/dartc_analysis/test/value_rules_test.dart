@@ -255,6 +255,24 @@ void merged(Both one, Other other) {
   one.make().length; //! no member 'length' on Object?
   other.make().length; //! no member 'length' on Object?
 }
+abstract class Outer<S> {
+  T make<T extends S>();
+  T other<T extends S?>();
+  T free<T>();
+}
+void substituted(Outer<Object?> one, Outer<Object> two) {
+  one.make().length; //! no member 'length' on Object?
+  one.other().length; //! no member 'length' on Object?
+  two.other().length; //! no member 'length' on Object?
+  one.make<int>().isEven;
+  one.free().length;
+  T Function<T>() free = one.make;
+  free = one.free;
+}
+typedef Maker<S> = T Function<T extends S>();
+void named(Maker<Object?> make) {
+  make().length; //! no member 'length' on Object?
+}
 void dynamics(dynamic value, Object? other) {
   if (value is Object?) {}
   value = other;

@@ -1,6 +1,0 @@
-{
-  "why": "A function type keeps whether `Object?` is written as the bound of a type parameter, also where two types are merged, and a member of a class hides a type of its name there. dartc looked for the bounds of a called declaration in its source before, which is gone.",
-  "bytes": {
-    "dartc": 792
-  }
-}

@@ -194,10 +194,26 @@ abstract final class _Rewriter(final Types types) {
       case .promoted:
         return promoted(type, depth);
       case .function when types.shapeOf(type).variableCount > 0:
-        return types.mapParts(type, (part) => of(part, depth + 1));
+        final shape = types.shapeOf(type);
+        return types._copy(
+          shape,
+          (part) => of(part, depth + 1),
+          bounds: [
+            for (var i = 0; i < shape.variableCount; i++)
+              _bound(shape.bound(i), depth + 1),
+          ],
+        );
       default:
         return types.mapParts(type, (part) => of(part, depth));
     }
+  }
+
+  /// A bound stays one that is written if it becomes `Object?`.
+  TypeId _bound(TypeId bound, int depth) {
+    final own = of(bound, depth);
+    return own == types.unbounded && own != bound
+        ? types.twiceNullable(own)
+        : own;
   }
 
   bool concerns(TypeId type, int depth);

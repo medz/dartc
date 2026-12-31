@@ -123,6 +123,9 @@ final class Types() {
   TypeId twiceNullable(TypeId nullable) =>
       _intern(.nullable, nullable.index, const []);
 
+  /// The bound of a type parameter without one, once a program has `Object`.
+  TypeId unbounded = TypeId.none;
+
   void setBound(VariableId variable, TypeId bound) =>
       _bounds[variable.index] = bound;
 

@@ -7,7 +7,9 @@ import 'upper_bounds.dart';
 
 /// All that can be asked about types.
 final class Algebra(final Types types, final Hierarchy classes) {
-  late final objectOrNull = types.nullable(types.interface(classes.object));
+  late final objectOrNull = types.unbounded = types.nullable(
+    types.interface(classes.object),
+  );
   late final subtypes = Subtypes(types, classes);
   late final canonical = Canonical(types, classes, subtypes);
   late final closures = Closures(
