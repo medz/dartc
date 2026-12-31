@@ -169,6 +169,30 @@ void workerCallback(Pointer<Int64> out) {
   }).then((value) => out.value = value);
 }
 
+void _busy(SendPort started) {
+  started.send(null);
+  for (var i = 1; i != 0; i = i * 3 | 1) {}
+}
+
+// The call only returns if the worker's loop looks for the end.
+@Export<Void Function(Pointer<Int64>)>(symbol: 'kill_busy')
+void killBusy(Pointer<Int64> out) {
+  unawaited(_killBusy(out));
+}
+
+Future<void> _killBusy(Pointer<Int64> out) async {
+  final started = ReceivePort(), over = ReceivePort();
+  final worker = await Isolate.spawn(
+    _busy,
+    started.sendPort,
+    onExit: over.sendPort,
+  );
+  await started.first;
+  worker.kill(priority: Isolate.immediate);
+  await over.first;
+  out.value = 1;
+}
+
 void _fail(int _) => throw StateError('failed');
 
 @Export<Void Function(Pointer<Int64>)>()

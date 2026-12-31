@@ -8,4 +8,5 @@ run error: -1
 parallel: 2
 callback: 7
 worker callback: 142
+killed: 1
 exit: 7

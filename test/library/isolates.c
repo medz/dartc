@@ -54,6 +54,8 @@ int main(void) {
   close_step();
   worker_callback(&value);
   printf("worker callback: %" PRId64 "\n", value);
+  kill_busy(&value);
+  printf("killed: %" PRId64 "\n", value);
   lifecycle(&value);
   printf("exit: %" PRId64 "\n", value);
   end_root();

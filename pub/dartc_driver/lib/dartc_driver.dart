@@ -301,6 +301,9 @@ final class ObjectPlan({
     final roots = [..._exports.keys, ?_front.libraryCleanup];
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
+    if (_front.startsIsolates && bodies.values.any(_interrupts)) {
+      _pollInterrupts(bodies);
+    }
     final (:turns, :threads) = _callbacks(bodies);
     _complete(bodies, roots);
     _code._take(_front);
