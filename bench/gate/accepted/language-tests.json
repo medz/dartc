@@ -2,7 +2,7 @@
   "why": "The language tests of the Dart SDK, judged by the specification, showed legal programs that were refused or ran wrong and wrong ones that built: calls that noSuchMethod answers, constructors that redirect, objects with a generic method `call`, selectors behind names without a class, the types of mixins, assignments in guards and defaults that are not constant. A build of a medium program takes 0.09% more instructions for the longer front, and earlier changes had used up what it may rise since the release.",
   "fixes": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3361-L3492",
   "bytes": {
-    "dartc": 3272
+    "dartc": 3848
   },
   "instructions": {
     "build medium": 2000000
