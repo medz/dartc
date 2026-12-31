@@ -5,12 +5,12 @@ import 'package:dartc/compiler.dart';
 import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
-import 'release.dart' show writeRelease;
+import 'release.dart' show archive, writeRelease;
 import 'seed.dart';
 
 const _usage = '''
 Usage: dartc-build --checkout=<path> [--with=<dartc>]
-       [--release[=<target>]] [--for-tests] [--stress=<chunks>]
+       [--release[=<target>]] [--library] [--for-tests] [--stress=<chunks>]
        [--shares=types|records|all] [output]
 
 Builds dartc with the given dartc, as one program that needs no other files,
@@ -32,8 +32,12 @@ of type arguments: the functions do for all types, the records of numbers have
 none of their own, or both. That is a test of what few programs need.
 
 With --release, it archives the compiler for every target that runs it, or for
-the given one: build/standalone/<target>/dartc, and
-build/standalone/dartc-<target>.tar.xz, .gz and .json.''';
+the given one, and the library for C: build/standalone/<target>/,
+build/standalone/dartc-<target>.tar.xz, .gz and .json, and
+build/standalone/libdartc-<target>.tar.xz.
+
+With --library, it only builds the library for this machine, in
+build/standalone/<target>/.''';
 
 Future<void> main(List<String> arguments) async {
   List<String> values(String option) => [
@@ -49,7 +53,10 @@ Future<void> main(List<String> arguments) async {
           .where((host) => host.label == name.replaceAll('-', '_'))
           .firstOrNull,
   ];
-  final options = arguments.where((a) => a.startsWith('--release')).length;
+  final asLibrary = arguments.contains('--library');
+  final options =
+      arguments.where((a) => a.startsWith('--release')).length +
+      (asLibrary ? 1 : 0);
   final forTests = arguments.contains('--for-tests');
   final stresses = values('--stress='), shares = values('--shares=');
   final rest = [
@@ -61,7 +68,7 @@ Future<void> main(List<String> arguments) async {
       checkouts.single.isEmpty ||
       seeds.firstOrNull == '' ||
       options > 1 ||
-      options == 1 && releases.isEmpty ||
+      options == 1 && releases.isEmpty && !asLibrary ||
       (forTests || stresses.isNotEmpty || shares.isNotEmpty) && options > 0 ||
       !const {'', 'types', 'records', 'all'}.contains(shares.join()) ||
       [seeds, stresses, rest].any((given) => given.length > 1) ||
@@ -105,8 +112,13 @@ Future<void> main(List<String> arguments) async {
     for (final what in shares) '-Ddartc.shares=$what',
     ...['-o', output],
   ]);
-  if (releases.isNotEmpty) {
-    await _writeReleases(releases, File(output).absolute.path, command);
+  if (options == 0) return;
+  final built = File(output).absolute.path;
+  final library = _writeLibraryEntry(libraries);
+  if (asLibrary) {
+    await _buildLibraries(built, library, hostTarget!);
+  } else {
+    await _writeReleases(releases, built, command, library);
   }
 }
 
@@ -122,11 +134,12 @@ List<String> get _definitions {
 String _programName(Target? host) =>
     host?.system == .windows ? 'dartc.exe' : 'dartc';
 
-/// Builds the compiler with [compiler] for each of [targets].
+/// Builds the compiler and its library with [compiler] for each of [targets].
 Future<void> _writeReleases(
   List<Target> targets,
   String compiler,
   File command,
+  File library,
 ) async {
   for (final target in targets) {
     final label = target.label;
@@ -148,7 +161,53 @@ Future<void> _writeReleases(
       File(executable),
       File('build/standalone/dartc-$label.tar.xz'),
     );
+    await archive([
+      ...await _buildLibraries(compiler, library, target),
+      for (final path in [
+        'tool/library/dartc.h',
+        'tool/library/example.c',
+        'LICENSE',
+      ])
+        File(path),
+    ], File('build/standalone/libdartc-$label.tar.xz'));
   }
+}
+
+/// Builds [library] for [target] with [compiler], in every form that C links.
+Future<List<File>> _buildLibraries(
+  String compiler,
+  File library,
+  Target target,
+) async {
+  final directory = 'build/standalone/${target.label}';
+  Directory(directory).createSync(recursive: true);
+  final isMac = target.system == .macos, isWindows = target.system == .windows;
+  final names = {
+    LibraryKind.shared: isWindows
+        ? 'dartc.dll'
+        : isMac
+        ? 'libdartc.dylib'
+        : 'libdartc.so',
+    LibraryKind.static: isWindows ? 'dartc-static.lib' : 'libdartc.a',
+    LibraryKind.object: isWindows ? 'dartc.obj' : 'dartc.o',
+  };
+  for (final MapEntry(key: kind, value: name) in names.entries) {
+    await _compile(
+      [compiler],
+      [
+        ...['build', library.path, ..._definitions],
+        // Each thread of a host compiles for itself, with isolates that help.
+        ...['--isolate-per-thread', '-Ddartc.isolates=true'],
+        ...['--emit=${kind.name}', '--target=${target.label}'],
+        if (kind == .shared && isMac) '--install-name=@rpath/$name',
+        ...['-o', '$directory/$name'],
+      ],
+    );
+  }
+  return [
+    for (final name in [...names.values, if (isWindows) 'dartc.lib'])
+      File('$directory/$name'),
+  ];
 }
 
 /// Runs the command [compiler] with [arguments] and tells how long it took
@@ -223,6 +282,35 @@ ${forTests ? _answering : ''}
   await stderr.flush();
   exit(code);
 }
+''');
+
+/// Writes the entry point of the library for C, which holds [libraries].
+File _writeLibraryEntry(String libraries) => _writeEntry('library', '''
+import 'dart:ffi';
+import 'package:dartc/ffi.dart';
+import 'package:dartc_command/library.dart';
+import 'package:dartc_sources/dartc_sources.dart';
+
+$libraries
+
+StandardLibraries _given() => _libraries;
+
+@Export<
+  Void Function(
+    Int32,
+    Pointer<Pointer<Uint8>>,
+    Pointer<NativeFunction<HostWrite>>,
+    Pointer<Void>,
+    Pointer<Int32>,
+  )
+>(symbol: 'dartc_run')
+void run(
+  int count,
+  Pointer<Pointer<Uint8>> arguments,
+  Pointer<NativeFunction<HostWrite>> write,
+  Pointer<Void> context,
+  Pointer<Int32> exitCode,
+) => runForHost(count, arguments, write, context, exitCode, _given);
 ''');
 
 const _answering = '''

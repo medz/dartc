@@ -357,6 +357,25 @@ On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with 
 
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
 
+### The compiler as a library
+
+A program can compile Dart without starting `dartc`. Each
+[release](https://github.com/medz/dartc/releases/latest) has
+`libdartc-<system>_<processor>.tar.xz` with dartc as an object, a static and a
+shared library, the header `dartc.h` and an example in C. It has one function,
+which takes the arguments of `dartc build` or `dartc check`:
+
+```c
+const char *arguments[] = {"build", "main.dart", "-o", "main"};
+int32_t exit_code;
+dartc_run(4, arguments, print, NULL, &exit_code);
+```
+
+Several threads can call it at once. The library needs no Dart SDK and no other
+file, and on Linux a system with glibc. For other commands, or to be able to
+stop a compilation, start the program `dartc`.
+[What the library needs of your process](tool/library/dartc.h)
+
 ### The cache
 
 A build records which packages of others it found no errors in, and later builds do not check them again. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.

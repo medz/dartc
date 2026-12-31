@@ -2,10 +2,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler.dart' show LibraryKind;
+import 'package:dartc_packages/dartc_packages.dart' show stagedFor;
 
 /// Publish a complete file only after the last write and chmod succeed.
 final class _Output(final String path) {
-  final file = File('$path.tmp-$pid');
+  final file = stagedFor(path);
 
   void publish(bool executable) {
     // The name alone tells it on Windows.
@@ -73,8 +74,9 @@ void writeProgram(Uint8List program, String output) =>
 
 /// Lets everyone who can read [file] run it.
 void _makeExecutable(File file) {
-  final run = Process.runSync('chmod', ['+x', file.absolute.path]);
-  if (run.exitCode != 0) {
+  Process.runSync('chmod', ['+x', file.absolute.path]);
+  // A host that ignores the end of its children hides the exit code.
+  if (file.statSync().mode & 0x40 == 0) {
     throw FileSystemException('Cannot be made executable', file.path);
   }
 }
