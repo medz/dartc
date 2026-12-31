@@ -120,7 +120,7 @@ enum Option(
   isolatePerThread(
     '--isolate-per-thread',
     _builds,
-    'Give each thread that calls a library an isolate of its own,\n'
+    'Give each thread that calls a library its own isolate,\n'
         'so that they run at the same time and share no variables.',
   ),
   installName(

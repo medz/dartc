@@ -450,6 +450,7 @@ void _requests() {
     'define': <String, String>{},
     'enableAsserts': false,
     'collectsAlways': false,
+    'isolatePerThread': false,
     'symbols': false,
     'threads': null,
   };
