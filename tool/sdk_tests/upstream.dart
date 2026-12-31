@@ -80,10 +80,11 @@ final class Checkout(final String root, final String release) {
   /// The packages of this repository and those that the tests import.
   String get packages => '$root/packages.json';
 
-  /// Fetches the files. What a checkout of the same release holds is kept.
+  /// Fetches the files. A checkout of the same ones is kept.
   void fetch() {
-    final fetched = File('$root/release');
-    if (fetched.existsSync() && fetched.readAsStringSync() == release) return;
+    final fetched = File('$root/fetched');
+    final wanted = [release, ...areas, ..._packages].join('\n');
+    if (fetched.existsSync() && fetched.readAsStringSync() == wanted) return;
     if (Directory(root).existsSync()) {
       Directory(root).deleteSync(recursive: true);
     }
@@ -107,7 +108,7 @@ final class Checkout(final String root, final String release) {
     _git(['checkout', '--quiet'], root);
     _writePackages();
     _renewKeys();
-    fetched.writeAsStringSync(release);
+    fetched.writeAsStringSync(wanted);
   }
 
   void _writePackages() {
