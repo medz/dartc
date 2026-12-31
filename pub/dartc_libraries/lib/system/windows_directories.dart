@@ -1,10 +1,15 @@
 part of 'system.dart';
 
 int _removeWindowsFile(Bytes path) {
+  const isReadOnly = 1;
   const isDirectory = 0x10;
   const isLink = 0x400;
   final name = _widePath(path);
   final attributes = _fileAttributes(addressOf(name));
+  // Git leaves such files, which other systems let their owner delete.
+  if (attributes != 0xffffffff && attributes & isReadOnly != 0) {
+    _setFileAttributes(addressOf(name), attributes ^ isReadOnly);
+  }
   // A link to a directory counts as one.
   const linkToDirectory = isDirectory | isLink;
   return _called(
