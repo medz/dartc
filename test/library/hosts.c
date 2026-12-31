@@ -79,6 +79,20 @@ static void *call_local(void *_) {
   return NULL;
 }
 
+static void *make_local(void *_) {
+  next();
+  local = callback();
+  return NULL;
+}
+
+// Has one of its own, but calls that of the thread that ended.
+static void *call_late(void *_) {
+  Function *late = local;
+  make_local(NULL);
+  late(1);
+  return NULL;
+}
+
 static void *call_long(void *_) {
   while (1) {
     next();
@@ -113,6 +127,11 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 4; i++) pthread_create(&threads[i], NULL, call_long, 0);
     while (entered < 100) sched_yield();
     exit(7);
+  }
+  if (argc == 4) {
+    run(1, make_local);
+    run(1, call_late);
+    return 0;
   }
   if (OWN) {
     run(THREADS, count);

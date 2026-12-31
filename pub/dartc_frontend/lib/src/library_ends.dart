@@ -50,7 +50,9 @@ extension on LibraryMir {
   /// Whether an isolate can have anything open when its thread ends.
   bool get _opensAny =>
       eventLoop != null ||
-      variables.values.any((v) => v._variable.name == '_openTable');
+      variables.values.any(
+        (v) => const {'_openTable', '_ownPages'}.contains(v._variable.name),
+      );
 
   /// Adds what C enters besides the [exports] to [roots]: the event loop if
   /// something needs it, and what looks for the end of the isolate if it can

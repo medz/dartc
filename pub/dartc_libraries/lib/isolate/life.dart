@@ -143,6 +143,7 @@ final class _Life._(
     _LastWord.free(_lastWords);
     _LastWord.free(_errorWords);
     closeMailbox();
+    if (isLibrary && !_isMain) leaveTrampolines();
     if (isLibrary && _isMain) _leaveLibrary();
     endIsolate();
   }
@@ -193,7 +194,10 @@ void _endHost(int last) {
     onUndelivered ??= _refuse;
     closeRootMailbox();
   }
-  if (last != 0) freeMailboxes();
+  leaveTrampolines();
+  if (last == 0) return;
+  freeMailboxes();
+  freeTrampolines();
 }
 
 /// Has the calls of a library wait for the thread of this worker before they
