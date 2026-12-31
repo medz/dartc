@@ -98,3 +98,85 @@ extension type const Address(int value) {
     }
   }
 }
+
+/// Memory that all goes back at once.
+///
+/// This is for many small pieces that are done with together: to take one costs
+/// a few instructions, and none goes back alone. Nothing is checked, as for an
+/// [Address]. What it gave is gone after [close], also where a list of
+/// `dart:ffi` still shows it. One thread at a time may use it.
+///
+/// `package:ffi` has another class of this name, so hide one of them where both
+/// are imported. While a program runs this is a number, and `is Arena` is true
+/// for any.
+extension type const Arena._(Address _state) {
+  // The first chunk starts with where the next piece goes, the end of the chunk
+  // for that, the last chunk and the size of the next one. Each later chunk
+  // starts with the one before it, and its pieces come after 16 bytes.
+  static const _first = 1 << 16, _largest = 1 << 22;
+  static const _end = 8, _last = 16, _size = 24, _pieces = 32;
+
+  static const zero = Arena._(.zero);
+
+  /// One without a piece. Throws an [OutOfMemoryError] if there is no memory.
+  static Arena open() {
+    final arena = tryOpen();
+    return arena == zero ? throw OutOfMemoryError() : arena;
+  }
+
+  /// Like [open], but gives [zero] instead of throwing.
+  static Arena tryOpen() {
+    final state = Address.tryAllocate(_first);
+    if (state == .zero) return zero;
+    state.int64 = state.value + _pieces;
+    (state + _end).int64 = state.value + _first;
+    (state + _last).int64 = state.value;
+    (state + _size).int64 = 2 * _first;
+    return Arena._(state);
+  }
+
+  /// The address of [bytes] bytes, a multiple of eight, which stay until
+  /// [close]. They hold anything. No bytes may have the address of the next
+  /// piece. Throws an [OutOfMemoryError] if there are not so many, after which
+  /// the arena goes on as before.
+  Address allocate(int bytes) {
+    final at = tryAllocate(bytes);
+    return at == .zero ? throw OutOfMemoryError() : at;
+  }
+
+  /// Like [allocate], but gives [Address.zero] instead of throwing.
+  Address tryAllocate(int bytes) {
+    final at = _state.int64;
+    if (bytes < 0 || bytes > (_state + _end).int64 - at) return _grow(bytes);
+    _state.int64 = at + (bytes + 7 & -8);
+    return Address(at);
+  }
+
+  /// A large piece has a chunk of its own, so that the rest of the last one
+  /// stays in use.
+  Address _grow(int bytes) {
+    if (bytes < 0) return .zero;
+    final size = (_state + _size).int64, isLarge = bytes > size >> 2;
+    final chunk = Address.tryAllocate(isLarge ? bytes + 16 : size);
+    if (chunk == .zero) return .zero;
+    chunk.int64 = (_state + _last).int64;
+    (_state + _last).int64 = chunk.value;
+    if (!isLarge) {
+      _state.int64 = chunk.value + 16 + (bytes + 7 & -8);
+      (_state + _end).int64 = chunk.value + size;
+      if (size < _largest) (_state + _size).int64 = 2 * size;
+    }
+    return chunk + 16;
+  }
+
+  /// Gives back all pieces and the arena itself, once.
+  void close() {
+    var chunk = Address((_state + _last).int64);
+    while (chunk != _state) {
+      final before = Address(chunk.int64);
+      chunk.free();
+      chunk = before;
+    }
+    _state.free();
+  }
+}

@@ -78,5 +78,12 @@ Future<void> main() async {
   final at = Address(given);
   print((at.uint8, (at + (1 << 20) - 8).int64 == 0x0707070707070707));
   at.free();
+  final arena = await Isolate.run(() {
+    final arena = Arena.open();
+    arena.allocate(8).int64 = 5;
+    return arena;
+  });
+  await Isolate.run(() => arena.allocate(1 << 20).int64 = 6);
+  arena.close();
   all.free();
 }
