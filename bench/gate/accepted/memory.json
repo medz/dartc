@@ -1,0 +1,7 @@
+{
+  "why": "dartc brings dartc:memory, with its source. The programs that the gate measures are the same.",
+  "fixes": "dartc:memory, 1140 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 1140
+  }
+}
