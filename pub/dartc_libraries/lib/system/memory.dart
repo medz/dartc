@@ -343,14 +343,16 @@ void freeTrampolines() {
 }
 
 Never _abort() {
-  if (isDarwin) {
-    _abortProcess();
-  } else if (isWindows) {
-    // What `abort` of C ends with.
-    _exitProcess(3);
-  } else {
-    const aborted = 6;
-    systemCall(_Call.kill, systemCall(_Call.processId), aborted);
+  const aborted = 6, killed = 9;
+  // A handler of the program for the first signal can return.
+  for (var signal = aborted; ; signal = killed) {
+    if (isDarwin) {
+      _abortProcess();
+    } else if (isWindows) {
+      // What `abort` of C ends with.
+      _exitAtOnce(3);
+    } else {
+      systemCall(_Call.kill, systemCall(_Call.processId), signal);
+    }
   }
-  throw StateError('The process goes on after a signal to abort.');
 }

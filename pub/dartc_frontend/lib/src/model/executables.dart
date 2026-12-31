@@ -192,6 +192,11 @@ final class LocalFunctionElement(
   @override
   LibraryElement get library => source.library;
   @override
+  List<Constant> get annotations => [
+    if (_tree.annotations(node) case final list when list != .none)
+      for (final annotation in source.all(list)) source.constant(annotation),
+  ];
+  @override
   Element get enclosingElement => owner;
   @override
   bool get isStatic => false;

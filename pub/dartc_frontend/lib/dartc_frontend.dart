@@ -85,6 +85,7 @@ part 'src/dispatch.dart';
 part 'src/families.dart';
 part 'src/features.dart';
 part 'src/handover.dart';
+part 'src/heapless.dart';
 part 'src/known_flags.dart';
 part 'src/interfaces.dart';
 part 'src/runtime_calls.dart';
@@ -209,7 +210,7 @@ final class LibraryMir(
   final entries =
       <
         Declaration,
-        ({ForeignPrototype prototype, EntryIsolate isolate, bool forThreads})
+        ({ForeignPrototype prototype, EntryIsolate isolate, Heapless? heapless})
       >{};
 
   /// Whether C enters the program by its exports.

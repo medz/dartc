@@ -38,7 +38,7 @@ extension on _Builder {
 
   /// Defines what C enters for a function of the type [native]. With
   /// [hasContext] the last value that [emit] gets is the address of the words
-  /// that belong to the callback. A function [forThreads] uses nothing that
+  /// that belong to the callback. A [heapless] function uses nothing that
   /// belongs to an isolate, and any other one of a library takes its turn among
   /// the exports.
   Declaration _entry(
@@ -46,7 +46,7 @@ extension on _Builder {
     FunctionType native, {
     required bool hasContext,
     EntryIsolate isolate = .current,
-    bool forThreads = false,
+    Heapless? heapless,
     required void Function(_Builder, FunctionType, List<_Typed>) emit,
   }) {
     final type = _calledFromC(native);
@@ -59,7 +59,7 @@ extension on _Builder {
     sources.entries[id] = (
       prototype: hasContext ? prototype.withContext() : prototype,
       isolate: isolate,
-      forThreads: forThreads,
+      heapless: heapless,
     );
     final kinds = [
       for (final p in type.formalParameters) _fromCKind(p.type),
@@ -272,11 +272,11 @@ extension on _Builder {
     FunctionType native,
     _Typed function,
     EntryIsolate isolate, {
-    bool forThreads = false,
+    Heapless? heapless,
   }) {
     final target = (function.kind as _Functions).targets.single;
     // What serves these belongs to a command.
-    if (sources.isLibrary && !forThreads) throw const _OutsideSlice();
+    if (sources.isLibrary && heapless == null) throw const _OutsideSlice();
     if (isolate == .fresh) sources.startsIsolates = true;
     if (isolate == .ofThread) sources.servesHandles = true;
     final Declaration(:library, :name) = target.routine.declaration;
@@ -285,7 +285,7 @@ extension on _Builder {
       native,
       hasContext: false,
       isolate: isolate,
-      forThreads: forThreads,
+      heapless: heapless,
       emit: (f, type, words) {
         final result = f._callFunction(
           f._functionObject(target, target.arguments, const []),
@@ -322,7 +322,7 @@ extension on _Builder {
     'send',
     native,
     hasContext: true,
-    forThreads: true,
+    heapless: .inThread,
     emit: (f, type, words) {
       // A handle belongs to the thread that made it.
       if (type.returnType is! VoidType ||

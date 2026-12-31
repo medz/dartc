@@ -17,6 +17,7 @@ extension _BindingPlan on ObjectPlan {
         ..._front.lazy.keys,
         ..._front.failures.keys,
         ..._front.entries.keys,
+        ..._code._heapless,
       },
       home: (id) => features?[id],
     );
@@ -28,6 +29,9 @@ extension _BindingPlan on ObjectPlan {
     Iterable<Declaration> roots, {
     Declaration? start,
   }) {
+    _code
+      .._heapless = _heaplessFunctions(_functions, _front)
+      .._marked = {..._front.heapless.keys};
     final throws = Throws(_united(roots));
     _functions.clear();
     final candidates = _reachable(

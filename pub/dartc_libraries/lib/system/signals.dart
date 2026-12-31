@@ -86,20 +86,23 @@ const _nextSignal = 32;
 const _signalBefore = 40;
 const _signalBytes = 72;
 
+/// Makes the list if this is the first to wait for a signal.
+void _makeSignalList() {
+  if (loadShared(_signalList) != 0) return;
+  final list = keepMemory(_signalListBytes);
+  store64(
+    list + _signalEnd,
+    codeForThreads<Void Function(IntPtr, IntPtr)>(_closePosixSignals),
+  );
+  // Another isolate can be first. Its list counts.
+  compareExchange(_signalList, 0, list);
+}
+
 /// Where the list starts, with the lock taken for [waiter]. An isolate whose
 /// stack ends while it has the lock still has it when it ends its waits, and
 /// finds a list that is whole: nothing between two writes to it makes an
 /// object.
 int _lockSignals(int waiter) {
-  if (loadShared(_signalList) == 0) {
-    final list = keepMemory(_signalListBytes);
-    store64(
-      list + _signalEnd,
-      codeForThreads<Void Function(IntPtr, IntPtr)>(_closePosixSignals),
-    );
-    // Another isolate can be first. Its list counts.
-    compareExchange(_signalList, 0, list);
-  }
   final list = loadShared(_signalList);
   while (true) {
     final holder = compareExchange(list + _signalLock, 0, waiter);
@@ -118,10 +121,11 @@ int _openPosixSignal(int signal) {
   final action = Bytes(32), mask = Bytes(8)..set64(0, 1 << signal - 1);
   if (!isDarwin) {
     action
-      ..set64(0, codeForThreads<Void Function(Int32)>(_onLinuxSignal))
+      ..set64(0, codeForSignals<Void Function(Int32)>(_onLinuxSignal))
       ..set64(8, restarts | onSignalStack | hasReturn)
       ..set64(16, signalReturn());
   }
+  _makeSignalList();
   final list = _lockSignals(waiter);
   var entry = loadInt64(list);
   while (entry != 0 &&

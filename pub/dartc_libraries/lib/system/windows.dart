@@ -228,6 +228,10 @@ external int _currentProcessId();
 @Native<Void Function(Uint32)>(symbol: 'ExitProcess')
 external void _exitProcess(int status);
 
+/// The same from any thread, also one that belongs to no isolate.
+@Native<Void Function(Uint32)>(symbol: 'ExitProcess', isLeaf: true)
+external void _exitAtOnce(int status);
+
 @Native<IntPtr Function()>(symbol: 'GetEnvironmentStringsW', isLeaf: true)
 external int _environmentStrings();
 

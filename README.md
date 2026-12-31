@@ -380,6 +380,10 @@ Future<void> main() async {
 An `Arena` is for many small pieces that are done with together. It gives each
 with `allocate`, and takes all of them back with `close`.
 
+`@heapless` before a function says that it gets by with such memory and with
+numbers. dartc then refuses to compile it where it, or anything that it calls,
+makes or uses an object.
+
 Nothing is checked, as for a pointer of C: a wrong address can end the process or
 change other values. Like `package:dartc/ffi.dart`, it is a library that dartc
 brings itself, `dartc:memory`. With the official `dart`, it works through

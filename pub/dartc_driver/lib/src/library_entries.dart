@@ -25,7 +25,7 @@ extension on ObjectPlan {
     final threads = <Declaration, CEntry>{};
     for (final MapEntry(:key, :value) in _front.entries.entries) {
       if (!bodies.containsKey(key)) continue;
-      value.forThreads
+      value.heapless != null
           ? threads[key] = _unordered(value.prototype)
           : turns[key] = value.prototype;
     }
@@ -37,7 +37,7 @@ extension on ObjectPlan {
     if (_front.eventLoop == null) return;
     for (final MapEntry(key: id, :value) in _front.entries.entries) {
       final body = _functions[id];
-      if (value.forThreads || body == null) continue;
+      if (value.heapless != null || body == null) continue;
       final inner = Declaration(library: id.library, name: '${id.name}.body');
       _functions[inner] = MirFunction(
         inner,

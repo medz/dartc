@@ -4,6 +4,38 @@ library;
 
 import 'package:dartc_libraries/primitives.dart' as machine;
 
+/// Has the compiler make sure that a function does without the heap where it does
+/// not fail: neither it nor what it calls makes or uses an object, reads or
+/// writes a variable, or calls what only a run tells. An error says which call
+/// leads to what is wrong.
+///
+/// A path that has to throw is not looked at. So `a % b` and [Address.allocate]
+/// are fine, and throw as they do elsewhere.
+///
+/// Only numbers, booleans, an [Address] and records of these can go in and out.
+/// Functions of C have to be leaves. A method needs a type that is no class, as
+/// an extension type is.
+///
+/// An isolate that is killed meanwhile ends only once the function returns. The
+/// same goes for what it calls, whoever else calls that too.
+///
+/// ```dart
+/// @heapless
+/// int sum(Address from, int count) {
+///   var sum = 0;
+///   for (var i = 0; i < count; i++) {
+///     sum += (from + i * 8).int64;
+///   }
+///   return sum;
+/// }
+/// ```
+///
+/// Another compiler than dartc checks none of this. Nor does dartc in a function
+/// that the program never uses.
+const heapless = _Heapless();
+
+final class const _Heapless();
+
 /// The address of a byte of memory that no collector looks after.
 ///
 /// Nothing is checked, as for a pointer of C. To use memory that was given back

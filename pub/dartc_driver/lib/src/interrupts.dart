@@ -18,11 +18,14 @@ bool _interrupts(MirFunction body) => _hasOp(
 /// another isolate ends this one: in each round of a loop, and each time that
 /// functions lead back to themselves. Of the libraries, only loops over what an
 /// iterator gives do, since a program's own can go on for ever. Without all these
-/// code comes to an end.
-void _pollInterrupts(Map<Declaration, MirFunction> bodies) {
+/// code comes to an end. The [heapless] functions go on until they return.
+void _pollInterrupts(
+  Map<Declaration, MirFunction> bodies,
+  Set<Declaration> heapless,
+) {
   final entered = _repeated(bodies), short = _Short(bodies);
   bodies.updateAll((id, body) {
-    if (TableOp.of(body) != null) return body;
+    if (TableOp.of(body) != null || heapless.contains(id)) return body;
     final isOfProgram = _isOfProgram(id);
     final polled = {
       for (final MapEntry(key: header, value: blocks)

@@ -42,6 +42,9 @@ final class _Emitting({
   required final bool divides,
   required final bool dividesMoves,
   required final Set<Declaration> onThreads,
+
+  /// The functions that threads without an isolate can run.
+  required final Set<Declaration> heapless,
 });
 
 /// How the bodies of one program become machine code. It has nothing else of
@@ -74,6 +77,14 @@ final class _Emission(
     final name = _program.exports?.service(id) ?? _serviceSymbol(id);
     imports.add(name);
     return name;
+  }
+
+  /// As [symbol] for a function that no other thread helps.
+  String _alone(Declaration id) {
+    if (id != moveBytes) return symbol(id);
+    if (transferFor(_program.target) case final own?) return own.symbol;
+    imports.add(id.name);
+    return id.name;
   }
 
   /// Whether the loops of [body] are yet to be settled.
@@ -134,11 +145,13 @@ final class _Emission(
   List<Fragment> emit(LirFunction lir) {
     if (_program.arities case final arities?) verifyLir(lir, arities);
     _grant?.inspect(lir);
+    final isHeapless = _program.heapless.contains(lir.declaration);
+    assert(!isHeapless || _staysHeapless(lir, _program.heapless));
     return emitProgramFunction(
       _program.target,
       lir,
       symbol(lir.declaration),
-      symbol,
+      isHeapless && transfers ? _alone : symbol,
       isolated: _program.isolated,
       hostLinked: _program.hostLinked,
     );

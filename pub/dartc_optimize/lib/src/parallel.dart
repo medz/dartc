@@ -12,6 +12,9 @@ final class ParallelCalls({
   required final int minimumIterations,
   required final int stackBytes,
   required final int maxValues,
+
+  /// The functions that do all of their work on the thread that calls them.
+  final Set<Declaration> alone = const {},
 }) {
   /// [work] is the callee-first result of [scalarWork] on [bodies]. Once
   /// a function starts workers, neither it nor its callers can be workers.
@@ -26,7 +29,8 @@ final class ParallelCalls({
       final body = bodies[id]!;
       final next = _schedule(body, ready, scheduled);
       scheduled[id] = next;
-      if (identical(next, body) &&
+      if (!alone.contains(id) &&
+          identical(next, body) &&
           bounds.stackBytes <= stackBytes &&
           body.callees.every((d) => d == id || ready.containsKey(d))) {
         ready[id] = bounds;
@@ -47,7 +51,10 @@ final class ParallelCalls({
     Map<Declaration, ScalarWork> work,
     Map<Declaration, MirFunction> scheduled,
   ) {
-    if (!body.callees.any(work.containsKey)) return body;
+    if (alone.contains(body.declaration) ||
+        !body.callees.any(work.containsKey)) {
+      return body;
+    }
     final plan = _Groups(this, body, work);
     final blocks = body.blocks.map(plan.block).toList();
     if (plan.batches.isEmpty) return body;

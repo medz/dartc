@@ -57,6 +57,20 @@ final class Features(
 Declaration guardOf(Declaration body) =>
     Declaration(library: body.library, name: '${body.name}.guarded');
 
+/// Where a function runs that has to do without the heap, from where it may use
+/// most to where it may use least.
+enum Heapless() {
+  /// In an isolate or in a thread without one. What fails there throws or ends
+  /// the process, so a path that has to throw may use the heap.
+  anywhere,
+
+  /// In a thread that has no isolate, where nothing can throw.
+  inThread,
+
+  /// Between any two instructions of a thread, which can have any lock.
+  inSignal,
+}
+
 /// What later phases ask about a program besides its functions.
 final class ProgramFacts({
   /// The function that the process enters, or null for a C library.
@@ -72,9 +86,20 @@ final class ProgramFacts({
   /// How C calls the functions that it gets the addresses of.
   required final Map<
     Declaration,
-    ({ForeignPrototype prototype, EntryIsolate isolate, bool forThreads})
+    ({ForeignPrototype prototype, EntryIsolate isolate, Heapless? heapless})
   >
   entries,
+
+  /// The functions of the program that its source marks as heapless, and why one
+  /// cannot be.
+  required final Map<Declaration, String?> heapless,
+
+  /// The name of each function and where it is, if any is [heapless].
+  required final Map<
+    Declaration,
+    ({String name, ({String path, int line, int column}) at})
+  >
+  places,
 
   /// The constants by their symbols.
   required final Map<String, ConstantData> constants,
