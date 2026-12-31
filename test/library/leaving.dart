@@ -3,7 +3,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 typedef Visit = Int32 Function(Int32);
 

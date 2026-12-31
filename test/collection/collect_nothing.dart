@@ -1,5 +1,5 @@
 import '../support/no_collector.dart'
-    if (dart.library.dartc.collector) 'dart:dartc.collector';
+    if (dartc.library.collector) 'dartc:collector';
 
 /// Asks for a collection in a program that has no heap.
 void main() {

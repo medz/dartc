@@ -1,5 +1,5 @@
 import '../support/no_collector.dart'
-    if (dart.library.dartc.collector) 'dart:dartc.collector';
+    if (dartc.library.collector) 'dartc:collector';
 
 /// What only a full collection frees: it has outlived many others.
 List<Object>? _old;
@@ -26,7 +26,7 @@ void _go(int calls) {
 }
 
 void main() {
-  print(const bool.fromEnvironment('dart.library.dartc.collector'));
+  print(const bool.fromEnvironment('dartc.library.collector'));
   final weak = _grow(3);
   _old = null;
   collectNext();

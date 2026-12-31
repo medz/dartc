@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 typedef Visit = Int32 Function(Int32);
 typedef Callback = Pointer<NativeFunction<Visit>>;

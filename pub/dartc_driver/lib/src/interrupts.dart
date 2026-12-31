@@ -87,7 +87,7 @@ bool _iterates(Declaration id, MirFunction body, Set<BlockId> loop) =>
           ),
         ));
 
-final _iterating = RegExp(r'^dart:(core|collection|dartc\.iterables)');
+final _iterating = RegExp(r'^(dart:(core|collection)|dartc:_iterables)');
 final _next = RegExp('moveNext|advance');
 final _ofIterables = RegExp(r'^Iterable\.|moveNext|advance');
 

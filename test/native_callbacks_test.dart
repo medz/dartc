@@ -75,6 +75,39 @@ void main() {
     });
   }
 
+  test('a library exports what dartc:ffi marks', () async {
+    final file = File('$work/exports.dart');
+    Future<String> headerOf(String library) async {
+      file.writeAsStringSync('''
+import 'dart:ffi';
+import '$library';
+@Export<Int32 Function()>()
+int answer() => 42;
+''');
+      final built = await buildLibrary(
+        file.path,
+        .static,
+        CompileOptions(target: target),
+        name: 'exports',
+      );
+      return built.header;
+    }
+
+    expect(await headerOf('dartc:ffi'), contains('int32_t answer(void)'));
+    // It has only the name.
+    File('$work/other.dart').writeAsStringSync('class const Export<T>();');
+    await expectLater(
+      headerOf('other.dart'),
+      throwsA(
+        isA<CompileFailure>().having(
+          (e) => '$e',
+          'what to write',
+          contains('package:dartc/ffi.dart'),
+        ),
+      ),
+    );
+  });
+
   // Its function may run while the program runs, and then sees only fields
   // that every isolate shares. The program has none. Code that nothing reaches
   // is not built, so it needs no callback either.
