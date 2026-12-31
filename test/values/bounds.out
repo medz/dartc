@@ -1,0 +1,21 @@
+-9223372036854775808: other true false false false false
+-9223372036854775760: other true false false false false
+-4294967247: other false false false false false
+-6: other false false false false false
+-5: other false false false true false
+-4: small false false false true false
+0: small false false true true false
+4: small false false true true false
+5: other false false false false false
+47: other false false false false false
+48: digit false false false false false
+57: digit false false false false false
+58: other false false false false false
+64: other false false false false false
+65: letter false false false false false
+90: letter false false false false false
+91: other false false false false false
+4294967345: other false false false false false
+9223372036854775807: other true false false false false
+[-1, -2, 9]
+[4, 2, 0]

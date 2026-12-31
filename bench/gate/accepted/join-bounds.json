@@ -1,0 +1,7 @@
+{
+  "why": "Two tests of a number against the ends of a range become one. dartc holds the code that finds them, which takes more than it saves there. Medium gets smaller code, but a table before it grows by more.",
+  "bytes": {
+    "dartc": 1296,
+    "medium": 16
+  }
+}

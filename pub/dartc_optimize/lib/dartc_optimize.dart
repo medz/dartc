@@ -13,6 +13,7 @@ part 'src/bit_sums.dart';
 part 'src/bit_values.dart';
 part 'src/bit_widths.dart';
 part 'src/bodies.dart';
+part 'src/bounds.dart';
 part 'src/busy.dart';
 part 'src/carries.dart';
 part 'src/cells.dart';
@@ -88,7 +89,7 @@ extension MirOptimization on MirFunction {
     final loops = _constructInLoops(_accumulateSums(branches));
     final folded = _foldIntegerLoops(loops);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
-    final short = _joinEqual(live).shortcutTransfers();
+    final short = _joinBounds(_joinEqual(live).shortcutTransfers());
     // The thread planner measures a function of scalars alone by its calls.
     return signature.references.isEmpty ? short : _walkTails(short);
   }
