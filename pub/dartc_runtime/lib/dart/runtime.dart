@@ -27,10 +27,6 @@ bool get _isLinux => !isDarwin && !isWindows;
 /// The address of the first element of [array].
 external int payloadOf(HeapObject array);
 
-/// Moves [count] bytes between addresses that do not overlap.
-external void moveBytes(int to, int from, int count);
-external void fillBytes(int at, int byte, int count);
-
 /// The address of [count] words in the frame of the function.
 external int stackWords(int count);
 

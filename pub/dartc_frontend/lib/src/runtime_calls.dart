@@ -18,9 +18,6 @@ extension on _Builder {
     }
     return switch (target.name) {
       'payloadOf' => _integer(_define(PayloadOf(args.single.word))),
-      'moveBytes' => _command(
-        CopySpan(_null.word, word(0), _null.word, word(1), word(2)),
-      ),
       'stackWords' => _integer(_define(NewCells(_constantOf(word(0))!))),
       'quotient' => _integer(
         _define(IntQuotient(word(0), word(1), natural: true)),
@@ -28,7 +25,6 @@ extension on _Builder {
       'callWith' => _integer(
         _define(ForeignCall(word(0), _takesWord, [word(1)])),
       ),
-      'fillBytes' => _command(FillSpan(_null.word, word(0), word(2), word(1))),
       'heapState' ||
       'heapLayouts' ||
       'threadPool' ||
