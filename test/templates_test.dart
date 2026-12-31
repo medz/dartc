@@ -71,7 +71,8 @@ Future<void> _copied() async {
     'bin/old.dart': "import 'package:old/old.dart';\nvoid main() => tell();\n",
     'lib/old.dart':
         "import 'src/other.dart';\nvoid tell() => print('old \$other');\n",
-    'lib/src/other.dart': "import '../old.dart' as all;\nfinal other = 1;\n",
+    'lib/src/other.dart': "import '../old.dart' as all;\nimport 'a%20b/old.dart';\nfinal other = one;\n",
+    'lib/src/a b/old.dart': 'const one = 1;\n',
     'test/old_test.dart': "import 'package:old/old.dart';\nvoid main() {}\n",
     'NOTES': "'old.dart' package:old/old.dart",
     'lib/src/kept.dart': kept,
@@ -109,6 +110,7 @@ Future<void> _copied() async {
   expect(read('pubspec.yaml'), contains('executables:\n  my_shop:\n'));
   expect(read('lib/src/other.dart'), startsWith("import '../my_shop.dart'"));
   expect(read('test/my_shop_test.dart'), contains('package:my_shop/my_shop.'));
+  expect(read('lib/src/other.dart'), contains("import 'a%20b/my_shop.dart'"));
   expect(read('link'), files['NOTES']);
   expect(read('lib/src/kept.dart'), kept.replaceFirst('old', 'my_shop'));
   expect(await dartc(['run'], directory: 'My-Shop'), (0, 'old 1\n', ''));
@@ -155,26 +157,37 @@ Future<void> _refused() async {
   }
 }
 
-/// A link of a template must not lead what comes after it out of the project.
+/// Nothing in a template leads what works on the copy out of the project.
 Future<void> _escaping() async {
   write('app/other', '');
-  for (final (link, file) in [
-    ('aaa.dart', 'zzz.dart'),
-    ('lib/aaa.dart', 'lib/zzz.dart/inside'),
+  final outside = Directory('${work.path}/outside')..createSync();
+  for (final (link, target) in [
+    ('linked', '../outside'),
+    ('linked', '../nothing'),
+    ('linked', outside.path),
+    ('linked', '${work.path}/zzz/lib'),
+    // Without a look at the links, this stays inside.
+    ('linked', 'lib/up/../outside'),
   ]) {
-    write('zzz/pubspec.yaml', 'name: zzz\n$environment');
-    write('zzz/$file', 'void main() {}\n');
-    Link('${work.path}/zzz/$link').createSync('${work.path}/escaped');
-    if (file.endsWith('inside')) Directory('${work.path}/escaped').createSync();
+    write('zzz/pubspec.yaml', 'name: zzz\n${environment}workspace: [linked]\n');
+    write('zzz/lib/zzz.dart', '');
+    write('outside/pubspec.yaml', 'name: outside\nresolution: workspace\n');
+    Link('${work.path}/zzz/lib/up').createSync('..');
+    Link('${work.path}/zzz/$link').createSync(target);
     final (code, _, errors) = await dartc(['create', '../zzz', 'aaa']);
-    expect(code, 64);
-    expect(errors, contains('The template has another file'));
-    final escaped = Directory('${work.path}/escaped');
-    expect(File(escaped.path).existsSync(), isFalse);
-    if (escaped.existsSync()) expect(escaped.listSync(), isEmpty);
+    expect(code, 64, reason: target);
+    expect(errors, contains('The template has a link out of it'));
+    expect(outside.listSync(), hasLength(1));
     expect(Directory('${work.path}/app/aaa').existsSync(), isFalse);
     Directory('${work.path}/zzz').deleteSync(recursive: true);
   }
+  write('zzz/pubspec.yaml', 'name: zzz\n$environment');
+  write('zzz/lib/zzz.dart', '');
+  write('zzz/lib/aaa.dart', '');
+  final (code, _, errors) = await dartc(['create', '../zzz', 'aaa']);
+  expect(code, 64);
+  expect(errors, contains('The template has another file'));
+  expect(Directory('${work.path}/app/aaa').existsSync(), isFalse);
 }
 
 Future<void> _spelled() async {

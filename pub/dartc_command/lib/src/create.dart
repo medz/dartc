@@ -111,6 +111,7 @@ void _copy(Directory from, Directory to, String old, String name) {
   // All are known before the first is made, as [to] can be in [from].
   final all = <FileSystemEntity>[];
   _addAll(all, from, isRoot: true);
+  all.whereType<Link>().forEach(_check(from));
   to.createSync(recursive: true);
   for (final it in all) {
     final path = it.path
@@ -125,7 +126,7 @@ void _copy(Directory from, Directory to, String old, String name) {
       Directory(place).createSync();
     } else if (it is Link) {
       final target = it.targetSync();
-      Link(place).createSync(target.startsWith('/') ? target : renamed(target));
+      Link(place).createSync(renamed(target));
     } else {
       final copy = (it as File).copySync(place);
       if (!path.contains(RegExp(r'\.(?:dart|yaml|md)$'))) continue;
@@ -140,6 +141,25 @@ void _copy(Directory from, Directory to, String old, String name) {
       if (made != text) copy.writeAsStringSync(made);
     }
   }
+}
+
+/// Refuses a link that does not lead to what is in the template [from]. The copy
+/// would have it too, and what works on that could change files of others.
+void Function(Link) _check(Directory from) {
+  final end = Platform.pathSeparator;
+  final root = '${from.resolveSymbolicLinksSync()}$end';
+  return (link) {
+    final target = link.targetSync();
+    try {
+      if (!File(target).isAbsolute &&
+          '${link.resolveSymbolicLinksSync()}$end'.startsWith(root)) {
+        return;
+      }
+    } on FileSystemException {
+      // It leads nowhere yet.
+    }
+    throw UsageError('The template has a link out of it: ${link.path}');
+  };
 }
 
 /// Adds what is in [directory] to [all], apart from what tools left there. Each
@@ -164,7 +184,7 @@ void _addAll(
 /// The [text] of a file with [name] in place of the package [old].
 String _renamed(String text, String old, String name) => text
     .replaceAllMapped(
-      RegExp('(package:$old/|["\'])([\\w./-]*/)?$old$nameEnds'),
+      RegExp('(package:$old/|["\'])([^"\':\$\\n]*/)?$old$nameEnds'),
       (match) => '${match[1]}${match[2] ?? ''}$name',
     )
     .replaceAll('package:$old/', 'package:$name/');
