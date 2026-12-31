@@ -1,6 +1,7 @@
 {
-  "why": "The search for a handler is written in Dart and takes 32 bytes less code. The descriptions of frames need 8 bytes more in this layout, which moves the code past the next 64 byte boundary.",
+  "why": "The search for a handler is written in Dart and takes 32 bytes less code in a program. The descriptions of frames need 8 bytes more in this layout, which moves the code of one program past the next 64 byte boundary. dartc holds the compiled searches in place of what built them.",
   "bytes": {
+    "dartc": 20,
     "record_list": 32
   }
 }
