@@ -86,13 +86,8 @@ final class Sharing() {
     throw TooManyShapes();
   }
 
-  /// Reads the program again where the type arguments of [functions] share code,
-  /// and if [sharesRecords] all records too.
-  Never share(
-    Iterable<ExecutableElement> functions, {
-    bool sharesRecords = false,
-  }) {
-    if (sharesRecords) keepsRecords = false;
+  /// Reads the program again where the type arguments of [functions] share code.
+  Never share(Iterable<ExecutableElement> functions) {
     _times++;
     for (final function in functions) {
       final member = _memberAround(function);
