@@ -76,7 +76,6 @@ final class _ManagedHeap(
     final functions = _plan.services(
       pages,
       anchor: anchor,
-      instructionBytes: isaOf(target).instructionBytes,
       entries: calls,
       grant: grant,
       ownsCursor: !used.contains(heapState),
@@ -237,7 +236,7 @@ _ProgramImage _assembleProgram(
         program: all,
       ),
   ];
-  fragments.addAll(services.map(compiled));
+  _addServices(code, runtime, services.map(compiled).toList(), symbolOf);
   fragments.addAll(_throwEntries(target, all, anchor, isolated));
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
@@ -324,6 +323,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     const Declaration(library: 'libc', name: 'write'): 3,
     moveBytes: 3,
     fillBytes: 3,
+    lookupFrame: 2,
     Declaration(library: 'libc', name: 'munmap'): 2,
     retirePages: 2,
     ...threadImports(.linux),

@@ -1,7 +1,8 @@
 part of '../dartc_runtime.dart';
 
-/// Given a byte offset into the image, return its frame description or zero.
-const _lookupFrame = Declaration(library: 'dartc:runtime', name: 'lookupFrame');
+/// Gives where the table of an image describes the frame that returns to a byte
+/// offset into its code, or zero.
+const lookupFrame = Declaration(library: 'dartc:runtime', name: 'lookupFrame');
 
 /// The `count` words of writable data from the word `first` on, which the
 /// collector starts from.
@@ -50,7 +51,7 @@ final class FrameUses {
 /// frames for their length are there. The others follow in the order of their
 /// first use, as those of one function often lie close together then.
 final class FrameTable(final int unit, {FrameUses? uses}) {
-  static const _slice = 2048, _near = 128;
+  static const _slice = 1 << frameSliceBits, _near = 128;
   late final _skip = 127 ~/ unit;
   final FrameUses _uses = uses ?? FrameUses.all();
   final _starts = <int>[];
@@ -225,77 +226,6 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
   }
 }
 
-/// Only the bytes between consecutive slice starts can match the PC.
-/// Each iteration consumes one byte, including an offset digit or skip.
-LirFunction _frameLookup(
-  int unit, {
-  required String anchor,
-  FeatureSpace? features,
-}) {
-  final f = WordBuilder(_lookupFrame);
-  final first = f.block(1), offset = first.parameters.single;
-  if (features == null) {
-    _findFrame(f, first, offset, first.data(heapSafepoints), unit);
-    return f.finish();
-  }
-  final find = f.block(2),
-      own = f.block(),
-      address = first.sum(offset, first.data(anchor));
-  final (inside, module, at) = features.locate(f, first, address, own.edge());
-  inside.jump(find, [at, features.table(inside, module, .frames)]);
-  own.jump(find, [offset, own.data(heapSafepoints)]);
-  final [pc, table] = find.parameters;
-  _findFrame(f, find, pc, table, unit);
-  return f.finish();
-}
-
-void _findFrame(
-  WordBuilder f,
-  WordBlock entry,
-  ValueId offset,
-  ValueId table,
-  int unit,
-) {
-  final slice = f.block(), probe = f.block(4);
-  final read = f.block(), step = f.block(), hit = f.block();
-  final digit = f.block(), miss = f.block();
-  final n = entry.load(table, .word32);
-  final pc = entry.divided(offset, entry.number(unit));
-  final scale = entry.number(FrameTable._slice ~/ unit);
-  final bucket = entry.divided(pc, scale);
-  entry.branch(entry.less(bucket, n), slice, miss);
-  final low = slice.minusProduct(pc, bucket, scale);
-  final range = slice.advance(table, bucket, 4);
-  final limit = slice.load(range, .word32, 8);
-  final zero = slice.number(0);
-  slice.jump(probe, [slice.load(range, .word32, 4), low, zero, zero]);
-  final [i, remaining, plan, delta] = probe.parameters;
-  probe.branch(probe.less(i, limit), read, miss);
-  final byte = read.load(read.sum(table, i), .byte);
-  final next = read.offset(i, 1);
-  final radix = read.number(128);
-  final joined = read.sum(byte, read.times(delta, radix));
-  read.branch(read.less(byte, radix), step, digit);
-  final prefix = digit.minus(joined, radix);
-  digit.jump(probe, [next, remaining, plan, prefix]);
-  final span = 128 ~/ unit;
-  final limitGap = step.number(span - 1);
-  final gap = unit == 1 ? byte : step.both(byte, limitGap);
-  final key = unit == 1 ? delta : step.divided(joined, step.number(span));
-  final program = step.differs(plan, key);
-  final rest = step.minus(remaining, gap);
-  final skip = step.equal(byte, limitGap);
-  step.fork(
-    step.choose(skip, byte, rest),
-    probe.edge([next, rest, program, zero]),
-    hit.edge(),
-  );
-  final end = hit.advance(table, n, 4);
-  final plans = hit.sum(table, hit.load(end, .word32, 4));
-  hit.end = Return(hit.sum(plans, program));
-  miss.end = Return(miss.number(0));
-}
-
 extension _Frames on _Collector {
   /// From a young frame outwards, a root register belongs to the nearest
   /// callee that saved it. Apply the current saves only after its roots.
@@ -315,10 +245,10 @@ extension _Frames on _Collector {
       if (link != null) entry.read(entry.data(link), 0),
     ]);
     final record = walk.parameters.first;
-    final text = walk.data(anchor);
-    final pc = walk.minus(walk.read(record, 8), text);
-    final descriptor = walk.call(_lookupFrame, [pc]);
-    final caller = walk.read(record, 0);
+    final returning = walk.read(record, 8);
+    final (found, table, offset) = _tableOf(walk, returning);
+    final descriptor = found.call(lookupFrame, [table, offset]);
+    final caller = found.read(record, 0);
     next.jump(walk, [caller, if (link != null) walk.parameters.last]);
 
     final at = op.parameters.single;
@@ -348,7 +278,7 @@ extension _Frames on _Collector {
     resumeFrame.jump(op, [following]);
     final done = finish();
     final outer = f.block();
-    walk.fork(descriptor, op.edge([descriptor]), outer.edge());
+    found.fork(descriptor, op.edge([descriptor]), outer.edge());
     final stack = outer.distance(innermost, record);
     outer.write(heap, _scanned, stack);
     if (link == null) {
@@ -359,6 +289,24 @@ extension _Frames on _Collector {
       outer.branch(suspended, previous, done);
       previous.jump(walk, [suspended, previous.read(suspended, -8)]);
     }
+  }
+
+  /// The table for the code at [address] and how far from its start that is, in
+  /// a module or in the program.
+  (WordBlock, ValueId, ValueId) _tableOf(WordBlock from, ValueId address) {
+    (ValueId, ValueId) own(WordBlock b) =>
+        (b.data(heapSafepoints), b.minus(address, b.data(anchor)));
+    final space = modules;
+    if (space == null) {
+      final (table, offset) = own(from);
+      return (from, table, offset);
+    }
+    final other = f.block(), known = f.block(2);
+    final (inside, module, at) = space.locate(f, from, address, other.edge());
+    inside.jump(known, [space.table(inside, module, .frames), at]);
+    final (table, offset) = own(other);
+    other.jump(known, [table, offset]);
+    return (known, known.parameters.first, known.parameters.last);
   }
 
   void _masks(
