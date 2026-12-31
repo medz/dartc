@@ -20,8 +20,17 @@ String _placeOf(String name, String? versions) {
   return '$cache/packages/${Uri.encodeComponent(text)}';
 }
 
-/// Whether the latest version of the package [name] was run without a project.
-bool wasFetched(String name) => Directory(_placeOf(name, null)).existsSync();
+/// The first line about a package that was fetched. Each server has packages of
+/// its own.
+String get _origin =>
+    '# From ${jsonEncode(Platform.environment['PUB_HOSTED_URL'] ?? 'pub.dev')}\n';
+
+/// Whether the package [name] was run without a project, in the latest version
+/// or that of [versions], and came from the server that is used now.
+bool wasFetched(String name, [String? versions]) {
+  final pubspec = File('${_placeOf(name, versions)}/pubspec.yaml');
+  return pubspec.existsSync() && pubspec.readAsStringSync().startsWith(_origin);
+}
 
 /// Gets the package [name] with what it needs into a directory of its own, and
 /// gives that. It has the latest of its [versions], by default of all, as of
@@ -32,10 +41,8 @@ bool wasFetched(String name) => Directory(_placeOf(name, null)).existsSync();
 Future<String> fetch(String name, String? versions, List<String> near) async {
   final place = _placeOf(name, versions);
   final pubspec = File('$place/pubspec.yaml'), asked = File('$place/asked');
-  // Each server has packages of its own.
-  final server = Platform.environment['PUB_HOSTED_URL'];
   final text =
-      '# From ${jsonEncode(server ?? 'pub.dev')}\n'
+      '$_origin'
       'name: your_${name}_command\n'
       'environment: {sdk: ^${StandardLibraries.language}.0}\n'
       'dependencies: {$name: ${jsonEncode(versions ?? 'any')}}\n';

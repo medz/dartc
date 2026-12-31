@@ -12,6 +12,7 @@ import 'build.dart';
 import 'create.dart';
 import 'entry.dart';
 import 'files.dart';
+import 'init.dart';
 import 'kept.dart';
 import 'names.dart';
 import 'options.dart';
@@ -63,17 +64,23 @@ Future<int> runCommand(
   }
   var writesJson = false, forProgram = 0;
   try {
-    final given = Arguments(arguments);
+    var given = Arguments(arguments);
     forProgram = given.sources.length;
     if (given.wantsHelp) {
       output.writeln(usageOf(given.command));
       return 0;
     }
+    if (given.command == .create) {
+      if (templateProgram(given) case final program?) {
+        given = Arguments(['run', program, ...given.sources.skip(1)]);
+      }
+    }
     if (given.command.isForPackages) {
-      await (given.command == .create ? createProject : changePackages)(
-        given,
-        output,
-      );
+      await (switch (given.command) {
+        .init => initProject,
+        .create => copyTemplate,
+        _ => changePackages,
+      })(given, output);
       return 0;
     }
     writesJson = given.writesJson;
@@ -144,7 +151,7 @@ Future<int> _do(
       }
       if (times != null) errors.write(times.finish());
       return 0;
-    case .create || .install || .add || .remove || .update:
+    case .init || .create || .install || .add || .remove || .update:
       throw StateError('These have no program');
   }
 }

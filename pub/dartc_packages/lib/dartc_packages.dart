@@ -3,6 +3,7 @@ library;
 
 export 'src/change.dart' show Change;
 export 'src/configuration.dart' show isConfigured;
+export 'src/git.dart' show Repositories;
 export 'src/outcome.dart' show Outcome;
 export 'src/pubspec.dart' show PackageFailure;
 export 'src/resolve.dart' show getPackages;
