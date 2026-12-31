@@ -496,6 +496,10 @@ external int trampolines();
 external int currentIsolate();
 external int sharedWord();
 
+/// The address of the places of `system/word_waits.dart`, which are zeros at
+/// first, in a program for Apple's systems.
+external int waitPlaces();
+
 /// In a split program, the places of its modules, what tells which of them each
 /// feature needs, a word for who loads one, and what all of one build start
 /// with. A program that is one whole has zero for each.

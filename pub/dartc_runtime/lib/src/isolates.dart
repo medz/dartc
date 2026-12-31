@@ -22,6 +22,9 @@ const sharedWords = 9;
 /// Those of a library, which `library_isolates.dart` has the others of.
 const librarySharedWords = 16;
 
+/// What `system/word_waits.dart` of the libraries has at [waitPlaces].
+const waitPlaceBytes = 64 * 128;
+
 const openIsolate = Declaration(library: 'dartc:runtime', name: 'openIsolate');
 const closeIsolate = Declaration(
   library: 'dartc:runtime',

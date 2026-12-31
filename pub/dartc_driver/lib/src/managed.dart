@@ -294,6 +294,8 @@ Map<String, int> _programStorage(
     if (names(_serviceSymbol(sharedWord)))
       _serviceSymbol(sharedWord):
           (isLibrary && isEmbedded ? librarySharedWords : sharedWords) * 8,
+    if (names(_serviceSymbol(waitPlaces)))
+      _serviceSymbol(waitPlaces): waitPlaceBytes,
     for (final MapEntry(key: symbol, value: bytes) in isaOf(
       target,
     ).storage.entries)

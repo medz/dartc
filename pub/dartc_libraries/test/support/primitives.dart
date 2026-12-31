@@ -488,6 +488,7 @@ bool endsEarly() => false;
 bool interrupts() => false;
 int sharedWord() => _shared.address;
 final _shared = _allocate(9, 8);
+int waitPlaces() => throw UnsupportedError('Code of the compiler');
 int trampolines() => throw UnsupportedError('Code of the compiler');
 int featureSpace() => 0;
 int featureTable() => 0;
