@@ -10,16 +10,20 @@ extension on LibraryMir {
     final e = routine.element, all = _copies[e] ??= {};
     if (!all.add(routine) || all.length <= Sharing.limit) return;
     final hasOwn = _hasOwnTypes(e), isEndless = all.length > Sharing.named;
-    if (!(hasOwn && isEndless) && !_areTooMany(_shapesAmong(all, routine))) {
+    final (:count, :hasRecords) = _combinationsOf(_shapesAmong(all, routine));
+    // One that has many without the records too will have too many again.
+    final most = hasRecords ? Sharing.limit / 2 : Sharing.limit;
+    if (!(hasOwn && (isEndless || count > most))) {
+      if (hasRecords) model.sharing.shareRecords();
+      if (count > most) _refuseMore(e.enclosingElement!);
       return;
     }
-    if (!hasOwn) return _refuseMore(e.enclosingElement!);
     // The others that already have many are likely to follow from the same.
     model.sharing.share([
       e,
       for (final MapEntry(key: other, value: all) in _copies.entries)
         if (all.length > Sharing.limit / 2 && _hasOwnTypes(other)) other,
-    ]);
+    ], sharesRecords: hasRecords);
   }
 
   /// The shapes of those in [all] which are the same function as [routine] but
@@ -40,9 +44,10 @@ extension on LibraryMir {
   void _countClass(InterfaceType type) {
     final all = _classShapes[type.element] ??= [];
     all.add(type.typeArguments);
-    if (all.length > Sharing.limit && _areTooMany(all)) {
-      _refuseMore(type.element);
-    }
+    if (all.length <= Sharing.limit) return;
+    final (:count, :hasRecords) = _combinationsOf(all);
+    if (hasRecords) model.sharing.shareRecords();
+    if (count > Sharing.limit) _refuseMore(type.element);
   }
 
   void _refuseMore(Element owner) {
@@ -54,22 +59,28 @@ extension on LibraryMir {
     );
   }
 
-  /// Whether there are too many of these [shapes]. A type that tells the layout
-  /// of memory or is an argument of a mixin is only there because a source names
+  /// How many of these [shapes] differ, where records with code of their own
+  /// count as one, and whether there are any. A type that tells the layout of
+  /// memory or is an argument of a mixin is only there because a source names
   /// it, so one alone makes no combinations.
-  bool _areTooMany(Iterable<List<DartType>> shapes) {
+  ({int count, bool hasRecords}) _combinationsOf(
+    Iterable<List<DartType>> shapes,
+  ) {
     final all = <String>{};
+    var hasRecords = false;
     for (final shape in shapes) {
       final own = <int>[], named = <int>[];
-      for (final t in shape) {
-        final hasCode = isExact(t);
-        if (hasCode && t is RecordType) model.sharing.shareRecords();
-        (hasCode || t.isSome || t.isAny ? own : named).add(t.id.index);
+      for (var t in shape) {
+        if (t is RecordType && isExact(t)) {
+          hasRecords = true;
+          t = model.someType;
+        }
+        (isExact(t) || t.isSome || t.isAny ? own : named).add(t.id.index);
       }
       if (named.length > 1) own.addAll(named);
       all.add(own.join(','));
     }
-    return all.length > Sharing.limit;
+    return (count: all.length, hasRecords: hasRecords);
   }
 
   /// Takes note that [types] stand for [parameters], as far as code of this
