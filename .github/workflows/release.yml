@@ -131,11 +131,9 @@ jobs:
       - name: Unpack the library for C
         run: |
           mkdir "$RUNNER_TEMP/library"
-          tar -xf "$RUNNER_TEMP/release/libdartc-${{ matrix.target }}.tar.xz" \
-            -C "$RUNNER_TEMP/library"
-          for file in dartc.h example.c LICENSE; do
-            test -s "$RUNNER_TEMP/library/$file"
-          done
+          cd "$RUNNER_TEMP/library"
+          tar -xf "../release/libdartc-${{ matrix.target }}.tar.xz"
+          test -s dartc.h && test -s example.c && test -s LICENSE
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
         if: runner.os == 'macOS'
