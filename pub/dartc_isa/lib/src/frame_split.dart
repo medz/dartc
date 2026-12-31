@@ -21,7 +21,7 @@ Fragment emitSplit(
   final ended = _lastCalls(function);
   final framed = {
     for (final b in ended.blocks)
-      if (_needsFrame(b)) b.id,
+      if (_needsFrame(b, file)) b.id,
   };
   if (framed.isEmpty) return emit(ended, symbol, symbolOf, null);
   final split = _split(ended, function, file, framed);
@@ -57,7 +57,7 @@ _Parts? _split(
   return parts;
 }
 
-bool _needsFrame(BasicBlock<WordOp> block) {
+bool _needsFrame(BasicBlock<WordOp> block, RegisterFile file) {
   // What follows a call needs the frame, also where that returns its value.
   final last = block.definitions.where((d) => d.$2 is! ResultLane).lastOrNull;
   final tail = switch (block.end) {
@@ -67,6 +67,7 @@ bool _needsFrame(BasicBlock<WordOp> block) {
   };
   return block.definitions.any(
     (d) => switch (d.$2) {
+      CallOp() when !file.links(d.$2) => false,
       final CallOp call when _canEnd(call) => d.$1 != tail,
       CallOp() || StackSpace() || StackArguments() || FrameAddress() => true,
       _ => false,
