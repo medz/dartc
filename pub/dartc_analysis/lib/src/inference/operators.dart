@@ -182,8 +182,8 @@ extension on Inference {
       .futureOr => context,
       .nullable when _types.kind(_types.partOf(context)) == .futureOr =>
         context,
-      .dynamicType => _types.futureOr(TypeId.unknown),
-      .unknown => TypeId.unknown,
+      // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1405-L1420)
+      .dynamicType || .unknown => _types.futureOr(TypeId.unknown),
       _ => _types.futureOr(context),
     };
     if (node == _unused) _unused = operand;
@@ -214,8 +214,12 @@ extension on Inference {
         return _types.nullable(_flattened(_types.partOf(type)));
       case .futureOr:
         return _types.partOf(type);
-      case .variable || .promoted:
-        final known = _program.lookup.interfaceOf(type);
+      case .promoted:
+        final known = _types.promotionOf(type), flat = _flattened(known);
+        final variable = _types.variable(_types.variableOf(type));
+        return flat == known ? _flattened(variable) : flat;
+      case .variable:
+        final known = _types.boundOf(_types.variableOf(type));
         final flat = _flattened(known);
         return flat == known ? type : flat;
       case .interface:

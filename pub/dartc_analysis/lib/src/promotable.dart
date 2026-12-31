@@ -15,14 +15,26 @@ final class Promotable(final Program _program) {
   final _spoilt = <Library, Set<NameId>>{};
 
   bool contains(DeclarationId id) {
-    if (_declarations.kind(id) != .variable) return false;
+    final isFixed = switch (_declarations.kind(id)) {
+      .variable => _isFixed(id),
+      // Something else gives the value, which is looked at then.
+      .function =>
+        _declarations.modifiers(id).has(.getter) &&
+            _declarations.isAbstract(id),
+      _ => false,
+    };
     final library = _declarations.libraryOf(id), name = _declarations.name(id);
-    return library.version.hasFieldPromotion &&
-        _isFixed(id) &&
+    return isFixed &&
+        library.version.hasFieldPromotion &&
         !_declarations.isStatic(id) &&
         _declarations.names.isPrivate(name) &&
-        !(_spoilt[library] ??= _spoiltIn(library)).contains(name);
+        (_isRepresentation(id) ||
+            !(_spoilt[library] ??= _spoiltIn(library)).contains(name));
   }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L766-L775)
+  bool _isRepresentation(DeclarationId id) =>
+      _declarations.kind(_declarations.ownerOf(id)) == .extensionType;
 
   bool _isFixed(DeclarationId id) {
     final modifiers = _declarations.modifiers(id);

@@ -104,13 +104,7 @@ extension _Expressions on Inference {
     if (_subtypes.isSubtype(own, wanted)) return own;
     if (_types.kind(own) == .dynamicType) return wanted;
     final call = _callOf(own, wanted);
-    if (call == TypeId.none) return own;
-    if (_types.shapeOf(call).variableCount == 0) return call;
-    final shape = _functionIn(wanted);
-    final solved = shape == null ? null : _solved(call, shape);
-    if (solved == null) return call;
-    body.setInstantiation(node, solved.arguments);
-    return solved.type;
+    return call == TypeId.none ? own : _specialized(node, call, wanted);
   }
 
   /// The type of the method `call` if a function is [wanted] and [own] is that
@@ -143,30 +137,58 @@ extension _Expressions on Inference {
   /// The type of a generic function with the type arguments that a function of
   /// the type [context] has to have.
   TypeId _specialized(Node node, TypeId type, TypeId context) {
-    if (_types.shapeOf(type).variableCount == 0) return type;
-    final shape = _functionIn(context);
-    if (shape == null || shape.variableCount > 0) return type;
-    final solved = _solved(type, shape);
+    final solved = _solved(type, context);
     if (solved == null) return type;
     body.setInstantiation(node, solved.arguments);
     return solved.type;
   }
 
+  /// [_specialized] before the context is all known.
+  TypeId _fitted(TypeId type, TypeId context) =>
+      _solved(type, context)?.type ?? type;
+
   ({TypeId type, List<TypeId> arguments})? _solved(
     TypeId type,
-    FunctionShape wanted,
+    TypeId context,
   ) {
+    if (_types.shapeOf(type).variableCount == 0) return null;
+    final wanted = _functionIn(context);
+    if (wanted == null || wanted.variableCount > 0) return null;
     final (first, variables) = _program.opened(type);
     final count = variables.length;
     final constraints = _constraints(first, count);
     final open = _types.instantiate(type, variables);
     if (!constraints.match(open, wanted.type)) return null;
     final arguments = constraints.solve(List.filled(count, TypeId.unknown));
+    if (_misfit(type, arguments) != null) return null;
     return (type: _types.instantiate(type, arguments), arguments: arguments);
   }
 
+  /// Requires that the type [arguments] keep to the bounds of the function
+  /// [type].
+  void _requireBounds(Node node, TypeId type, List<TypeId> arguments) {
+    if (_misfit(type, arguments) case (final argument, final bound)?) {
+      final text = _text(argument);
+      _fail(
+        node,
+        'type argument $text does not match its bound ${_text(bound)}',
+      );
+    }
+  }
+
+  /// The first of the type [arguments] that does not keep to its bound in the
+  /// function [type], with that bound.
+  (TypeId, TypeId)? _misfit(TypeId type, List<TypeId> arguments) {
+    final shape = _types.shapeOf(type);
+    for (final (index, argument) in arguments.indexed) {
+      final bound = _types.open(shape.bound(index), arguments);
+      if (!_subtypes.isSubtype(argument, bound)) return (argument, bound);
+    }
+    return null;
+  }
+
   TypeId _constant(Node node, TypeId context) =>
-      _inConstant(() => _infer(_tree.leftNode(node), context));
+      _inConstant(() => _infer(_tree.leftNode(node), _closed(context)));
 
   T _inConstant<T>(T Function() infer, {bool isConstant = true}) {
     final around = _isConstant;
@@ -179,12 +201,11 @@ extension _Expressions on Inference {
   /// The type arguments that were found, without the type parameters around if
   /// they are those of a constant.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L891-L909)
-  List<TypeId> _allowed(List<TypeId> arguments) => _isConstant
-      ? [
-          for (final type in arguments)
-            _algebra.closures.leastWithout(type, const VariableId(0), 1 << 30),
-        ]
-      : arguments;
+  List<TypeId> _allowed(List<TypeId> arguments) =>
+      _isConstant ? arguments.map(_closed).toList() : arguments;
+
+  TypeId _closed(TypeId type) =>
+      _algebra.closures.leastWithout(type, const VariableId(0), 1 << 30);
 
   // Literals.
 

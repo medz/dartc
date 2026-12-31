@@ -215,18 +215,7 @@ extension on _Builder {
   /// The constant a missing optional parameter takes. That of a redirecting
   /// factory comes from the constructor it leads to.
   _Typed _default(FormalParameterElement p) {
-    if (p.enclosingElement case ConstructorElement(
-      isFactory: true,
-      :final formalParameters,
-      redirectedConstructor: final next?,
-    )) {
-      final parameters = next.formalParameters;
-      return _default(
-        p.isNamed
-            ? parameters.firstWhere((q) => q.name == p.name)
-            : parameters[formalParameters.indexOf(p)],
-      );
-    }
+    if (p.redirected case final next?) return _default(next);
     final value = p.defaultValue;
     return value == null ? _null : _constant(value);
   }
@@ -325,6 +314,7 @@ extension on _Builder {
     (.method, '==') when args.length == 1 => _boolean(
       _equality(function, args.single.value),
     ),
+    (.method, 'noSuchMethod') when args.length == 1 => _refused(function, args),
     _ => null,
   };
 

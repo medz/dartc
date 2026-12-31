@@ -7,6 +7,7 @@ void main() {
   test('types of declaring parameters', _testDeclared);
   test('parameters of constructors', _testParameters);
   test('mixins', _testMixins);
+  test('types of mixins', _testMixinTypes);
   test('enums', _testEnums);
   test('extension types', _testExtensionTypes);
   test('fields that are given by noSuchMethod', _testForwarded);
@@ -46,7 +47,7 @@ void three(Two value) => value.b.other; //! no member 'other' on Object?
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.12/private-named-parameters/feature-specification.md#L395-L461)
-void _testParameters() => expectRules('''
+void _testParameters() => expectRules(r'''
 class Above(int a);
 class One extends Above {
   final int b;
@@ -56,11 +57,22 @@ class Two {
   final int _a;
   Two(int a, {required this._a}); //! name is already declared
 }
+class Dollar {
+  final int _$, _$two;
+  Dollar({required this._$, required this._$two});
+}
+class Digit {
+  final int _1;
+  Digit({required this._1}); //! a named parameter cannot be private
+}
 class Three(int a, {required final int _a}); //! name is already declared
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6096-L6111)
 void _testMixins() => expectRules('''
+class Of<T> {}
+mixin On<T> on Of<T> {}
+class Inferred extends Of<int> with On {}
 abstract class Above {
   int get a;
   set b(int value) {}
@@ -89,6 +101,19 @@ mixin class Other() { //! a mixin class can only have trivial constructors
 mixin class Third(int a); //! a mixin class can only have trivial constructors
 ''');
 
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/archive/feature-specifications/mixin-inference.md#L69-L139)
+void _testMixinTypes() {
+  for (final code in const [
+    'mixin A<T> implements Of<T> {} class B extends Of<int> with A {}',
+    'mixin A<T> on Of<T> {} mixin B on Of<int>, A {}',
+  ]) {
+    expectRules('''
+class Of<T> {}
+$code //! implements one class with two different types
+''');
+  }
+}
+
 void _testEnums() => expectRules('''
 enum One {
   a, b.other(); //! an enum value cannot call a factory
@@ -103,6 +128,17 @@ enum Two<T> {
 
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L748-L971)
 void _testExtensionTypes() => expectRules('''
+class HasField {
+  int? _value;
+}
+abstract class HasGetter {
+  int? get _given;
+}
+extension type Shown(int? _value) {
+  bool get isEven => _value != null && _value.isEven;
+}
+bool isEven(HasGetter value) => value._given != null && value._given.isEven;
+bool isOdd(HasField value) => value._value != null && value._value.isOdd; //! no member 'isOdd' on int?
 class A {
   void m(int a) {}
 }

@@ -68,6 +68,13 @@ extension on _Builder {
         : _callMember(handler, receiver, given);
   }
 
+  /// Calls the noSuchMethod of Object, which a function and a record have.
+  _Typed _refused(_Typed receiver, List<_Argument> args) => _callMember(
+    _Routine(model.objectType.element.getMethod('noSuchMethod')!, const []),
+    receiver,
+    args,
+  );
+
   /// Tells [handler], or the noSuchMethod of whatever class [receiver] has, of
   /// a call of [target], which has no code. Every parameter has a value then,
   /// and the result has the type that [target] promises.

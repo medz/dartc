@@ -104,3 +104,30 @@ TypeId _replace(
     mapBound: (part) => replace(part, .invariant),
   );
 }
+
+/// Puts the types into [arguments] that make [wanted] the same as [actual], for
+/// its type parameters from [first] on.
+void matchArguments(
+  Types types,
+  TypeId wanted,
+  TypeId actual,
+  VariableId first,
+  List<TypeId> arguments,
+) {
+  if (types.kind(wanted) == .variable) {
+    final index = types.variableOf(wanted).index - first.index;
+    if (index >= 0 && index < arguments.length) arguments[index] = actual;
+  } else if (types.kind(wanted) == .interface &&
+      types.kind(actual) == .interface &&
+      types.classOf(wanted) == types.classOf(actual)) {
+    for (var i = 0; i < types.count(wanted); i++) {
+      matchArguments(
+        types,
+        types.typeAt(wanted, i),
+        types.typeAt(actual, i),
+        first,
+        arguments,
+      );
+    }
+  }
+}

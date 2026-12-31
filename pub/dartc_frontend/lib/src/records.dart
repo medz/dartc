@@ -69,6 +69,10 @@ extension on _Builder {
         (.getter, final name) => _recordProperty(value, name),
         (.method, 'toString') when args.isEmpty => _recordText(value),
         (.method, '==') => _boolean(_equality(value, args.single.value)),
+        (.method, 'noSuchMethod') when args.length == 1 => _refused(
+          value,
+          args,
+        ),
         (.method, final name) => switch (_recordProperty(value, name)) {
           final field? => _callValue(field, args, message.types),
           null => null,

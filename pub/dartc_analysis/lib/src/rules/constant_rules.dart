@@ -103,7 +103,7 @@ final class _Finder(
         _variables(_tree.rightPlace(node));
       case .parameter:
         final value = ParameterParts(_tree.rightPlace(node)).byDefault(_tree);
-        if (!value.isNone) _expressions.inContext(value);
+        if (!value.isNone) _expressions.valueOf(value);
       case .constantPattern:
         _expressions.inContext(left);
       case .equalPattern ||

@@ -552,6 +552,7 @@ final class LibraryMir(
           return null;
         }
         function = switch ((element.isAsynchronous, element.isGenerator)) {
+          _ when routine.isForwarder => builder.forwarder(id, types),
           (true, true) => builder.asynchronousGenerator(id, types),
           (true, false) => builder.asynchronous(id, types),
           (false, true) => builder.generator(id, types),
