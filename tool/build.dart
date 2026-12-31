@@ -85,17 +85,7 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln('Seed dartc not found: ${seed.first}');
     exit(64);
   }
-  final checkout = Directory(checkouts.single);
-  if (!File.fromUri(checkout.uri.resolve('pub/dartc_libraries/pubspec.yaml'))
-      .existsSync()) {
-    stderr.writeln('Not a dartc checkout: ${checkout.path}');
-    exit(64);
-  }
-  Directory.current = checkout;
-  if (!File('.dart_tool/package_config.json').existsSync()) {
-    stderr.writeln('Prepare the checkout with dart pub get.');
-    exit(64);
-  }
+  _enter(checkouts.single);
   final output = rest.firstOrNull ?? 'build/${_programName(hostTarget)}';
   File(output).parent.createSync(recursive: true);
   final libraries =
@@ -119,6 +109,21 @@ Future<void> main(List<String> arguments) async {
     await _buildLibraries(built, library, hostTarget!);
   } else {
     await _writeReleases(releases, built, command, library);
+  }
+}
+
+/// Goes to the checkout at [path], which has to be ready to build.
+void _enter(String path) {
+  final checkout = Directory(path);
+  if (!File.fromUri(checkout.uri.resolve('pub/dartc_libraries/pubspec.yaml'))
+      .existsSync()) {
+    stderr.writeln('Not a dartc checkout: ${checkout.path}');
+    exit(64);
+  }
+  Directory.current = checkout;
+  if (!File('.dart_tool/package_config.json').existsSync()) {
+    stderr.writeln('Prepare the checkout with dart pub get.');
+    exit(64);
   }
 }
 
