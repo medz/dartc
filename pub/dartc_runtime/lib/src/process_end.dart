@@ -15,7 +15,8 @@ const processEnds = 'dartc.processEnds';
 const processEndHandler = 'time';
 
 final _imageWith = windowsFunction('GetModuleHandleExW');
-final _isShuttingDown = windowsFunction('RtlDllShutdownInProgress');
+final _moduleOf = windowsFunction('GetModuleHandleW');
+final _functionOf = windowsFunction('GetProcAddress');
 
 /// The body of [watchProcess] for a library that a loader maps alone if it
 /// [isShared]. Without the handle of an image, the handler only runs at the end
@@ -87,7 +88,25 @@ WordBlock ifUnloaded(
   return next;
 }
 
-/// Whether Windows ends the process. All other threads are gone then. The
-/// answer is one byte.
-ValueId _isEnding(WordBlock b) =>
-    b.add(AndI64(b.call(_isShuttingDown, []), b.number(0xff)));
+/// Whether Windows ends the process. All other threads are gone then. This
+/// finds the function by its name, so that a host need not link ntdll.
+ValueId _isEnding(WordBlock b) {
+  ValueId text(List<int> words) {
+    final at = b.add(StackSpace(8 * words.length));
+    for (final (i, word) in words.indexed) {
+      b.write(at, 8 * i, b.number(word));
+    }
+    return at;
+  }
+
+  // "ntdll" in UTF-16, and RtlDllShutdownInProgress.
+  final library = b.call(_moduleOf, [
+    text([0x6c00640074006e, 0x6c]),
+  ]);
+  final function = b.call(_functionOf, [
+    library,
+    text([0x68536c6c446c7452, 0x6e496e776f647475, 0x73736572676f7250, 0]),
+  ]);
+  final ends = b.add(CallAddress(function, [], abi: const CallSignature()));
+  return b.add(AndI64(ends, b.number(0xff))); // One byte.
+}

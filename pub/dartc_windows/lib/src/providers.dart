@@ -25,7 +25,7 @@ final _providers = {
         'GetExitCodeProcess GetFileAttributesW GetFileInformationByHandle '
         'GetFileInformationByHandleEx GetFileType GetFinalPathNameByHandleW '
         'GetFullPathNameW GetLastError GetModuleFileNameW '
-        'GetModuleHandleExW GetOverlappedResult GetProcAddress '
+        'GetModuleHandleExW GetModuleHandleW GetOverlappedResult GetProcAddress '
         'GetProcessAffinityMask GetProcessHeap GetQueuedCompletionStatusEx '
         'GetStdHandle GetSystemTimePreciseAsFileTime GetTempPathW '
         'GetTimeZoneInformationForYear HeapAlloc HeapFree '
@@ -49,7 +49,7 @@ final _providers = {
         'WakeAllConditionVariable WakeConditionVariable WideCharToMultiByte '
         'WriteConsoleW WriteFile',
     // Its functions for text are those of C, in every process already.
-    'ntdll.dll': 'RtlDllShutdownInProgress RtlGetVersion strcmp strlen',
+    'ntdll.dll': 'RtlGetVersion strcmp strlen',
     'bcrypt.dll': 'BCryptGenRandom',
     'DNSAPI.dll': 'DnsFree DnsQuery_W',
     'IPHLPAPI.DLL': 'GetAdaptersAddresses',
