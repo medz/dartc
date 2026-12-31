@@ -4,4 +4,4 @@
 
 ### ✨ New
 
-- **`dartc:ffi` has `@Export` without a package.** The libraries that dartc adds to those of the language begin with `dartc:`, and each has the same name in `package:dartc`, which other compilers understand too. `if (dartc.library.ffi)` tells in an import whether there is one.
+- **`dartc:ffi` has `@Export` without a package.** `package:dartc/ffi.dart` is the same library for code that other compilers read too. All libraries that dartc adds to those of the language begin with `dartc:`. `if (dartc.library.ffi)` tells in an import whether there is one.
