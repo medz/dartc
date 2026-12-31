@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 /// Writes one uppercase ASCII letter per input byte, or zero for a nonletter.
 @Export<Void Function(Pointer<Uint8>, Uint32, Pointer<Uint8>)>(

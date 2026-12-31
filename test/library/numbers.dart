@@ -1,10 +1,10 @@
 import 'dart:ffi';
 import 'dart:math';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 import '../support/no_collector.dart'
-    if (dart.library.dartc.collector) 'dart:dartc.collector';
+    if (dartc.library.collector) 'dartc:collector';
 
 /// This library has no heap that a collection could free.
 @Export<Void Function()>(symbol: 'collectNothing')

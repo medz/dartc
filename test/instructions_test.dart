@@ -14,7 +14,7 @@ import 'support/maps.dart';
 /// `package:tls` does. A library exports each.
 const _products = '''
 import 'dart:ffi';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 import 'package:tls/src/multiply_high.dart';
 
 typedef _Word = Int64 Function(Int64, Int64);
@@ -46,7 +46,7 @@ int withSigns(int a, int b) {
 /// order of ints is theirs without signs.
 const _sums = '''
 import 'dart:ffi';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 typedef _Upper = Int64 Function(Int64, Int64, Int64, Int64);
 
@@ -106,7 +106,7 @@ final _ciphers = () {
   return '''
 import 'dart:ffi';
 import 'dart:typed_data';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 import 'package:tls/src/aes_gcm.dart';
 
 const _box = <int>$box;

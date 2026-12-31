@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 @Export<Void Function(Int64, Pointer<Int64>)>()
 void evaluate(int delta, Pointer<Int64> result) {

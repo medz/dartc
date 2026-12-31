@@ -44,7 +44,7 @@ List<String> ambiguousNames(
 /// itself is made of declare what the compiler implements.
 List<String> namedPackages(Iterable<String> compiler) {
   final found = <String>[];
-  final name = RegExp(r'^package:(?!dartc(_libraries)?/)\w+');
+  final name = RegExp(r'^package:(?!dartc_libraries/)\w+');
   for (final path in compiler) {
     final source = Syntax(path);
     for (final text in _textsIn(source, source.declarations)) {

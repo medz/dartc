@@ -3,7 +3,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 typedef Step = Int64 Function(Int64);
 

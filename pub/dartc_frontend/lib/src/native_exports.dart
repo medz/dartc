@@ -19,9 +19,7 @@ Constant? _exportAnnotation(Element element) => element.annotations
     .where(
       (value) => switch (value.type) {
         InterfaceType(:final element) =>
-          element.name == 'Export' &&
-              '${element.library.uri}' ==
-                  'package:dartc/src/interop/annotation.dart',
+          element.name == 'Export' && '${element.library.uri}' == 'dartc:ffi',
         _ => false,
       },
     )

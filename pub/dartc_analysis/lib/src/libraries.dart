@@ -188,7 +188,8 @@ final class _LibraryReader(
     final source = _sources.read(uri);
     if (source == null) {
       if (from case (final file, final node)) {
-        file.failAt(node, "no file '$uri'");
+        final isOurs = uri.isScheme('dart') || uri.isScheme('dartc');
+        file.failAt(node, "no ${isOurs ? 'library' : 'file'} '$uri'");
       }
       throw ProgramFailure(uri, 0, 'no such file');
     }

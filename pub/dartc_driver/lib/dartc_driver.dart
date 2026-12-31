@@ -39,7 +39,7 @@ import 'package:dartc_windows/services.dart'
         windowsStart;
 
 import 'src/other_collector.dart'
-    if (dart.library.dartc.collector) 'dart:dartc.collector';
+    if (dartc.library.collector) 'dartc:collector';
 import 'src/output.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'

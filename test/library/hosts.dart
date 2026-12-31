@@ -1,7 +1,7 @@
 import 'dart:ffi';
 import 'dart:isolate';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 typedef _Callback = Pointer<NativeFunction<Int64 Function(Int64)>>;
 
