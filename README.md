@@ -377,6 +377,9 @@ Future<void> main() async {
 }
 ```
 
+An `Arena` is for many small pieces that are done with together. It gives each
+with `allocate`, and takes all of them back with `close`.
+
 Nothing is checked, as for a pointer of C: a wrong address can end the process or
 change other values. Like `package:dartc/ffi.dart`, it is a library that dartc
 brings itself, `dartc:memory`. With the official `dart`, it works through
