@@ -125,6 +125,7 @@ enum X64Abi({
       },
       floatingResults: passing,
       memoryArithmetic: true,
+      exchange: (changes: 4, kept: {0, 1, 2}, inPlace: true),
       overwrites: true,
     );
   }

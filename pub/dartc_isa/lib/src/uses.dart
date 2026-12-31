@@ -125,7 +125,7 @@ extension on RegisterAllocation {
     }
     final home = registers.homeWords;
     if (home != null &&
-        any((d) => d.$2 is CallOp && !tailCalls.contains(d.$1))) {
+        any((d) => registers.links(d.$2) && !tailCalls.contains(d.$1))) {
       outgoingBytes = max(outgoingBytes, 8 * home);
     }
   }
@@ -280,6 +280,9 @@ CallSignature _signatureOf(CallOp call) => switch (call) {
   CallAddress(abi: final signature?) => signature,
   _ => const CallSignature(),
 };
+
+bool _exchanges(CallOp call) =>
+    call is CallDirect && call.target == compareExchange;
 
 /// Whether a jump can take the place of [call]. One through another function
 /// or to a variadic one needs registers that a jump does not have.

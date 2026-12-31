@@ -212,19 +212,15 @@ final class Constraints(
       _solve(partial, isGrounded: false);
 
   /// Types for the type parameters. One that nothing is known about has its
-  /// bound, or `dynamic` without one. [isBounded] tells if one is written, for
-  /// those with the bound `Object?`.
-  List<TypeId> solve(
-    List<TypeId> partial, {
-    bool Function(int index)? isBounded,
-  }) {
+  /// bound, or `dynamic` without one.
+  List<TypeId> solve(List<TypeId> partial) {
     final types = _solve(partial, isGrounded: true);
     if (!types.contains(TypeId.unknown)) return types;
     final values = defaultArguments(_types, _first, [
       for (var i = 0; i < _count; i++)
         types[i] != TypeId.unknown
             ? types[i]
-            : _hasBound(i) || (isBounded?.call(i) ?? false)
+            : _isBounded(i)
             ? _boundOf(i)
             : TypeId.dynamicType,
     ], List.filled(_count, .covariant));
@@ -233,6 +229,10 @@ final class Constraints(
 
   TypeId _boundOf(int index) =>
       _types.boundOf(VariableId(_first.index + index));
+
+  bool _isBounded(int index) =>
+      _types.writtenBoundOf(VariableId(_first.index + index)) !=
+      _algebra.objectOrNull;
 
   bool _hasBound(int index) => !_subtypes.isTop(_boundOf(index));
 

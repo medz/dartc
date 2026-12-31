@@ -17,9 +17,10 @@ part of '../dartc_runtime.dart';
 final class _Collector(
   PageServices pages,
   final String anchor,
-  _Features features, {
+  _Features features,
+  final FeatureSpace? modules,
   final MarkingThreads? threads,
-}) extends _Settling {
+) extends _Settling {
   this : super(pages, features, _collectGarbage);
 
   HeapRoots get roots => features.plan.roots;
