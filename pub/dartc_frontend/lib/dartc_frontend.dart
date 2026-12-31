@@ -10,6 +10,7 @@ import 'package:dartc_analysis/dartc_analysis.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/program.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
+import 'package:dartc_ir/tags.dart';
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'src/model/constant.dart';
@@ -85,6 +86,7 @@ part 'src/features.dart';
 part 'src/handover.dart';
 part 'src/known_flags.dart';
 part 'src/interfaces.dart';
+part 'src/runtime_calls.dart';
 part 'src/runtime_types.dart';
 part 'src/type_objects.dart';
 part 'src/constants.dart';
@@ -160,6 +162,10 @@ final class LibraryMir(
 
   /// Whether what the program imports deferred is loaded while it runs.
   bool splits = false,
+
+  /// Whether external functions are those of the runtime itself. One without
+  /// parameters gives the address of what has its name.
+  final bool isRuntime = false,
 
   /// How errors name the place at an offset of a source.
   required final Position Function(SourceFile source, int offset) positionAt,
@@ -463,15 +469,13 @@ final class LibraryMir(
   /// null or without.
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= () {
-    // The lowest bit of a word that is no address adds to the tag of a bool.
-    // Those of int and double follow each other, so one range has all numbers.
     const GeneralTags tags = (
-      none: 0,
-      boolean: 1,
-      integer: 2,
-      floating: 3,
-      narrow: 4,
-      wide: 5,
+      none: nullTag,
+      boolean: boolTag,
+      integer: intTag,
+      floating: doubleTag,
+      narrow: narrowTag,
+      wide: wideTag,
     );
     const plain = (strong: <int>[], weak: null);
     layouts[tags.integer] = plain;

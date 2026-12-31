@@ -50,16 +50,21 @@ const _directory = 'build/gate';
 /// put aside.
 List<List<int>> _grantsIn(Directory checkout) {
   final source = '${checkout.path}/pub/dartc_runtime/lib/src';
-  int place(String file, String name) => int.parse(
-    RegExp('\\b$name = (\\d+)')
-        .firstMatch(File('$source/$file').readAsStringSync())![1]!,
-  );
+  // Older commits have all of these in heap.dart.
+  String text(String file) => switch (File('$source/$file')) {
+    final file when file.existsSync() => file.readAsStringSync(),
+    _ => '',
+  };
+  int place(String text, String name) =>
+      int.parse(RegExp('\\b$name = (\\d+)').firstMatch(text)![1]!);
+  final words = text('heap_words.dart') + text('heap.dart');
   final grant = [
-    for (final name in ['_cursor', '_limit', '_spent'])
-      place('heap.dart', name),
+    for (final name in ['Cursor', 'Limit', 'Spent'])
+      place(words, '(?:heap$name|_${name.toLowerCase()})'),
   ];
   if (!File('$source/nursery.dart').existsSync()) return [grant];
-  final aside = place('lifetime.dart', '_externalLimit') + 8 - grant.first;
+  final aside =
+      place(text('lifetime.dart'), '_externalLimit') + 8 - grant.first;
   return [
     grant,
     [for (final field in grant) field + aside],

@@ -47,7 +47,7 @@ const _nurseryEnd = _nookList + 8 * _mostNooks;
 
 /// Large enough that few objects are at an end, and small enough that the free
 /// spans of a small heap have room for some.
-const _nookBits = 15, _nook = 1 << _nookBits;
+const _nookBits = nookBits, _nook = 1 << _nookBits;
 
 /// The chunks take half of what may be allocated between two collections, and
 /// at most what the cache next to a processor holds, but more if each collection

@@ -8,16 +8,17 @@ import 'package:dartc_syntax/dartc_syntax.dart' show Tokens;
 import 'cache.dart';
 import 'standard.dart';
 
-/// The libraries of [checkout] as the text of one string constant, for the
+/// The libraries of [checkout] and the code of its [runtime] as the text of one string constant, for the
 /// compiler that is built from it and has them inside: the digest of
-/// [checkerOf], then each character a byte. Those are how long the first of two
-/// compressed parts is, and the parts. The digest is outside them, so that the
+/// [checkerOf], then each character a byte. Those are how long the first two of
+/// three compressed parts are, and the parts. The digest is outside them, so that the
 /// text is as long whatever it says.
 ///
 /// The first part has a list with the lengths of the files of each part, by
 /// their paths, and then its files. The second has what only programs need that
-/// use `dart:io`, so that the others need not wait until it is decompressed.
-String packLibraries(Uri checkout) {
+/// use `dart:io`, so that the others need not wait until it is decompressed. Between
+/// them is the code of the runtime, for programs that have a heap.
+String packLibraries(Uri checkout, Uint8List runtime) {
   final files = {
     for (final MapEntry(:key, :value) in StandardLibraries.read(
       checkout,
@@ -38,8 +39,10 @@ String packLibraries(Uri checkout) {
     ]),
   );
   final first = _packed([_word(lengths.length), lengths, ...parts[0].values]);
+  final code = _packed([runtime]);
   return '${checkerOf(files, checkout)}'
-      '${latin1.decode(_word(first.length))}$first${_packed(parts[1].values)}';
+      '${latin1.decode([..._word(first.length), ..._word(code.length)])}'
+      '$first$code${_packed(parts[1].values)}';
 }
 
 String _packed(Iterable<List<int>> pieces) =>
@@ -111,10 +114,12 @@ StandardLibraries unpackLibraries(
   Uint8List part(int from, [int? to]) => Uint8List.fromList(
     _codec.decode(latin1.encode(text.substring(from, to))),
   );
-  const start = digits + 4;
-  final word = latin1.encode(text.substring(digits, start));
-  final end = start + ByteData.sublistView(word).getUint32(0);
-  final first = part(start, end);
+  const start = digits + 8;
+  final words = ByteData.sublistView(
+    latin1.encode(text.substring(digits, start)),
+  );
+  final code = start + words.getUint32(0), end = code + words.getUint32(4);
+  final first = part(start, code);
   late final second = part(end);
   final names = 4 + ByteData.sublistView(first).getUint32(0);
   final lengths = jsonDecode(
@@ -134,6 +139,7 @@ StandardLibraries unpackLibraries(
     files,
     cache: Cache.of(environment ?? Platform.environment),
     checker: text.substring(0, digits),
+    runtime: () => part(code, end),
   );
 }
 

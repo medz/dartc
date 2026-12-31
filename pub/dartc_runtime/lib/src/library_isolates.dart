@@ -24,9 +24,12 @@ final _leaveImage = windowsFunction('FreeLibraryAndExitThread');
 const _workers = 80, workersLeaving = 88, libraryHosts = 96, _isGone = 104;
 const _imageKey = 120;
 
-// What an isolate of a library has after the words of all: the record of its
-// worker, the next isolate of the host and the word that leads to this one.
-const _record = 64, _nextHost = 72, _hostPlace = 80;
+// What only an isolate of a library has: before its heap the record of its
+// worker, and after it the next isolate of the host and the word that leads to
+// this one.
+const _record = IsolateLayout.heapPlace - 8;
+const _nextHost = IsolateLayout.heapPlace + _held + 16;
+const _hostPlace = _nextHost + 8;
 
 /// A record of a worker has its thread, whether it has begun to end, the next
 /// one, and the image that it holds. The library sets the second.
