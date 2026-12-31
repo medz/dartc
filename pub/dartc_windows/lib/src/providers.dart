@@ -41,7 +41,7 @@ final _providers = {
         'SetFilePointerEx SetFileTime SetThreadStackGuarantee '
         'SetWaitableTimer Sleep SleepConditionVariableSRW '
         'SystemTimeToFileTime SystemTimeToTzSpecificLocalTimeEx '
-        'TerminateProcess '
+        'TerminateProcess TlsAlloc TlsGetValue TlsSetValue '
         'TryAcquireSRWLockExclusive UnlockFileEx UnregisterWaitEx '
         'UpdateProcThreadAttribute VirtualAlloc VirtualFree VirtualProtect '
         'VirtualQuery '
