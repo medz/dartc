@@ -76,8 +76,9 @@ jobs:
       - env:
           ALL: ${{ inputs.all && '--all' || '' }}
         run: |
+          set -o pipefail
           dart run tool/sdk_tests.dart --results=results.json $ALL \
-            >> "$GITHUB_STEP_SUMMARY" || [ $? = 1 ]
+            | tee -a "$GITHUB_STEP_SUMMARY" || [ $? = 1 ]
       - uses: actions/cache/save@v4
         with:
           path: results.json
