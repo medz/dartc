@@ -59,31 +59,27 @@ extension on LibraryMir {
   /// of memory or is an argument of a mixin is only there because a source names
   /// it, so one alone makes no combinations.
   ///
-  /// If records with code of their own are among them, these have to share it.
-  /// With many [shapes] beside them the same function would soon have too many
-  /// again. One that [hasOwn] types can share its code at once.
+  /// If a record has code of its own among them, records share it from then on.
+  /// So does a function that [hasOwn] types at once, as it often has too many
+  /// without the records too.
   bool _areTooMany(Iterable<List<DartType>> shapes, {required bool hasOwn}) {
+    final sharing = model.sharing;
     final all = <String>{};
-    var hasRecords = false;
     for (final shape in shapes) {
       final own = <int>[], named = <int>[];
       for (final t in shape) {
         final hasCode = isExact(t);
-        final isRecord = hasCode && t is RecordType;
-        if (isRecord) hasRecords = true;
-        (hasCode || t.isSome || t.isAny ? own : named).add(
-          (isRecord ? model.someType : t).id.index,
-        );
+        if (hasCode && t is RecordType) {
+          if (!hasOwn) sharing.shareRecords();
+          sharing.keepsRecords = false;
+          return true;
+        }
+        (hasCode || t.isSome || t.isAny ? own : named).add(t.id.index);
       }
       if (named.length > 1) own.addAll(named);
       all.add(own.join(','));
     }
-    if (!hasRecords) return all.length > Sharing.limit;
-    if (!hasOwn || all.length <= Sharing.limit / 2) {
-      model.sharing.shareRecords();
-    }
-    model.sharing.keepsRecords = false;
-    return true;
+    return all.length > Sharing.limit;
   }
 
   /// Takes note that [types] stand for [parameters], as far as code of this
