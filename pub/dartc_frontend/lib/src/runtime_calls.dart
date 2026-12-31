@@ -8,6 +8,14 @@ extension on _Builder {
   _Typed _callRuntime(ExecutableElement target, List<_Typed> args) {
     ValueId word(int i) => _as(args[i], _Value.integer).word;
     final id = Declaration(library: 'dartc:runtime', name: target.name);
+    if (target.returnType is NeverType) {
+      _stop(
+        _define(
+          StaticCall(id, [for (var i = 0; i < args.length; i++) word(i)]),
+        ),
+      );
+      throw const _Abrupt();
+    }
     return switch (target.name) {
       'payloadOf' => _integer(_define(PayloadOf(args.single.word))),
       'moveBytes' => _command(
@@ -24,7 +32,10 @@ extension on _Builder {
       'heapState' ||
       'heapLayouts' ||
       'threadPool' ||
-      'workerCode' => _integer(_define(FunctionReference(id))),
+      'workerCode' ||
+      'isolateState' ||
+      'isolateTemplate' ||
+      'isolateCode' => _integer(_define(FunctionReference(id))),
       _ => _calling(id, args, _declared(target.returnType)!),
     };
   }

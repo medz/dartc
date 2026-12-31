@@ -4,6 +4,7 @@ part of '../dartc_driver.dart';
 /// them that it calls.
 const _writtenFunctions = [
   ...poolFunctions,
+  ...isolateFunctions,
   lookupFrame,
   growStorage,
   releaseStorage,
@@ -21,11 +22,22 @@ final _writtenAddresses = {
   'heapLayouts': heapLayouts,
   'threadPool': threadPool,
   'workerCode': _serviceSymbol(poolWorker),
+  'isolateState': isolateState,
+  'isolateTemplate': isolateTemplate,
+  'isolateCode': _serviceSymbol(isolateMain),
 };
 
-/// What a system or the library of C has for the runtime.
+/// What the runtime calls by the names there, with how many arguments, and which
+/// primitives of the libraries it does.
+final _namedCalls = {...poolCalls, ...isolateSystem};
+const _primitives = [compareExchange, setThreadValue, closeLibrary];
+
+/// What of that a system or the library of C has.
 final _systemCalls = {
-  for (final (id, _) in poolCalls.values)
+  for (final id in [
+    ..._primitives,
+    for (final (id, _) in _namedCalls.values) id,
+  ])
     if (id.library != runRanges.library) _serviceSymbol(id),
 };
 
@@ -36,14 +48,24 @@ typedef _RuntimeCase = ({Target target, bool isolated, _RuntimeUse use});
 enum _RuntimeUse() {
   command,
 
+  /// Links the C library, which starts the threads of isolates.
+  hostedCommand,
+
   /// A linker of the host places it.
   library,
 
-  /// Each thread has an isolate, for whose heaps there is less room.
-  mobileLibrary;
+  /// That becomes a part of another image.
+  staticLibrary,
 
-  HeapSpace get space =>
-      this == mobileLibrary ? HeapSpace.mobile : const HeapSpace();
+  /// Each thread has an isolate, for whose heaps there is less room.
+  mobileLibrary,
+  staticMobileLibrary;
+
+  bool get isCommand => this == command || this == hostedCommand;
+  bool get isShared => this == library || this == mobileLibrary;
+  bool get _isMobile => this == mobileLibrary || this == staticMobileLibrary;
+
+  HeapSpace get space => _isMobile ? HeapSpace.mobile : const HeapSpace();
 }
 
 /// The place of the code for [wanted] in what [packRuntime] gives.
@@ -68,8 +90,9 @@ Future<Uint8List> packRuntime(StandardLibraries libraries) async {
     for (final target in Target.values) {
       final isPossible = switch (use) {
         .command => target.makes(null),
-        .library => true,
-        .mobileLibrary => target.system.isMobile,
+        .hostedCommand => target.makes(null) && target.kernel == .linux,
+        .library || .staticLibrary => true,
+        .mobileLibrary || .staticMobileLibrary => target.system.isMobile,
       };
       if (!isPossible) continue;
       for (final isolated in [false, true]) {
@@ -102,15 +125,22 @@ List<int> _twoBytes(int n) => n <= 0xffff
 int _twoBytesAt(Uint8List packed, int at) => packed[at] + (packed[at + 1] << 8);
 
 extension on _Codegen {
-  _RuntimeUse _libraryUse({required bool isPerThread}) =>
-      isPerThread && target.system.isMobile ? .mobileLibrary : .library;
+  _RuntimeUse _libraryUse({
+    required bool isPerThread,
+    required bool isShared,
+  }) => switch ((isPerThread && target.system.isMobile, isShared)) {
+    (true, true) => .mobileLibrary,
+    (true, false) => .staticMobileLibrary,
+    (false, true) => .library,
+    (false, false) => .staticLibrary,
+  };
 
   Future<List<Uint8List>> _libraryRuntime(
     _ExportPlan plan,
     _CompiledCode code,
     Map<int, HeapLayout> heap,
   ) => _runtimeFor(
-    _libraryUse(isPerThread: plan.isPerThread),
+    _libraryUse(isPerThread: plan.isPerThread, isShared: plan.isShared),
     code,
     heap,
     plan.isolates,
@@ -127,6 +157,7 @@ extension on _Codegen {
   ) async {
     final pool = _serviceSymbol(runRanges);
     if (heap.isEmpty &&
+        isolates == null &&
         !code.fragments.any(
           (f) => f.relocations.any((r) => r.symbol == pool),
         )) {
@@ -227,8 +258,11 @@ Program _runtimeProgram(
   libraries,
   declared: {
     'heap.bits': '${use.space.bits}',
-    'pool.persists': '${use == .command}',
+    'heap.held': '${IsolateLayout.heldPlace}',
+    'pool.persists': '${use.isCommand}',
     'pool.isolates': '$isolated',
+    'command.isHosted': '${use == .hostedCommand}',
+    'library.isShared': '${use.isShared}',
   },
 );
 
@@ -251,7 +285,7 @@ Future<List<Uint8List>> _compileRuntime(
   code._signatures?.addAll({
     for (final name in _writtenAddresses.keys) _runtimeFunction(name): 0,
     for (final id in _allocating) id: 2,
-    for (final MapEntry(key: name, value: (_, count)) in poolCalls.entries)
+    for (final MapEntry(key: name, value: (_, count)) in _namedCalls.entries)
       _runtimeFunction(name): count,
   });
   plan._open(read);
@@ -260,27 +294,41 @@ Future<List<Uint8List>> _compileRuntime(
   final roots = {for (final id in bodies.keys) _runtimeFunction(id.name): id};
   await code._prepare([for (final id in _writtenFunctions) roots[id]!], bodies);
   code._settleLoops(bodies, late: false);
-  String symbol(Declaration id) =>
-      _writtenAddresses[id.name] ??
-      _serviceSymbol(
-        poolCalls[id.name]?.$1 ??
-            (bodies.containsKey(id) ? _runtimeFunction(id.name) : id),
-      );
+  final hasServices = servicesOf(target) != null;
+  String symbol(Declaration id) {
+    if (_writtenAddresses[id.name] case final name?) return name;
+    final own =
+        _namedCalls[id.name]?.$1 ??
+        (bodies.containsKey(id) ? _runtimeFunction(id.name) : id);
+    if (!hasServices && _isService(own) && own.library != 'libc') {
+      throw StateError('Nothing on ${target.name} gives ${own.name}.');
+    }
+    return _serviceSymbol(own);
+  }
+
   final functions = _lowerRuntime([
     for (final id in _writtenFunctions) bodies[roots[id]]!,
   ], symbol);
   final named = {for (final id in bodies.keys) id: _runtimeFunction(id.name)};
   return [
     for (final (i, id) in _writtenFunctions.indexed)
-      isaOf(target)
-          .compile(
-            _checked(functions[i], named),
-            _serviceSymbol(id),
-            symbol,
-            isolated: {if (isolated) heapState: IsolateLayout.heapPlace},
-            hostLinked: use != .command,
-          )
-          .packed,
+      if (!isolated && isolateFunctions.contains(id))
+        Uint8List(0)
+      else
+        isaOf(target)
+            .compile(
+              _checked(functions[i], named),
+              _serviceSymbol(id),
+              symbol,
+              isolated: {
+                if (isolated) ...{
+                  heapState: IsolateLayout.heapPlace,
+                  isolateState: 0,
+                },
+              },
+              hostLinked: !use.isCommand,
+            )
+            .packed,
   ];
 }
 
@@ -330,7 +378,8 @@ LirFunction _checked(
     ..._allocating,
     moveBytes,
     fillBytes,
-    for (final name in poolCalls.keys) _runtimeFunction(name),
+    ..._primitives,
+    for (final name in _namedCalls.keys) _runtimeFunction(name),
   };
   Never refuse(String what) =>
       throw StateError('${name.name} of the runtime $what.');

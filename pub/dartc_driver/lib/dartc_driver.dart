@@ -345,7 +345,7 @@ final class ObjectPlan({
       .linux => CallbackThread.linuxHost,
     };
     final isolates = hasIsolates
-        ? _code._isolateLayout(layout, thread, null, isLibrary: true)
+        ? _code._isolateLayout(layout, thread, isLibrary: true)
         : null;
     final plan = _ExportPlan(
       bodies,

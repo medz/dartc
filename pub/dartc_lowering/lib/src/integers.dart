@@ -169,6 +169,17 @@ extension on _Lowering {
         : _offsetOf(base, at);
   }
 
+  /// [more] than [value], if that is near an address that an access has made.
+  WordOp? _nearFar(ValueId value, int? more) {
+    if (more == null || _far.isEmpty) return null;
+    final (base, start) = _apart(value);
+    if (_far[base] case (final known, final far)?
+        when _isNear(start + more - far, 1)) {
+      return _offsetOf(known, start + more - far);
+    }
+    return null;
+  }
+
   /// The object that starts at [address], or [address] if none does.
   ValueId _plain(ValueId address) => switch (_apart(address)) {
     (final object, 0) => object,
@@ -187,7 +198,8 @@ extension on _Lowering {
 
   WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
     IntAdd() =>
-      _sumOfNumbers(left, _knownNumber(right)) ??
+      _nearFar(left, _knownNumber(right)) ??
+          _sumOfNumbers(left, _knownNumber(right)) ??
           _multipleMore(left, right, 1) ??
           _multipleMore(right, left, 1) ??
           AddI64(_plain(left), _plain(right)),

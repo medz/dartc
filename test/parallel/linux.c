@@ -65,9 +65,9 @@ static void created(void) {
   if (!w) fail("worker");
   w->tid = tid;
   w->address = call.entry.args[2]; // parent_tid
-  // The word is in the record of a helper, but right above the first word of
-  // the stack of an isolate.
-  w->isolate = w->address == call.entry.args[1] + 8;
+  // The word is in the record of a helper, but above the first words of the
+  // stack of an isolate.
+  w->isolate = w->address == call.entry.args[1] + 40;
   // Include even the time between clone entry and the initial child stop.
   // Worker CPU covers its entire lifetime, so the wall interval must too.
   w->start = before_clone;

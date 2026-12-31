@@ -1,11 +1,11 @@
 /// Where the heap has what both the functions in LIR and those in Dart read.
 library;
 
-/// Words of the state of a heap: where its arena begins, the grant in use, the
-/// bytes of the objects that a collection found, and those of them in which
-/// there are no references.
-const heapStart = 8, heapCursor = 24, heapLimit = 40, heapOld = 72;
-const heapUntraced = 128;
+/// Words of the state of a heap: where its arena begins and ends, the grant in
+/// use, the bytes of the objects that a collection found, those of them in which
+/// there are no references, and the largest arena so far.
+const heapStart = 8, heapEnd = 16, heapCursor = 24, heapLimit = 40;
+const heapOld = 72, heapUntraced = 128, heapLargest = 152;
 
 /// In an object, the byte that is not zero once a collection found it. In an
 /// array, its count and its first element.

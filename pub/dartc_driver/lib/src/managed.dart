@@ -43,6 +43,7 @@ final class _ManagedHeap(
     return _pages(
       host,
       isCommand: release == null,
+      hasIsolates: isolated,
       release: host == .darwin && !isolated ? release : null,
       watch: watches && calls.contains(registerResource) ? watchProcess : null,
     );
@@ -201,10 +202,10 @@ _ProgramImage _assembleProgram(
   MarkingThreads? tracers,
   required List<Uint8List> runtime,
 }) {
-  final fragments = code.fragments;
+  final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
-  final isa = isaOf(target), mover = _mover(fragments);
+  final mover = _mover(fragments);
   String symbolOf(Declaration id) =>
       _few(target, id, linked: hostLinked) ??
       (id == moveBytes ? mover : _serviceSymbol(id));
@@ -317,6 +318,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
     for (final fn in functions) fn.declaration: fn.parameters.length,
     pages.map: 6,
+    mapMemory: 1,
     ?pages.commit: 3,
     ?pages.discard: 3,
     pages.end: pages.status == null ? 0 : 1,
@@ -354,10 +356,8 @@ void _addIsolates(
   required bool watches,
 }) {
   if (isolates != null) {
-    final pages = _pages(hostOf(target), isCommand: library == null);
     final services = isolateServices(
       isolates,
-      pages,
       signals: _signalHost(target),
       library: library,
       watches: watches,

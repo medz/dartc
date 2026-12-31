@@ -77,7 +77,11 @@ extension on _Lowering {
   ) {
     _add(RetainReference(owner));
     var (base, start) = _apart(address);
-    if (!_isNear(start, bytes)) (base, start) = (address, 0);
+    if (!_isNear(start, bytes)) {
+      final (known, far) = _far[base] ??= (address, start);
+      final isNear = _isNear(start - far, bytes);
+      (base, start) = isNear ? (known, start - far) : (address, 0);
+    }
     // A sum for this access alone can leave out what the offset adds. Without
     // an offset it would be all of the address.
     if (_sources[base] case IntAdd(:final left, :final right)
