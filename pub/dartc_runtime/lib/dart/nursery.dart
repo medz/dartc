@@ -11,9 +11,6 @@ external int allocateRoom(int bytes, int tag);
 /// their pages also go back to the system. Gives where the last one begins.
 external int walkSpans(int from, int end, int gives);
 
-/// Adds the free span between two addresses to the index.
-external int keepSpan(int from, int end);
-
 /// Swaps the word [at] a place in the grant with the one aside, or puts zero
 /// there if [keep] is that.
 void _swap(int at, int keep) {
@@ -66,8 +63,12 @@ int renew(int bytes) {
 int _nookOf(int start, int address) =>
     start + nooksPlace(_heapBits) + (address - start >> nookBits) * 4;
 
+/// How many chunks new objects have in a program that tests the collector, or
+/// zero in all others.
+const _testedNooks = int.fromEnvironment('heap.testedChunks');
+
 /// Whether what no longer holds an object gets a word that is no address.
-const _spoils = bool.fromEnvironment('heap.spoils');
+const _spoils = _testedNooks > 0;
 
 /// Gives [object], in a chunk and without a mark until now, another place, and
 /// tells the reference at [slot]. Gives zero if it had one already.

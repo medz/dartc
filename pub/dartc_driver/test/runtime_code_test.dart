@@ -67,11 +67,13 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
     ..writeAsStringSync(text.replaceAll("'../src/", "'../../src/"));
   for (final part in [
     'capacity.dart',
+    'chunks.dart',
     'frames.dart',
     'handlers.dart',
     'isolates.dart',
     'libraries.dart',
     'nursery.dart',
+    'spans.dart',
     'threads.dart',
   ]) {
     File.fromUri(_source.resolve(part)).copySync('${directory.path}/$part');
@@ -79,7 +81,7 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
   await expectLater(
     packRuntime(
       StandardLibraries(_files, runtimeSource: changed.path),
-      spoils: false,
+      testedChunks: 0,
     ),
     throwsA(
       isA<StateError>().having((e) => e.message, 'message', contains(what)),

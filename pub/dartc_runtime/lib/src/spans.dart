@@ -58,13 +58,10 @@ extension on WordBlock {
     final high = add(ShiftLeftI64(bytes, zeros));
     final leading = add(UnsignedDivideI64(high, number(1 << 57)));
     // The highest bit of a size is the 64th of the leading seven.
-    final row = add(SubI64(number(63 - _wideBits - 1), zeros));
-    return advance(leading, row, 64);
+    return minusProduct(leading, zeros, number(64));
   }
 
-  ValueId rowOf(ValueId bin) => add(UnsignedDivideI64(bin, number(64)));
-  ValueId head(HeapSpace space, ValueId index, ValueId bin) =>
-      advance(offset(index, space._rows * 8), bin, 8);
+  ValueId rowOf(ValueId bin) => add(ShiftRightI64(bin, 6, signed: true));
   ValueId bit(ValueId ordinal) => add(ShiftLeftI64(number(1), turned(ordinal)));
 }
 
@@ -81,7 +78,7 @@ void _takeSpan(
 ) {
   final bucket = f.block(), seek = f.block(1), select = f.block();
   final first = f.block(), pop = f.block();
-  final top = entry.read(heap, _top);
+  final top = entry.read(heap, heapRows);
   entry.fork(top, bucket.edge(), miss);
   final least = bucket.larger(n, bucket.number(_wide));
   bucket.jump(seek, [bucket.bucket(least)]);
@@ -90,14 +87,17 @@ void _takeSpan(
   final rows = seek.shiftedLeft(top, initial);
   seek.fork(rows, select.edge(), miss);
   final row = select.sum(initial, select.add(CountZerosI64(rows)));
-  final mask = select.advance(index, row, 8);
+  final mask = select.offset(
+    select.advance(index, row, 8),
+    indexMasks(space.bits),
+  );
   final bits = select.read(mask, 0);
   final base = select.scaled(row, 64);
   final lower = select.larger(base, from);
   final available = select.shiftedLeft(bits, lower);
   select.fork(available, first.edge(), seek.edge([select.offset(base, 64)]));
   final bin = first.sum(lower, first.add(CountZerosI64(available)));
-  final slot = first.head(space, index, bin);
+  final slot = first.advance(index, bin, 8);
   final run = first.read(slot, 0);
   final end = first.read(run, 8);
   first.fork(
@@ -115,74 +115,9 @@ void _takeSpan(
   final rest = clear.minus(bits, clear.bit(bin));
   clear.write(mask, 0, rest);
   clear.fork(rest, take, last.edge());
-  last.write(heap, _top, last.minus(top, last.bit(row)));
+  last.write(heap, heapRows, last.minus(top, last.bit(row)));
   last.end = Jump(take);
   claim.jump(found, [run, end]);
-}
-
-/// Puts what lies between two addresses into the index if it is a wide span, or
-/// before the other spans in chunks while new objects go there.
-/// In a bin skip each group of equal sizes through the third word of its
-/// first span.
-LirFunction _insert(HeapSpace space, {required bool moves}) {
-  final f = WordBuilder(_keepSpan);
-  var entry = f.block(2);
-  final save = f.block(), done = f.block();
-  final [begin, stop] = entry.parameters;
-  final length = entry.distance(begin, stop);
-  if (stressesCollector) {
-    final state = entry.data(heapState);
-    // What a larger arena added is still zero, and an array may count on it.
-    final most = entry.choose(
-      moves ? entry.read(state, heapMode) : entry.number(0),
-      stop,
-      entry.smaller(
-        entry.smaller(stop, entry.offset(begin, _wide)),
-        entry.read(state, _added),
-      ),
-    );
-    entry = _spoil(f, entry, begin, most);
-  }
-  done.end = Return(done.number(0));
-  entry.branch(entry.less(length, entry.number(_wide)), done, save);
-  final heap = save.data(heapState);
-  save.write(begin, 8, stop);
-  final sort = moves ? f.block() : save;
-  if (moves) {
-    final young = f.block();
-    save.branch(save.read(heap, heapMode), young, sort);
-    young.write(begin, 0, young.read(heap, _spans));
-    young.write(heap, _spans, begin);
-    young.jump(done);
-  }
-  final index = sort.offset(sort.read(heap, _start), space.objects);
-  final bin = sort.bucket(length);
-  final slot = sort.head(space, index, bin);
-  final mark = f.block(), insert = f.block();
-  final old = sort.read(slot, 0);
-  sort.branch(old, insert, mark);
-  final row = mark.rowOf(bin);
-  final mask = mark.advance(index, row, 8);
-  final bits = mark.read(mask, 0);
-  mark.write(mask, 0, mark.either(bits, mark.bit(bin)));
-  final top = mark.read(heap, _top);
-  mark.write(heap, _top, mark.either(top, mark.bit(row)));
-  mark.jump(insert);
-  final group = f.block(2), compare = f.block(), skip = f.block();
-  final place = f.block(1);
-  insert.jump(group, [slot, old]);
-  final [link, run] = group.parameters;
-  group.fork(run, compare.edge(), place.edge([begin]));
-  final size = compare.distance(run, compare.read(run, 8));
-  final tail = compare.read(run, 16);
-  final last = compare.choose(compare.equal(size, length), tail, begin);
-  compare.fork(compare.less(length, size), skip.edge(), place.edge([last]));
-  skip.jump(group, [tail, skip.read(tail, 0)]);
-  place.write(begin, 16, place.parameters.single);
-  place.write(begin, 0, run);
-  place.write(link, 0, begin);
-  place.jump(done);
-  return f.finish();
 }
 
 /// Indexes each wide span between two addresses that begin a word of marks, and
@@ -199,6 +134,7 @@ void _walkFree(
   ValueId? from,
   required ValueId end,
   required ValueId gives,
+  required Declaration keep,
   required WordBlock done,
 }) {
   final next = f.block(1), read = f.block();
@@ -244,7 +180,7 @@ void _walkFree(
     to,
     closed.add(CountZerosI64(following)),
   );
-  closed.call(_keepSpan, [p, q]);
+  closed.call(keep, [p, q]);
   _giveSpan(f, closed, pages, gives, p, q, next.edge([to]));
 }
 
@@ -261,6 +197,8 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
   /// Gives the rest of the grant back and makes a span the next one. The
   /// parameters are its ends, where the object ends in it, and what to return.
   late final WordBlock grant;
+
+  Declaration get _keep => moves ? keepSpan : keepWide;
 
   LirFunction build() {
     var entry = f.block(1);
@@ -345,7 +283,7 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
     other.branch(other.less(size, n), tight, skip);
     skip.jump(narrow, [q]);
     tight.write(heap, _scan, p);
-    tight.branch(tight.read(heap, _top), wide, skip);
+    tight.branch(tight.read(heap, heapRows), wide, skip);
     fits.write(heap, _scan, q);
     fits.jump(grant, [p, q, fits.sum(p, n), p]);
   }
@@ -423,7 +361,7 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
     // What may still be used before the next collection.
     final left = entry.unspent(heap, start, end, cursor, limit);
     entry.branch(entry.less(entry.number(0), left), wide, miss);
-    final index = wide.offset(start, space.objects);
+    final index = wide.offset(start, indexPlace(space.bits));
     _takeSpan(f, space, wide, heap, index, n, miss.edge(), found);
 
     // Once no narrow span is left, small objects may break up a wide one. The
@@ -441,16 +379,16 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
     final isNarrow = found.less(rest, wideSize);
     found.branch(found.choose(isNarrow, more, small), replace, keep);
     keep.charge(heap, lo, after);
-    keep.call(_keepSpan, [after, hi]);
+    keep.call(_keep, [after, hi]);
     keep.end = Return(lo);
     final most = replace.larger(n, replace.both(left, replace.number(-8)));
     final cut = replace.smaller(hi, replace.sum(lo, most));
-    replace.call(_keepSpan, [cut, hi]);
+    replace.call(_keep, [cut, hi]);
     replace.jump(grant, [lo, cut, after, lo]);
 
     // Growth extends the grant, so that has to end where the arena does.
     miss.branch(miss.equal(limit, end), none, leave);
-    leave.call(_keepSpan, [cursor, limit]);
+    leave.call(_keep, [cursor, limit]);
     leave.jump(grant, [end, end, end, leave.number(0)]);
     none.end = Return(none.number(0));
   }

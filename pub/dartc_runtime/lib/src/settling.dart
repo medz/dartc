@@ -35,9 +35,9 @@ abstract base class _Settling(
     final chunks = drained.read(heap, heapChunks);
     drained.branch(chunks, moved, rest);
     // Where the arena grew for them, objects from the chunks lie now.
-    moved.write(heap, _added, moved.number(-1 >>> 1));
+    moved.write(heap, heapAdded, moved.number(-1 >>> 1));
     final read = moved.read(heap, _scanned);
-    moved.write(heap, _reread, read);
+    moved.write(heap, heapReread, read);
     final zero = moved.number(0);
     final spent = moved.offset(moved.read(heap, heapSpent), inChunks);
     moved.write(heap, heapSpent, spent);
@@ -49,8 +49,8 @@ abstract base class _Settling(
     // What was made elsewhere may have died too, so look for it rather than let
     // the arena grow by more than a budget.
     final room = moved.either(
-      moved.read(heap, _top),
-      moved.less(spent, moved.read(heap, _budget)),
+      moved.read(heap, heapRows),
+      moved.less(spent, moved.read(heap, heapBudget)),
     );
     final threshold = moved.read(heap, _threshold);
     final due = moved.less(_live(moved), moved.choose(room, threshold, zero));
@@ -80,7 +80,7 @@ abstract base class _Settling(
     final kept = quick.call(keepNooks, [quick.number(_mostPins)]);
     final ready = f.block();
     quick.branch(
-      quick.less(quick.read(heap, _armedChunks), quick.scaled(kept, 2)),
+      quick.less(quick.read(heap, heapArmed), quick.scaled(kept, 2)),
       ready,
       slow,
     );
@@ -163,7 +163,7 @@ abstract base class _Settling(
     if (moves) _judge(due, before, marked);
     due.jump(sized);
 
-    sized.write(heap, _budget, budget);
+    sized.write(heap, heapBudget, budget);
     if (features.native) {
       final external = sized.read(heap, _external);
       final more = sized.larger(sized.shiftedRight(external, 1), budget);
@@ -189,11 +189,11 @@ abstract base class _Settling(
     finish.write(heap, _end, stop);
     if (reuse) {
       finish.adds(heap, end);
-      finish.write(heap, _top, finish.number(0));
+      finish.write(heap, heapRows, finish.number(0));
       finish.write(heap, heapSpent, finish.number(0));
       finish.write(heap, _scan, start);
       finish.call(_gatherSpans, [given!]);
-      if (moves) finish.call(_arm, []);
+      if (moves) finish.call(armNooks, []);
     } else {
       final cursor = finish.call(_nextHole, [start]);
       if (everyAllocation) {
@@ -219,7 +219,7 @@ abstract base class _Settling(
       ask.offset(start, _smallPage),
       ask.number(space.objects - _smallPage),
       ask.choose(
-        ask.read(heap, _idle),
+        ask.read(heap, heapIdle),
         ask.number(advice + 1),
         ask.number(advice),
       ),
@@ -241,7 +241,7 @@ abstract base class _Settling(
     final died = b.less(kept, b.scaled(b.distance(marked, before), 2));
     b.write(
       heap,
-      _rests,
+      heapRests,
       stressesCollector ? b.seldom(all, 4) : b.both(many, died),
     );
     b.write(
@@ -250,7 +250,7 @@ abstract base class _Settling(
       stressesCollector ? b.seldom(all, 1, by: 0x1e3779b97f4a7c15) : died,
     );
     // What made the chunks a bad bargain may be over, so try them again.
-    b.write(heap, _reread, b.shiftedRight(b.read(heap, _reread), 1));
+    b.write(heap, heapReread, b.shiftedRight(b.read(heap, heapReread), 1));
     b.write(heap, _lived, marked);
     b.write(heap, _grantedThen, all);
   }

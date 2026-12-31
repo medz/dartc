@@ -99,11 +99,11 @@ int _placeOfCase(_RuntimeCase wanted) =>
 /// number of the code of each function, and then all codes with their lengths
 /// before them. Numbers and lengths take two bytes.
 ///
-/// If they are for programs that test the collector it [spoils] what holds no
-/// object.
+/// If they are for programs that test the collector, those have so many
+/// [testedChunks] for new objects.
 Future<Uint8List> packRuntime(
   StandardLibraries libraries, {
-  required bool spoils,
+  required int testedChunks,
 }) async {
   final each = _writtenFunctions.length, uses = _RuntimeUse.values;
   final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
@@ -115,7 +115,7 @@ Future<Uint8List> packRuntime(
           libraries,
           use,
           isolated: isolated,
-          spoils: spoils,
+          testedChunks: testedChunks,
         ),
   };
   for (final use in uses) {
@@ -205,7 +205,7 @@ extension on _Codegen {
         libraries,
         use,
         isolated: wanted.isolated,
-        spoils: stressesCollector,
+        testedChunks: stressedChunks,
       ),
       wanted,
     );
@@ -308,13 +308,13 @@ Program _runtimeProgram(
   StandardLibraries libraries,
   _RuntimeUse use, {
   required bool isolated,
-  required bool spoils,
+  required int testedChunks,
 }) => Program.load(
   libraries.runtimeSource!,
   libraries,
   declared: {
     'heap.bits': '${use.space.bits}',
-    'heap.spoils': '$spoils',
+    'heap.testedChunks': '$testedChunks',
     'heap.held': '${IsolateLayout.heldPlace}',
     'pool.persists': '${use.isCommand}',
     'pool.isolates': '$isolated',

@@ -16,7 +16,7 @@ extension on WordBlock {
     ValueId cursor,
     ValueId limit,
   ) {
-    final kept = sum(read(heap, _old), read(heap, _idle));
+    final kept = sum(read(heap, _old), read(heap, heapIdle));
     final gone = sum(kept, read(heap, heapSpent));
     final grant = distance(cursor, limit);
     return sum(distance(gone, distance(start, end)), grant);
@@ -44,7 +44,7 @@ extension on _Settling {
     final needs = f.block(2), full = f.block(), calm = f.block();
     final settled = f.block(), fewer = f.block(), stay = f.block();
     final next = f.block(2);
-    final used = b.distance(b.read(heap, _idle), current);
+    final used = b.distance(b.read(heap, heapIdle), current);
     final granted = b.grantedSoFar(heap);
     b.write(heap, _granted, granted);
     final largest = b.larger(b.read(heap, _largest), current);
@@ -101,7 +101,7 @@ extension on _Settling {
     needs.jump(next, needs.parameters);
     final [share, given] = next.parameters;
     final bytes = next.larger(current, share);
-    next.write(heap, _idle, next.distance(share, bytes));
+    next.write(heap, heapIdle, next.distance(share, bytes));
     return (next, bytes, given);
   }
 }
@@ -153,6 +153,7 @@ LirFunction _gather(
       start: start,
       end: end,
       gives: gives,
+      keep: keepWide,
       done: done,
     );
   }
@@ -173,7 +174,7 @@ void _endSooner(
   ValueId tail,
 ) {
   final ended = f.block(), shorter = f.block();
-  final size = b.distance(start, end), idle = b.read(heap, _idle);
+  final size = b.distance(start, end), idle = b.read(heap, heapIdle);
   final used = b.larger(
     b.chunks(b.distance(start, tail)),
     b.distance(idle, size),
@@ -182,7 +183,7 @@ void _endSooner(
   b.renew(heap, tail, least);
   final less = b.distance(used, size);
   b.branch(less, shorter, ended);
-  shorter.write(heap, _idle, shorter.distance(less, idle));
+  shorter.write(heap, heapIdle, shorter.distance(less, idle));
   shorter.write(heap, _end, least);
   _discard(shorter, pages, least, less);
   shorter.jump(ended);

@@ -48,7 +48,10 @@ const _start = heapStart, _end = heapEnd;
 
 // The words of a grant. In a chunk the second one names the first free span
 // that comes after it. Elsewhere the search for narrow spans goes on there.
-const _cursor = heapCursor, _spans = 32, _scan = _spans, _limit = heapLimit;
+const _cursor = heapCursor,
+    _spans = heapScan,
+    _scan = heapScan,
+    _limit = heapLimit;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;
@@ -63,8 +66,8 @@ extension on WordBlock {
   /// What a larger arena had may still hold what was there.
   void adds(ValueId heap, ValueId end) {
     final fresh = larger(end, former(heap));
-    final first = smaller(add(LoadWord(heap, .word, _added)), fresh);
-    add(StoreWord(heap, first, .word, _added));
+    final first = smaller(add(LoadWord(heap, .word, heapAdded)), fresh);
+    add(StoreWord(heap, first, .word, heapAdded));
   }
 
   void grant(ValueId heap, ValueId cursor) {
@@ -75,17 +78,8 @@ extension on WordBlock {
 }
 
 const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = 80;
-const _budget = 88;
 // The bytes that this collection read apart from the objects it marked.
 const _scanned = 96;
-// A displacement below 128 takes one byte on x86-64.
-const _top = 104;
-// How much of the arena the program does without. A collection comes before it
-// uses that too.
-const _idle = 112;
-// Where the arena began to grow for the array being made. What it adds is
-// still zero.
-const _added = 120;
 // The bytes of the marked objects in which there are no references.
 const _untraced = heapUntraced;
 // Where nothing moves, the end of the last mark of a collection. What follows
@@ -104,7 +98,6 @@ const _held = _heapStateBytes;
 const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
 const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
 const _walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
-const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
@@ -128,7 +121,7 @@ final class const HeapSpace([final int bits = 33]) {
 
   int get objects => 1 << bits;
 
-  // The gap below the bitmap holds one mask and 64 heads per row. There is one
+  // The gap below the bitmap holds 64 heads and one mask per row. There is one
   // for each exponent of a wide size.
   int get _rows => bits - _wideBits + 1;
   int get _indexBytes => _rows * 65 * 8;
@@ -308,7 +301,6 @@ final class HeapPlan(
         _Refill(space, moves: moves).build(),
         if (moves) ..._nurseryServices(pages, features),
         _gather(pages, space, moves: moves),
-        _insert(space, moves: moves),
       ],
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
@@ -521,7 +513,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
             : bytes,
         exhausted.read(heap, heapSpent),
       ),
-      exhausted.read(heap, _budget),
+      exhausted.read(heap, heapBudget),
     );
     final pressure = f.block();
     exhausted.branch(
@@ -530,7 +522,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       pressure,
     );
     final threshold = pressure.read(heap, _threshold);
-    final budget = pressure.read(heap, _budget);
+    final budget = pressure.read(heap, heapBudget);
     final large = pressure.less(budget, pressure.scaled(bytes, 2));
     final occupied = pressure.read(heap, _old);
     final roomy = pressure.less(

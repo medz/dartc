@@ -7,6 +7,21 @@ library;
 const heapStart = 8, heapEnd = 16, heapCursor = 24, heapLimit = 40;
 const heapOld = 72, heapUntraced = 128, heapLargest = 152;
 
+/// How much the program may be granted between two collections, and how much of
+/// the arena it does without. A collection comes before it uses that too.
+const heapBudget = 88, heapIdle = 112;
+
+/// Where the arena began to grow for the array being made. What it adds is
+/// still zero.
+const heapAdded = 120;
+
+/// Where the search for narrow spans goes on. While the grant in use is in a
+/// chunk this is the first free span after it instead.
+const heapScan = 32;
+
+/// Which rows of the index have a span. Lower rows have higher bits.
+const heapRows = 104;
+
 /// How often the grant changed, and what is spent of those before it.
 const heapGrant = 0, heapSpent = 48;
 
@@ -16,15 +31,20 @@ const heapMode = 136, inChunks = 1 << 40;
 
 /// In a program whose new objects go into chunks: the four words of the grant
 /// that is not in use, and how many chunks there are, and were at first.
-const heapAside = 232, heapChunks = 264;
+const heapAside = 232, heapChunks = 264, heapArmed = 272;
 
-/// Not zero while a new object may never move.
-const heapFixed = 288;
+/// Not zero while no object may move, while a new object may never move, and
+/// while new objects stay where they are.
+const heapStill = 280, heapFixed = 288, heapRests = 304;
 
 /// Not zero if much has died among what lives on. Then the free part of the gap
 /// that the moved objects fill, and the first of the other gaps. They are too
 /// narrow for the index.
 const heapSparse = 328, heapGap = 336, heapGapEnd = 344, heapGaps = 352;
+
+/// What the last collection of chunks read again of objects that had their marks,
+/// and by how much the arena grew for chunks although it had enough free space.
+const heapReread = 360, heapGrown = 368;
 
 /// The addresses of the chunks.
 const heapNooks = 376;
@@ -61,6 +81,21 @@ const unwindHeader = 16;
 
 /// The arena grows by chunks. New objects go into smaller ones.
 const chunkBytes = 1 << 16, nookBits = 15;
+
+/// Those take half of what may be allocated between two collections, and at most
+/// what the cache next to a processor holds, but more if each collection reads a
+/// good part of that again.
+const mostNooks = 1 << 9, nearNooks = 1 << 7;
+
+/// Where the index of the wide free spans is in a heap for objects of up to
+/// 1 << [bits] bytes. Each power of two has a row of 64 bins. A row is numbered
+/// by how many zero bits a size has in front, less than zero, so that a size
+/// tells its bin at once. The heads of the bins follow the objects, and a mask
+/// for each row follows those. This is where the head of bin 0 would be, and
+/// [indexMasks] bytes after it the mask of row 0.
+int indexPlace(int bits) => (1 << bits) + (62 - wideBits) * 64 * 8;
+int indexMasks(int bits) =>
+    (bits - wideBits + 1) * 64 * 8 - (62 - wideBits) * 63 * 8;
 
 /// How far from its start a heap for objects of up to 1 << [bits] bytes has a
 /// word for each chunk, which is zero unless new objects go there, and else one

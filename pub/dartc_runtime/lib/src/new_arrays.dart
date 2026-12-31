@@ -147,11 +147,11 @@ void _returnCleared(
     b = rest;
   }
   final heap = plan.indexed ? b.data(heapState) : null;
-  if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
+  if (heap != null) b.write(heap, heapAdded, b.number(-1 >>> 1));
   final result = b.add(_allocation(tag, bytes));
   var used = bytes;
   if (heap != null) {
-    final fresh = b.distance(result, b.read(heap, _added));
+    final fresh = b.distance(result, b.read(heap, heapAdded));
     used = b.larger(b.number(8), b.smaller(bytes, fresh));
   }
   _clearPayload(b, result, used);

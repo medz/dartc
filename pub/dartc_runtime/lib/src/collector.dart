@@ -161,7 +161,7 @@ final class _Collector(
       mapped.write(heap, slot, mapped.offset(block, base));
     }
     final chunk = mapped.number(_chunk);
-    mapped.write(heap, _budget, chunk);
+    mapped.write(heap, heapBudget, chunk);
     mapped.end = Return(mapped.number(0));
   }
 
