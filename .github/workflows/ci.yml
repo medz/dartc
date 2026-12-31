@@ -465,6 +465,13 @@ jobs:
           'test pub/dartc_command pub/dartc_linux/test/threads_test.dart' ||
           '$(ls test/*_test.dart | grep -v tls_test)' }}
       - run: cd fuzz && dart test --tags native
+      # A release builds and calls the library for C on every system.
+      - if: github.event_name == 'schedule' && matrix.target == 'linux_x64'
+        env:
+          DARTC_LIBRARY: build/standalone/linux_x64
+        run: |
+          dart tool/build.dart --checkout=. --with=build/dartc --library
+          dart test --timeout 4x test/compiler_library_test.dart
       - uses: ./.github/actions/passed
         with:
           job: ${{ matrix.target }}

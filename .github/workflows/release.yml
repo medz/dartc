@@ -128,6 +128,12 @@ jobs:
         run: |
           readelf -Wld dartc > headers.txt
           test "$(grep -cE 'INTERP|NEEDED' headers.txt)" = 0
+      - name: Unpack the library for C
+        run: |
+          mkdir "$RUNNER_TEMP/library"
+          cd "$RUNNER_TEMP/library"
+          tar -xf "../release/libdartc-${{ matrix.target }}.tar.xz"
+          test -s dartc.h && test -s example.c && test -s LICENSE
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
         if: runner.os == 'macOS'
@@ -178,6 +184,10 @@ jobs:
           dart test --timeout 4x test/library_test.dart \
             --name 'a command|the end of an export'
           test "$RUNNER_OS" = Windows || dart test --timeout 4x test/mobile_test.dart
+      - name: Compile from C with the archived library
+        env:
+          DARTC_LIBRARY: ${{ runner.temp }}/library
+        run: dart test --timeout 4x test/compiler_library_test.dart
       # Whoever compiles makes the same bytes, but the official dart compresses
       # the libraries in them, and not alike on each architecture. A runner for
       # macOS may have too little memory.
@@ -193,6 +203,10 @@ jobs:
           test "$RUNNER_ARCH" = X64 || exit 0
           cmp "$rebuilt" \
             "$RUNNER_TEMP/release/dartc$extension"
+          for file in "$RUNNER_TEMP"/library/*dartc*.{so,a,o,dll,lib,obj}; do
+            test ! -e "$file" ||
+              cmp "build/standalone/${{ matrix.target }}/${file##*/}" "$file"
+          done
 
   # A version tag publishes what every system above has run: the archives as
   # a release here, then the package on pub.dev, which takes it from this
@@ -236,9 +250,10 @@ jobs:
             test -s "$RUNNER_TEMP/release/dartc-$target.tar.xz"
             test -s "$RUNNER_TEMP/release/dartc-$target.gz"
             test -s "$RUNNER_TEMP/release/dartc-$target.json"
+            test -s "$RUNNER_TEMP/release/libdartc-$target.tar.xz"
           done
           (cd "$RUNNER_TEMP/release" &&
-            sha256sum dartc-*.tar.xz dartc-*.gz > SHA256SUMS && cat SHA256SUMS)
+            sha256sum *.tar.xz dartc-*.gz > SHA256SUMS && cat SHA256SUMS)
           # A run before the tag shows the page that the tag would publish.
           dart tool/release_notes.dart "$version" "$RUNNER_TEMP/release" \
             > "$RUNNER_TEMP/notes.md"
@@ -273,7 +288,7 @@ jobs:
         run: |
           version="${{ steps.package.outputs.version }}"
           cd "$RUNNER_TEMP/release"
-          files=(dartc-*.tar.xz dartc-*.gz dartc-*.json SHA256SUMS)
+          files=(*.tar.xz dartc-*.gz dartc-*.json SHA256SUMS)
           draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --json isDraft --jq .isDraft || echo none)"
           if [ "$draft" = none ]; then

@@ -155,7 +155,7 @@ String releaseNotes({
           'Or run this version once, without installing it:\n\n'
           '```sh\ndart run dartc@$version build hello.dart -o hello\n```',
     ),
-    _downloads('v$version', archives),
+    _downloads('v$version', archives, withLibraries: true),
     changes,
     if (thanks.isNotEmpty) '## 🙌 Thanks\n\n${thanks.join('\n')}',
     if (previous != null)
@@ -177,8 +177,19 @@ String _script(String tag) =>
     '```powershell\niex "& {\$(irm $_scripts/install.ps1)} $tag"\n```';
 
 /// The folded table of the archives of the release named [tag].
-String _downloads(String tag, Map<String, Archive> archives) {
+///
+/// With [withLibraries], it has the compiler as a library too.
+String _downloads(
+  String tag,
+  Map<String, Archive> archives, {
+  bool withLibraries = false,
+}) {
   final downloads = '$_repository/releases/download/$tag';
+  final libraries = [
+    for (final (system, processor, target) in _targets)
+      if (withLibraries)
+        '[$system $processor]($downloads/libdartc-$target.tar.xz)',
+  ];
   final rows = [
     for (final (system, processor, target) in _targets)
       '| $system | $processor '
@@ -191,6 +202,8 @@ String _downloads(String tag, Map<String, Archive> archives) {
     '| System | Processor | Download | Size | SHA-256 |\n'
         '|---|---|---|---|---|\n'
         '${rows.join('\n')}\n\n'
+        '${libraries.isEmpty ? '' : 'The compiler as a library for C: '
+                  '${libraries.join(', ')}\n\n'}'
         'Full checksums: [SHA256SUMS]($downloads/SHA256SUMS)',
   );
 }

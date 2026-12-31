@@ -18,7 +18,7 @@ Future<void> writeRelease(File executable, File output) async {
     r'^version: (\S+)$',
     multiLine: true,
   ).firstMatch(File('pub/dartc/pubspec.yaml').readAsStringSync())![1];
-  await _archive(executable, output);
+  await archive([executable], output);
   File(
     '${output.parent.path}/dartc-$target.gz',
   ).writeAsBytesSync(GZipCodec(level: 9).encode(executable.readAsBytesSync()));
@@ -33,41 +33,53 @@ Future<void> writeRelease(File executable, File output) async {
   );
 }
 
-/// Writes one USTAR entry, the [executable], compressed by xz.
-Future<void> _archive(File executable, File output) async {
-  final bytes = executable.readAsBytesSync();
-  final header = Uint8List(512);
-  void field(int at, int width, String text) =>
-      header.setAll(at, ascii.encode(text));
-  String octal(int value, int width) =>
-      '${value.toRadixString(8).padLeft(width - 1, '0')}\x00';
-  field(0, 100, executable.uri.pathSegments.last);
-  field(100, 8, octal(0x1ed, 8));
-  field(108, 8, octal(0, 8));
-  field(116, 8, octal(0, 8));
-  field(124, 12, octal(bytes.length, 12));
-  field(136, 12, octal(0, 12));
-  field(148, 8, ' ' * 8);
-  field(156, 1, '0');
-  field(257, 8, 'ustar\x0000');
-  final sum = header.fold(0, (sum, byte) => sum + byte);
-  field(148, 8, '${sum.toRadixString(8).padLeft(6, '0')}\x00 ');
-  final blocks = (bytes.length + 511) ~/ 512;
+/// Writes [files] without their directories to the USTAR archive [output],
+/// compressed by xz. No time and no owner is in it, so the same files make the
+/// same archive.
+Future<void> archive(List<File> files, File output) async {
+  final tar = BytesBuilder(copy: false);
+  for (final file in files) {
+    final bytes = file.readAsBytesSync();
+    final name = file.uri.pathSegments.last;
+    // On Windows, nothing else tells it.
+    final runs = RegExp(r'^dartc(\.exe)?$|\.(so|dylib|dll)$').hasMatch(name);
+    tar
+      ..add(_header(name, bytes.length, runs ? 0x1ed : 0x1a4))
+      ..add(bytes)
+      ..add(Uint8List(-bytes.length & 511));
+  }
   // Two zero blocks end the archive, padded to whole 10240-byte records.
-  final length = ((1 + blocks + 2) * 512 + 10239) ~/ 10240 * 10240;
-  final tar = Uint8List(length)
-    ..setAll(0, header)
-    ..setAll(512, bytes);
-  final xz = await Process.start('xz', ['-6', '-T1', '-c']);
+  tar.add(Uint8List(1024 + -(tar.length + 1024) % 10240));
+  final xz = await Process.start('xz', ['-9', '-T1', '-c']);
   final compressed = xz.stdout.fold(
     BytesBuilder(copy: false),
     (builder, chunk) => builder..add(chunk),
   );
   xz.stderr.drain<void>();
-  xz.stdin.add(tar);
+  xz.stdin.add(tar.takeBytes());
   await xz.stdin.close();
   if (await xz.exitCode != 0) throw StateError('xz failed for ${output.path}');
   output.writeAsBytesSync((await compressed).takeBytes());
+}
+
+/// The USTAR header of a file.
+Uint8List _header(String name, int length, int mode) {
+  final header = Uint8List(512);
+  void field(int at, String text) => header.setAll(at, ascii.encode(text));
+  String octal(int value, int width) =>
+      '${value.toRadixString(8).padLeft(width - 1, '0')}\x00';
+  field(0, name);
+  field(100, octal(mode, 8));
+  field(108, octal(0, 8));
+  field(116, octal(0, 8));
+  field(124, octal(length, 12));
+  field(136, octal(0, 12));
+  field(148, ' ' * 8);
+  field(156, '0');
+  field(257, 'ustar\x0000');
+  final sum = header.fold(0, (sum, byte) => sum + byte);
+  field(148, '${sum.toRadixString(8).padLeft(6, '0')}\x00 ');
+  return header;
 }
 
 String _sha256(File file) => hexOf(sha256(file.readAsBytesSync()));

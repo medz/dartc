@@ -73,6 +73,7 @@ const _imports = <String, Set<String>>{
   'dartc_hooks': {
     'dartc_assets/dartc_assets.dart',
     'dartc_digest/dartc_digest.dart',
+    'dartc_packages/dartc_packages.dart',
     'dartc_packages/yaml.dart',
   },
   'dartc_ir': {},

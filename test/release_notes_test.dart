@@ -51,6 +51,7 @@ void main() {
       notes,
       contains('/download/v1.2.0/dartc-linux_x64.tar.xz) | 4.3 MB'),
     );
+    expect(notes, contains('/download/v1.2.0/libdartc-linux_x64.tar.xz)'));
     expect(notes, contains('/main/install.sh | sh -s v1.2.0\n'));
     expect(notes, contains(r'iex "& {$(irm '));
     expect(notes, isNot(contains('Thanks')));
@@ -68,6 +69,8 @@ void main() {
     expect(notes, contains('What is new since v1.2.0'));
     expect(notes, contains('- Not yet.'));
     expect(notes, contains('/download/nightly-20270102-1234567/SHA256SUMS'));
+    // A nightly build does not publish the libraries.
+    expect(notes, isNot(contains('libdartc')));
   });
 
   test('gathers the changes of several files by group', () {

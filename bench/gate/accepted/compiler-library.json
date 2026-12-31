@@ -1,0 +1,7 @@
+{
+  "why": "dartc comes as a library with a C interface. Files that two builds write at once are published under names of their own, which the compiler shares with the library. The programs that the gate measures are the same.",
+  "fixes": "the C interface of the compiler, 48 bytes of the 100000 granted for the features of 0.10.0, which leaves 81672",
+  "bytes": {
+    "dartc": 48
+  }
+}

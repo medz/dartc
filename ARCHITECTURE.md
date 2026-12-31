@@ -77,7 +77,7 @@ There is no cycle.
 | Package | Its part | What it does not do |
 | --- | --- | --- |
 | `dartc` | Finds the `dartc` of its version, or downloads it, and starts it. | It contains no compiler. |
-| `dartc_command` | Reads command lines and requests, runs build hooks, writes files. | It decides nothing about code. |
+| `dartc_command` | Reads command lines, runs build hooks, writes files, and does so for a host in C. | It decides nothing about code. |
 | `dartc_sources` | Finds packages and libraries, reports every static error, and keeps in a cache what it checked. | It gives no meaning to names. |
 | `dartc_syntax` | Reads Dart into flat trees. | It knows no types and no other file. |
 | `dartc_analysis` | Tells what names and expressions mean, evaluates constants, finds static errors. | It reads no files and makes no code. |
