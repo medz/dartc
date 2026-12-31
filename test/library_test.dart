@@ -172,7 +172,10 @@ void main() {
       options: plain,
     );
     final caller = '${work.path}/caller.exe';
-    await compileC(['test/library/held.c', '-o', caller]);
+    await compileC([
+      ...['-iquote', work.path],
+      ...['test/library/held.c', '-o', caller],
+    ]);
     final library = '${work.path}/held.${LibraryKind.shared.extension}';
     for (final (arguments, exitCode) in [
       ([library], 7),

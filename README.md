@@ -312,7 +312,8 @@ each thread that calls it an [isolate](https://dart.dev/language/isolates) of it
 own instead. Then they run at the same time, but a variable that one of them sets
 stays as it was for the others. Choose this only for a library that needs nothing
 from an earlier call on another thread. The isolate of a thread ends with it. On
-Android and iOS, each of them has room for 1 GB of objects.
+Android and iOS, each of them has room for 1 GB of objects. On Windows, each fiber
+counts as a thread.
 
 A library can start isolates with `Isolate.run` and `Isolate.spawn`. Each worker
 has its own heap, top-level variables and event loop. The outermost call runs the
