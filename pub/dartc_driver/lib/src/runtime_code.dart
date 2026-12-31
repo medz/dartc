@@ -280,12 +280,18 @@ Future<List<Uint8List>> _compileRuntime(
   final roots = {for (final id in bodies.keys) _runtimeFunction(id.name): id};
   await code._prepare([for (final id in _writtenFunctions) roots[id]!], bodies);
   code._settleLoops(bodies, late: false);
-  String symbol(Declaration id) =>
-      _writtenAddresses[id.name] ??
-      _serviceSymbol(
+  final hasServices = servicesOf(target) != null;
+  String symbol(Declaration id) {
+    if (_writtenAddresses[id.name] case final name?) return name;
+    final own =
         _namedCalls[id.name]?.$1 ??
-            (bodies.containsKey(id) ? _runtimeFunction(id.name) : id),
-      );
+        (bodies.containsKey(id) ? _runtimeFunction(id.name) : id);
+    if (!hasServices && _isService(own) && own.library != 'libc') {
+      throw StateError('Nothing on ${target.name} gives ${own.name}.');
+    }
+    return _serviceSymbol(own);
+  }
+
   final functions = _lowerRuntime([
     for (final id in _writtenFunctions) bodies[roots[id]]!,
   ], symbol);
