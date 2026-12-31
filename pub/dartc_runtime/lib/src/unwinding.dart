@@ -21,14 +21,15 @@ final class const UnwindLayout._(
   final int unit, {
   required final bool isLarge,
 }) {
-  /// The code has at most [ranges] with [exits] and those of the runtime, which
-  /// adds fewer than 64 functions.
-  factory({required int unit, required int ranges, required int exits}) => ._(
+  /// The functions of a program leave their frames by [exits]. The runtime adds
+  /// fewer than 64. Neighbours can share a range, but functions trade places
+  /// after this, so each may need its own.
+  factory({required int unit, required Iterable<(int, int)> exits}) => ._(
     unit,
     isLarge:
         stressesCollector ||
-        unwindHeader + ranges + 64 >= 1 << 16 ||
-        exits + 64 >= 1 << 8,
+        unwindHeader + exits.length + 64 >= 1 << 16 ||
+        exits.toSet().length + 64 >= 1 << 8,
   );
 
   /// The widths of the starts in a table and of the numbers of its exits.
@@ -94,11 +95,17 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
     starts.add(unwindHeader + ends.length);
     // Eight ends are read at once, also after the last.
     ends.addAll(Uint8List(8 + (-ends.length & 3)));
-    List<int> bytes(List<int> values, AccessWidth width) => switch (width) {
-      .byte => values,
-      .half => Uint16List.fromList(values).buffer.asUint8List(),
-      _ => Uint32List.fromList(values).buffer.asUint8List(),
-    };
+    List<int> bytes(List<int> values, AccessWidth width) {
+      if (values.any((v) => v >= 1 << 8 * width.bytes)) {
+        throw StateError('The code has more ranges than its layout holds.');
+      }
+      return switch (width) {
+        .byte => values,
+        .half => Uint16List.fromList(values).buffer.asUint8List(),
+        _ => Uint32List.fromList(values).buffer.asUint8List(),
+      };
+    }
+
     final ownAt =
         unwindHeader + ends.length + starts.length * layout.starts.bytes;
     final last = ownAt + own.length * layout.numbers.bytes, padding = -last & 3;
