@@ -430,7 +430,7 @@ extension on _Builder {
       ),
       'addressOf' => _addressOf(args.single),
       'name' => _enumName(args.single),
-      'frameRecord' => _integer(_define(FrameRecord())),
+      'frameRecord' => _frameRecord(),
       'functionNames' => _functionNames(),
       'namesBase' => _integer(
         _define(FunctionReference(sources._namesBase ??= origin!)),

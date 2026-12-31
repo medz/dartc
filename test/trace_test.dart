@@ -97,4 +97,22 @@ void main() {
       '\n',
     );
   }, tags: 'native');
+
+  test('a trace that is taken where no throw records one has lines', () async {
+    final main = source('''
+void dig() {
+  print(StackTrace.current);
+}
+
+void main() {
+  dig();
+}
+''');
+    final program = '${work.path}/current';
+    final built = await command(['build', main, '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    final run = await runTestProgram(program);
+    if (run == null) return;
+    expect(run.stdout, '#0 dig (main.dart:2)\n#1 main (main.dart:6)\n\n');
+  }, tags: 'native');
 }

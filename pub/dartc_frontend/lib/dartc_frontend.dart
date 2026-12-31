@@ -353,7 +353,7 @@ final class LibraryMir(
       _settleTags();
       final facts = _facts(bodies, exports);
       _packs.replace(_settled);
-      if (!readsTraces) _dropLines(bodies);
+      if (!readsTraces && !_takesTraces) _dropLines(bodies);
       return MirProgram(facts, _packs.operations, bodies);
     }
   }
@@ -512,6 +512,9 @@ final class LibraryMir(
   /// Whether some code asks for the names of the program's functions, and the
   /// one that their addresses count from, if some code looks one up.
   bool _readsNames = false;
+
+  /// Whether some code takes a trace where it is, which no throw has to record.
+  bool _takesTraces = false;
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.

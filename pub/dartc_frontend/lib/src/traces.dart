@@ -104,6 +104,12 @@ extension on _Builder {
   /// Makes every throw of the program record a trace.
   void _readTraces() => sources.readsTraces = true;
 
+  /// The calls that have not returned, whose lines a trace of them needs.
+  _Typed _frameRecord() {
+    sources._takesTraces = true;
+    return _integer(_define(FrameRecord()));
+  }
+
   _Typed _functionNames() {
     sources._readsNames = true;
     return _integer(_define(FunctionNames()));
