@@ -133,12 +133,16 @@ final class _Life._(
   }
 
   /// Ends the isolate, of which no more code runs. Its files are closed before
-  /// others hear of the end. The first isolate takes the program with it, but a
-  /// library leaves the process to its host.
-  Never end() {
+  /// others hear of the end. The first isolate takes the program with it, which
+  /// has then failed and names what [by] ended it, but a library leaves the
+  /// process to its host.
+  Never end([String by = 'kill']) {
     if (isLibrary || !_isMain) closeOpenFiles();
     _LastWord.sendAll(_lastWords);
-    if (!isLibrary && _isMain) exitProgram(exitStatus);
+    if (!isLibrary && _isMain) {
+      writeErrorText('isolate terminated by Isolate.$by\n');
+      exitProgram(255);
+    }
     _LastWord.free(_lastWords);
     _LastWord.free(_errorWords);
     closeMailbox();
