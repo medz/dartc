@@ -26,6 +26,7 @@ final _writtenAddresses = {
   'heapState': heapState,
   'heapLayouts': heapLayouts,
   'threadPool': threadPool,
+  'onlineFile': linuxOnlineFile,
   'workerCode': _serviceSymbol(poolWorker),
   'isolateState': isolateState,
   'isolateTemplate': isolateTemplate,
@@ -224,7 +225,10 @@ void _addRuntime(
 ) {
   // Where they were compiled, nothing told what moves and fills the bytes of
   // this program, or what a library has.
+  final limit = _serviceSymbol(capacity);
+  final isLimited = code.fragments.any((f) => f.symbol == limit);
   String named(String symbol) {
+    if (symbol == limit && !isLimited) return _serviceSymbol(processors);
     final service = hosts[symbol] ?? symbol;
     for (final id in const [moveBytes, fillBytes]) {
       if (service != id.name) continue;

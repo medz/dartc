@@ -18,7 +18,6 @@ extension _NativeThreads on _Codegen {
 
   List<LirFunction> _threadRuntime({required bool hasIsolates}) =>
       threadServices(
-        host: _host,
         reservedBytes: hasIsolates ? 2 * _taskStackBytes : 0,
         maximum: threads == null ? null : threads! - 1,
       );
@@ -155,7 +154,7 @@ extension _NativeThreads on _Codegen {
       ...runtime,
     ];
     if (_signatures case final signatures?) {
-      signatures.addAll(threadImports(_host));
+      signatures.addAll({...threadImports(_host), processors: 0});
       if (transfers) signatures[moveBytes] = 3;
       for (final fn in services) {
         signatures[fn.declaration] = fn.parameters.length;

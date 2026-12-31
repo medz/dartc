@@ -47,10 +47,6 @@ Map<Declaration, int> threadImports(Host host) {
       ...workerStackCalls,
       clockTime: 2,
       _affinity: 3,
-      _sysinfo: 1,
-      _openAt: 4,
-      _readFile: 3,
-      _closeFile: 1,
     };
   }
   return {
@@ -60,7 +56,6 @@ Map<Declaration, int> threadImports(Host host) {
       _mutexDestroy: 1,
       _condInit: 2,
       _condDestroy: 1,
-      _sysctl: 6,
     },
     systemSetting: 1,
     clockTime: 2,
@@ -88,6 +83,8 @@ const poolFunctions = [
   poolWorker,
   _drain,
   Declaration(library: 'dartc:runtime', name: 'nanoseconds'),
+  processors,
+  _online,
 ];
 
 /// What those call by the names there, with how many arguments.
@@ -112,21 +109,26 @@ final poolCalls = <String, (Declaration, int)>{
   'joinThread': (joinThread, 2),
   'abortProcess': (abortProcess, 0),
   'clockTime': (clockTime, 2),
-  'capacity': (_capacity, 0),
+  'capacity': (capacity, 0),
+  'systemSetting': (systemSetting, 1),
+  'affinityOf': (_affinity, 3),
+  'hostLoad': (_sysinfo, 1),
+  'systemValue': (_sysctl, 6),
+  'openAt': (_openAt, 4),
+  'readFile': (_readFile, 3),
+  'closeFile': (_closeFile, 1),
   'claimStack': (_stackClaim, 0),
 };
 
-/// What the pool needs besides [poolFunctions]. A program has at most [maximum]
-/// extra threads. A caller whose exhausted stack ends only its isolate needs
-/// [reservedBytes] before it takes the pool from the others.
+/// What the pool needs besides [poolFunctions]. A program that has at most
+/// [maximum] extra threads has a [capacity] of its own. A caller whose exhausted
+/// stack ends only its isolate needs [reservedBytes] before it takes the pool
+/// from the others.
 List<LirFunction> threadServices({
-  required Host host,
   required int reservedBytes,
   required int? maximum,
 }) => [
-  _capacityOf(maximum == null ? _capacity : _processors, host),
   if (maximum != null) _limitCapacity(maximum),
-  if (host == .linux) _onlineCpus(),
   if (reservedBytes > 0) _claimStack(_stackClaim, reservedBytes),
 ];
 

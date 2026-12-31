@@ -66,6 +66,7 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
   final changed = File('${directory.path}/runtime.dart')
     ..writeAsStringSync(text.replaceAll("'../src/", "'../../src/"));
   for (final part in [
+    'capacity.dart',
     'frames.dart',
     'isolates.dart',
     'libraries.dart',
