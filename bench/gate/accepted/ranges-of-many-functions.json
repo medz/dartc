@@ -1,0 +1,6 @@
+{
+  "why": "dartc checks that each number of the table of handlers fits, instead of cutting it.",
+  "bytes": {
+    "dartc": 352
+  }
+}
