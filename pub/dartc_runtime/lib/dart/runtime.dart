@@ -15,11 +15,13 @@ import '../src/isolate_words.dart';
 import '../src/pool_words.dart';
 
 part 'capacity.dart';
+part 'chunks.dart';
 part 'frames.dart';
 part 'handlers.dart';
 part 'isolates.dart';
 part 'libraries.dart';
 part 'nursery.dart';
+part 'spans.dart';
 part 'threads.dart';
 
 /// Whether this asks the kernel, or the C library for the threads of that.

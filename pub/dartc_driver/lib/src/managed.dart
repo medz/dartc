@@ -90,9 +90,12 @@ final class _ManagedHeap(
       final f = bodies[work.removeLast()]!;
       for (final b in f.blocks) {
         for (final (_, op) in b.definitions) {
-          if (op case CallDirect(:final target)
-              when bodies.containsKey(target) && calls.add(target)) {
-            work.add(target);
+          if (op is! CallDirect) continue;
+          for (final id
+              in nurseryFunctions.containsKey(op.target)
+                  ? nurseryCalls.values.map((call) => call.$1)
+                  : [op.target]) {
+            if (bodies.containsKey(id) && calls.add(id)) work.add(id);
           }
         }
       }

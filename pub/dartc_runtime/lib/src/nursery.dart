@@ -8,38 +8,23 @@ part of '../dartc_runtime.dart';
 // gaps as they do in a small program: if most of them live on for a while and
 // then die, or if each collection reads more again than is new. A cache is both.
 
-/// How many chunks there were at first, and not zero while no object may move.
-const _armedChunks = heapChunks + 8, _still = heapChunks + 16;
-
 /// Where the last mark of a collection ends. What follows was granted at once.
 const _lastMark = heapFixed + 8;
 
-/// Not zero while new objects stay where they are, and what lived after the last
-/// full collection and had been granted before it.
-const _rests = _lastMark + 8, _lived = _rests + 8, _grantedThen = _lived + 8;
+/// What lived after the last full collection, and had been granted before it.
+const _lived = heapRests + 8, _grantedThen = _lived + 8;
 
-/// What the last collection of chunks read again of objects that had their marks.
-const _reread = heapGaps + 8;
-
-/// By how much the arena grew for chunks although it had enough free space.
-const _grown = _reread + 8;
-
-const _nurseryEnd = heapNooks + 8 * _mostNooks;
+const _nurseryEnd = heapNooks + 8 * mostNooks;
 
 /// Large enough that few objects are at an end, and small enough that the free
 /// spans of a small heap have room for some.
 const _nookBits = nookBits, _nook = 1 << _nookBits;
 
-/// The chunks take half of what may be allocated between two collections, and
-/// at most what the cache next to a processor holds, but more if each collection
-/// reads a good part of that again.
-const _mostNooks = 1 << 9, _nearNooks = 1 << 7;
-
 /// A chunk with more objects than this that stay becomes a part of the old
 /// space, less one.
 const _mostPins = 32;
 
-/// What `lib/dart/nursery.dart` has.
+/// What `lib/dart/nursery.dart` and `lib/dart/chunks.dart` have.
 const exchangeGrants = Declaration(
   library: 'dartc:runtime',
   name: 'exchangeGrants',
@@ -49,14 +34,22 @@ const moveObject = Declaration(library: 'dartc:runtime', name: 'move');
 const keepNooks = Declaration(library: 'dartc:runtime', name: 'keepNooks');
 const keepGaps = Declaration(library: 'dartc:runtime', name: 'keepGaps');
 
+/// What `lib/dart/spans.dart` has.
+const keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
+const keepWide = Declaration(library: 'dartc:runtime', name: 'keepWide');
+const armNooks = Declaration(library: 'dartc:runtime', name: 'armNooks');
+
 /// Those in the order in which each comes before what it calls, with how many
 /// arguments they take.
 final nurseryFunctions = {
+  armNooks: 0,
   renewGrant: 1,
   moveObject: 2,
   keepNooks: 1,
   keepGaps: 0,
   exchangeGrants: 1,
+  keepSpan: 2,
+  keepWide: 2,
 };
 
 /// What they call besides each other, by the names there.
@@ -64,10 +57,7 @@ final nurseryCalls = {
   'refill': (_reuse, 1),
   'allocateRoom': (allocateObject, 2),
   'walkSpans': (_walkSpans, 3),
-  'keepSpan': (_keepSpan, 2),
 };
-
-const _arm = Declaration(library: 'dartc:runtime', name: 'arm');
 
 /// As [allocateBytes] and [allocateUnset] for memory whose address others keep.
 const allocateBuffer = Declaration(
@@ -102,7 +92,11 @@ LirFunction _holdStill({required bool moves}) {
   final f = WordBuilder(holdObjects), b = f.block(1);
   if (moves) {
     final heap = b.data(heapState);
-    b.write(heap, _still, b.sum(b.read(heap, _still), b.parameters.single));
+    b.write(
+      heap,
+      heapStill,
+      b.sum(b.read(heap, heapStill), b.parameters.single),
+    );
   }
   b.end = Return(b.number(0));
   return f.finish();
@@ -110,10 +104,6 @@ LirFunction _holdStill({required bool moves}) {
 
 extension on WordBlock {
   void exchange() => call(exchangeGrants, [number(-1)]);
-
-  /// Counts only the grant in use as spent.
-  void spendGrant(ValueId heap) =>
-      write(heap, heapSpent, distance(read(heap, _cursor), read(heap, _limit)));
 
   /// Whether a collection of [chunks] bytes reads so much [again] that fewer
   /// and larger ones are better.
@@ -123,7 +113,6 @@ extension on WordBlock {
 
 List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
   _walkService(pages, features.plan.space),
-  _armNooks(features.plan.space),
   _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
     if (features.entries.contains(id))
@@ -176,6 +165,7 @@ LirFunction _walkService(PageServices pages, HeapSpace space) {
     from: from,
     end: end,
     gives: gives,
+    keep: keepSpan,
     done: done,
   );
   done.end = Return(done.parameters.single);
@@ -193,7 +183,7 @@ extension on _Collector {
     b.branch(full, turn, test);
     turn.exchange();
     turn.jump(test);
-    test.branch(test.read(heap, _still), drop, ready);
+    test.branch(test.read(heap, heapStill), drop, ready);
     drop.call(keepNooks, [drop.number(0)]);
     drop.jump(ready);
     chunks = ready.read(heap, heapChunks);

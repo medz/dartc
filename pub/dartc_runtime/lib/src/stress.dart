@@ -18,28 +18,16 @@ part of '../dartc_runtime.dart';
 /// How many chunks new objects have in a program that tests the collector, or
 /// zero in all others. Few chunks make a collection of each allocation. More are
 /// faster, and move more objects, as the stack holds fewer of the new ones.
-const _stressChunks = int.fromEnvironment('dartc.stress');
+const stressedChunks = int.fromEnvironment('dartc.stress');
 
 /// Whether programs test the collector.
-const stressesCollector = _stressChunks > 0;
+const stressesCollector = stressedChunks > 0;
 
 /// How many bytes new objects get at once behind the first one.
-const _stressSlack = 8 * _stressChunks;
+const _stressSlack = 8 * stressedChunks;
 
 /// Of two to the power of so many collections of chunks, one becomes full.
-final _stressFull = 3 + _stressChunks.bitLength ~/ 2;
-
-/// Fills what lies from [begin] to [end] with [spoiled], and gives the block
-/// that follows.
-WordBlock _spoil(WordBuilder f, WordBlock b, ValueId begin, ValueId end) {
-  final loop = f.block(1), body = f.block(), next = f.block();
-  b.jump(loop, [begin]);
-  final at = loop.parameters.single;
-  loop.branch(loop.less(at, end), body, next);
-  body.write(at, 0, body.number(spoiled));
-  body.jump(loop, [body.offset(at, 8)]);
-  return next;
-}
+final _stressFull = 3 + stressedChunks.bitLength ~/ 2;
 
 extension on WordBlock {
   /// Whether [word], whatever it counts, comes to a chance of one in two to the
