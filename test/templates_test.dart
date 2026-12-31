@@ -165,9 +165,9 @@ Future<void> _spelled() async {
           ' "topics": ["old"]}',
     ),
     (
-      'name: old\r\nresolution: workspace\r\nexecutables:\r\n  a: old\r\n'
+      'name: old\r\nresolution: workspace\r\nexecutables:\r\n  a: old\r\n  old-b:\r\n'
           '${environment.trim()}\r\n',
-      'name: new\r\nexecutables:\r\n  a: new\r\n${environment.trim()}\r\n',
+      'name: new\r\nexecutables:\r\n  a: new\r\n  old-b:\r\n${environment.trim()}\r\n',
     ),
   ]) {
     write('old/pubspec.yaml', text);

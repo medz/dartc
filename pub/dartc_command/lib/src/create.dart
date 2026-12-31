@@ -192,5 +192,5 @@ String _renamedPackage(String text, String old, String name) => text
         'executables["\']?\\s*:(?:\\s*\\{[^}]*\\}|.*(?:\\r?\\n[ \\t].*)*))',
         multiLine: true,
       ),
-      (match) => match[0]!.replaceAll(RegExp('\\b$old\\b'), name),
+      (match) => match[0]!.replaceAll(RegExp('(?<!-)\\b$old\\b(?!-)'), name),
     );
