@@ -365,6 +365,7 @@ void _addIsolates(
       library: library,
       watches: watches,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      ends: called.contains(_serviceSymbol(endIsolate)),
       symbol: _serviceSymbol,
     ).map(compile).toList();
     for (final service in services) {
