@@ -1,0 +1,7 @@
+{
+  "why": "dartc learns to check a new annotation, @heapless of dartc:memory: it follows the calls of each such function and tells what uses the heap.",
+  "fixes": "@heapless of dartc:memory, 11768 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 11768
+  }
+}
