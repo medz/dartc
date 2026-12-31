@@ -161,19 +161,20 @@ Future<void> _refused() async {
 Future<void> _escaping() async {
   write('app/other', '');
   final outside = Directory('${work.path}/outside')..createSync();
-  for (final (link, target) in [
-    ('linked', '../outside'),
-    ('linked', '../nothing'),
-    ('linked', outside.path),
-    ('linked', '${work.path}/zzz/lib'),
+  for (final target in [
+    '../outside',
+    '../nothing',
+    outside.path,
+    '${work.path}/zzz/lib',
+    '../zzz/lib',
     // Without a look at the links, this stays inside.
-    ('linked', 'lib/up/../outside'),
+    'lib/up/../outside',
   ]) {
     write('zzz/pubspec.yaml', 'name: zzz\n${environment}workspace: [linked]\n');
     write('zzz/lib/zzz.dart', '');
     write('outside/pubspec.yaml', 'name: outside\nresolution: workspace\n');
     Link('${work.path}/zzz/lib/up').createSync('..');
-    Link('${work.path}/zzz/$link').createSync(target);
+    Link('${work.path}/zzz/linked').createSync(target);
     final (code, _, errors) = await dartc(['create', '../zzz', 'aaa']);
     expect(code, 64, reason: target);
     expect(errors, contains('The template has a link out of it'));
