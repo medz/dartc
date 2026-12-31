@@ -2,7 +2,12 @@ part of '../dartc_driver.dart';
 
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls.
-const _writtenFunctions = [growStorage, releaseStorage];
+const _writtenFunctions = [
+  growStorage,
+  releaseStorage,
+  joinStrings,
+  copyString,
+];
 
 /// What they may call besides each other and what moves and fills bytes. A call
 /// that gets to one of these is a point at which a reference can change.

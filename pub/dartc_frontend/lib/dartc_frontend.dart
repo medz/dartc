@@ -10,6 +10,7 @@ import 'package:dartc_analysis/dartc_analysis.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/program.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
+import 'package:dartc_ir/tags.dart';
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'src/model/constant.dart';
@@ -468,15 +469,13 @@ final class LibraryMir(
   /// null or without.
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= () {
-    // The lowest bit of a word that is no address adds to the tag of a bool.
-    // Those of int and double follow each other, so one range has all numbers.
     const GeneralTags tags = (
-      none: 0,
-      boolean: 1,
-      integer: 2,
-      floating: 3,
-      narrow: 4,
-      wide: 5,
+      none: nullTag,
+      boolean: boolTag,
+      integer: intTag,
+      floating: doubleTag,
+      narrow: narrowTag,
+      wide: wideTag,
     );
     const plain = (strong: <int>[], weak: null);
     layouts[tags.integer] = plain;

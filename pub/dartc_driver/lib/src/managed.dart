@@ -110,6 +110,7 @@ final class _ManagedHeap(
 
 final _requests = {
   for (final service in heapServices.keys) _serviceSymbol(service),
+  for (final service in _writtenFunctions) _serviceSymbol(service),
   linuxOnlineFile,
   heapState,
 };

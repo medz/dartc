@@ -7,6 +7,7 @@
 /// collects. The build checks all of that.
 library;
 
+import 'package:dartc_ir/tags.dart';
 import 'package:dartc_libraries/primitives.dart';
 
 import '../src/heap_words.dart';
@@ -145,4 +146,113 @@ void releaseStorage(HeapObject object) {
   }
   // The header may reach two granules into the word.
   store64(near, loadInt64(near) | _endingAt(3 << 62, first));
+}
+
+/// A String, by its address.
+extension type const _Text(int _at) {
+  new of(HeapObject text) : this(payloadOf(text) - elementsPlace);
+
+  int get tag => loadUint32(_at);
+  int get size => loadInt64(_at + countPlace);
+  set size(int bytes) => store64(_at + countPlace, bytes);
+  int get units => _at + elementsPlace;
+}
+
+/// The text of [count] Strings, whose addresses are in the words at [parts].
+/// The caller keeps them alive. There is one, and the result is wide if any
+/// is.
+HeapObject joinStrings(int parts, int count) {
+  final end = parts + count * 8;
+  var at = parts, units = 0, shift = 0;
+  do {
+    final part = _Text(loadInt64(at)), wide = part.tag - narrowTag;
+    units += part.size >>> (wide & 63);
+    shift |= wide;
+    at += 8;
+  } while (at != end);
+  final size = units << (shift & 63);
+  final text = allocateUnset(size, narrowTag + shift);
+  if (shift != 0) {
+    var to = 0;
+    at = parts;
+    do {
+      to += copyString(_Text.of(text)._at, to, loadInt64(at));
+      at += 8;
+    } while (at != end);
+  } else {
+    _joinNarrow(parts, end, payloadOf(text) + size);
+  }
+  // The first part of narrow ones can have covered it.
+  _Text.of(text).size = size;
+  return text;
+}
+
+/// A part of more bytes than this is copied by a call, which then takes less
+/// time than a loop over its words.
+const _called = 64;
+
+/// Copies narrow Strings, whose addresses are in the table from [parts] to
+/// [end], from the last one to the first, so that they end at [to].
+///
+/// A word that ends with a part covers up to eight units. What it has before
+/// them is there to be read, as each String has a header, and the part before
+/// writes over it, or whoever made the text over its size. The words before
+/// that one are copied from the first on.
+void _joinNarrow(int parts, int end, int to) {
+  var at = end, last = to;
+  do {
+    at -= 8;
+    final part = _Text(loadInt64(at)), size = part.size, start = last - size;
+    if (size > 8) {
+      if (size > _called) {
+        moveBytes(start, part.units, size);
+        last = start;
+        continue;
+      }
+      var from = part.units, next = start;
+      do {
+        store64(next, loadInt64(from));
+        from += 8;
+        next += 8;
+      } while (next < last - 8);
+    }
+    store64(last - 8, loadInt64(part.units + size - 8));
+    last = start;
+  } while (at != parts);
+}
+
+/// Copies all of [part] into [text], which is being built, from byte [at] on.
+/// Only a narrow String can go into a wide one with a different width. Gives
+/// how many bytes it wrote.
+int copyString(int text, int at, int part) {
+  final from = _Text(part), size = from.size, source = from.units;
+  final to = _Text(text).units + at;
+  if (from.tag != _Text(text).tag) {
+    for (var i = 0; i < size; i++) {
+      final unit = loadUint8(source + i);
+      store16(to + 2 * i, unit);
+    }
+    return 2 * size;
+  }
+  // Two accesses, which may overlap, cover each size from their width to twice
+  // it.
+  if (size > 16) {
+    moveBytes(to, source, size);
+  } else if (size >= 8) {
+    final first = loadInt64(source), last = loadInt64(source + size - 8);
+    store64(to, first);
+    store64(to + size - 8, last);
+  } else if (size >= 4) {
+    final first = loadUint32(source), last = loadUint32(source + size - 4);
+    store32(to, first);
+    store32(to + size - 4, last);
+  } else if (size > 0) {
+    // Three bytes also have one in the middle.
+    final middle = size >>> 1, between = loadUint8(source + middle);
+    final first = loadUint8(source), last = loadUint8(source + size - 1);
+    store8(to + middle, between);
+    store8(to, first);
+    store8(to + size - 1, last);
+  }
+  return size;
 }

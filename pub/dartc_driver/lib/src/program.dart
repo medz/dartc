@@ -28,7 +28,6 @@ List<LirFunction> _helpers(
             symbol: _serviceSymbol,
             isolates: isolates,
           ),
-  if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(host: hostOf(target)),
@@ -53,16 +52,6 @@ List<LirFunction> _helpers(
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(hostOf(target)),
 ];
-
-Iterable<LirFunction> _stringServices(
-  Set<String> called,
-  GeneralTags tags,
-) sync* {
-  bool uses(Declaration id) => called.contains(_serviceSymbol(id));
-  final joins = uses(joinStrings);
-  if (joins) yield joinStringsService(tags);
-  if (joins || uses(copyString)) yield copyStringService(tags);
-}
 
 SignalHost _signalHost(Target target) => signalHost(
   linux: target.kernel == .linux,
