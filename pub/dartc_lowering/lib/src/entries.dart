@@ -14,6 +14,11 @@ typedef CEntry = ({
 
   EntryIsolate isolate,
   ForeignPrototype? prototype,
+
+  /// Whether a library with several isolates has it, and whether that can start
+  /// workers.
+  bool isOfLibrary,
+  bool reaps,
 });
 
 const exportLock = Declaration(library: 'libc', name: 'pthread_mutex_lock');
@@ -165,66 +170,105 @@ extension on _Lowering {
     _abortIf(closed);
   }
 
-  /// The root isolate of a library, opening it the first time. Called with
-  /// the export lock held.
-  ValueId _libraryRoot() {
-    final slot = _add(DataAddress(symbol!(libraryRootIsolate)));
-    final held = _add(LoadWord(slot, .word));
-    final open = _label(), join = _label();
-    final root = _fresh();
-    _split(Branch(held, Edge(join, [held]), Edge(open)), open, const []);
-    final made = _add(CallDirect(openIsolate, [_number(0)]));
-    _abortIf(made, zero: true);
-    _add(StoreWord(slot, made, .word));
-    _split(Jump(Edge(join, [made])), join, [root]);
-    return root;
+  /// A word that the isolates of a library share.
+  ValueId _shared(int at) =>
+      _add(LoadWord(_add(DataAddress(symbol!(sharedWord))), .word, at));
+
+  /// Goes on with the value of this thread, or zero if there is none.
+  ValueId _threadIsolate() {
+    final key = _shared(8), known = _label(), done = _label(), found = _fresh();
+    _split(
+      Branch(key, Edge(known), Edge(done, [_add(ConstI64(0))])),
+      known,
+      const [],
+    );
+    final value = _add(
+      CallDirect(threadValue, [_add(SubI64(key, _number(1)))]),
+    );
+    _split(Jump(Edge(done, [value])), done, [found]);
+    return found;
   }
 
-  /// A worker calling C can receive a callback while the root waits for it
-  /// with the export lock held. Only the root takes that lock.
-  void _onRoot(CEntry entry, void Function() action) {
-    if (entry.isolate != .ofContext || entry.mutex == null) {
-      action();
-      return;
+  /// The isolate that an export of a library enters. That of the host needs the
+  /// lock, which also orders who opens it.
+  ValueId _hostIsolate(CEntry entry) {
+    final own = _threadIsolate();
+    final missing = _label(), found = _label(), isolate = _fresh();
+    _split(Branch(own, Edge(found, [own]), Edge(missing)), missing, const []);
+    if (entry.mutex != null) {
+      _lock(entry);
+      final host = _shared(libraryHosts), open = _label();
+      _split(Branch(host, Edge(found, [host]), Edge(open)), open, const []);
     }
-    final root = _add(
-      LoadWord(_add(DataAddress(symbol!(libraryRootIsolate))), .word),
-    );
-    final here = _add(DataAddress(isolateState));
-    final done = _when(_add(EqualI64(here, root)));
-    action();
+    final made = _add(CallDirect(openHost, []));
+    _split(Jump(Edge(found, [made])), found, [isolate], cold: true);
+    return isolate;
+  }
+
+  /// Only the thread that is in the isolate can use it. Those of the host take
+  /// turns with the one that they share.
+  void _enterOwner(CEntry entry, ValueId isolate) {
+    final check = _label(), done = _label();
+    if (entry.mutex != null) {
+      final isShared = _add(EqualI64(isolate, _shared(libraryHosts)));
+      final take = _label();
+      _split(Branch(isShared, Edge(take), Edge(check)), take, const []);
+      _lock(entry);
+      _split(Jump(Edge(done)), check, const []);
+    } else {
+      _split(Jump(Edge(check)), check, const []);
+    }
+    _abortIf(_add(EqualI64(isolate, _threadIsolate())), zero: true);
     _resumeAt(done);
+  }
+
+  /// Leaves the lock if this is the isolate that the host shares, and waits for
+  /// the workers that have begun to end if C goes on.
+  void _leaveLibrary(CEntry entry) {
+    final here = _add(DataAddress(isolateState));
+    // Others can change it once they have the lock.
+    final frames = entry.reaps
+        ? _add(LoadWord(_add(DataAddress(suspendedFrames)), .word))
+        : null;
+    if (entry.mutex case final mutex?) {
+      final isShared = _add(EqualI64(here, _shared(libraryHosts)));
+      final done = _when(isShared);
+      _add(CallDirect(exportUnlock, [_add(DataAddress(mutex))]));
+      _resumeAt(done);
+    }
+    if (frames != null) {
+      final done = _when(_shared(workersLeaving));
+      final outer = _when(frames, zero: true);
+      _add(CallDirect(reapWorkers, []));
+      _split(Jump(Edge(outer)), outer, const [], cold: true);
+      _resumeAt(done);
+    }
   }
 
   /// Takes the lock before anything reads heap state, then notes where
   /// young memory stands.
   void _enter(CEntry entry) {
-    ValueId? outer;
-    if (entry.isolate == .libraryRoot) {
-      // The lock orders who opens the root isolate and the state of its heap.
-      _lock(entry);
-      outer = _add(SwapIsolate(_libraryRoot()));
-      _checkReleased(entry);
+    // C can have used the register for something else.
+    final isolate = switch (entry.isolate) {
+      .current => null,
+      .ofThread => CopyI64(_enteredByThread()),
+      .ofOnlyThread => _none(_enteredByThread()),
+      .ofContext => LoadWord(
+        function.blocks.first.parameters.last,
+        .word,
+        trampolineIsolate,
+      ),
+      .fresh => CallDirect(openIsolate, [_number(0)]),
+      .libraryRoot || .hostThread => CopyI64(_hostIsolate(entry)),
+    };
+    final entered = isolate == null ? null : _add(isolate);
+    if (entry.isOfLibrary) {
+      if (entry.isolate == .ofContext) _enterOwner(entry, entered!);
     } else {
-      // C can have used the register for something else.
-      final isolate = switch (entry.isolate) {
-        .current => null,
-        .ofThread => CopyI64(_enteredByThread()),
-        .ofOnlyThread => _none(_enteredByThread()),
-        .ofContext => LoadWord(
-          function.blocks.first.parameters.last,
-          .word,
-          trampolineIsolate,
-        ),
-        .fresh => CallDirect(openIsolate, [_number(0)]),
-        .libraryRoot => throw StateError('Handled above'),
-      };
-      outer = isolate == null ? null : _add(SwapIsolate(_add(isolate)));
-      _onRoot(entry, () {
-        _lock(entry);
-        _checkReleased(entry);
-      });
+      _lock(entry);
+      _checkReleased(entry);
     }
+    final outer = entered == null ? null : _add(SwapIsolate(entered));
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
     _entered = (
       mutex: entry.mutex,
@@ -248,23 +292,15 @@ extension on _Lowering {
       _add(StoreWord(heap, cursor, .word, youngCursor));
       _resumeAt(exit);
     }
-    if (entered.mutex case final mutex?) {
-      _onRoot(entry!, () {
-        if (entry!.isolate == .libraryRoot || entry!.isolate == .ofContext) {
-          final frames = _add(
-            LoadWord(_add(DataAddress(suspendedFrames)), .word),
-          );
-          final done = _when(frames, zero: true);
-          _add(CallDirect(joinLibraryIsolates, []));
-          _resumeAt(done);
-        }
-        final lock = _add(DataAddress(mutex));
-        if (entered.wordLock) {
-          _releaseWord(lock);
-        } else {
-          _add(CallDirect(exportUnlock, [lock]));
-        }
-      });
+    if (entry!.isOfLibrary) {
+      _leaveLibrary(entry!);
+    } else if (entered.mutex case final mutex?) {
+      final lock = _add(DataAddress(mutex));
+      if (entered.wordLock) {
+        _releaseWord(lock);
+      } else {
+        _add(CallDirect(exportUnlock, [lock]));
+      }
     }
     if (entered.isolate case final outer?) {
       if (entry!.isolate == .fresh) _add(CallDirect(closeIsolate, []));

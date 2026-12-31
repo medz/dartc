@@ -16,6 +16,7 @@ LirFunction _array(
   final [length, tag] = entry.parameters;
   final (fits, bytes) = _arrayBytes(
     f,
+    plan.space,
     entry,
     length,
     like == allocateReferences ? 8 : 1,
@@ -43,7 +44,7 @@ LirFunction _array(
       f,
       fits,
       pages,
-      _reserve,
+      plan.space.objects,
       handsOn: plan.handsOn,
     ).base();
     b.write(result, 0, tag);
@@ -165,13 +166,14 @@ const _few = 256;
 /// follows the check. Test the count before scaling it or adding the header.
 (WordBlock, ValueId) _arrayBytes(
   WordBuilder f,
+  HeapSpace space,
   WordBlock entry,
   ValueId length,
   int stride,
 ) {
   final fits = f.block(), exhausted = f.block();
   // More than the heap can ever have, or a negative number.
-  final most = _reserve ~/ stride;
+  final most = space.objects ~/ stride;
   final beyond = entry.shiftedRight(length, most.bitLength - 1);
   entry.branch(beyond, exhausted, fits);
   _abort(exhausted);

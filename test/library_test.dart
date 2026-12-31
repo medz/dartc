@@ -91,7 +91,7 @@ void main() {
     });
   }
 
-  test('unloading waits for descendants of library isolates', () async {
+  test('the last descendant of a library isolate unloads it', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
     await buildForC(
@@ -107,6 +107,86 @@ void main() {
       (exitCode: 0, stdout: 'done\nunloaded\n' * 3, stderr: ''),
       arguments: ['${work.path}/unload.${LibraryKind.shared.extension}'],
     );
+  });
+
+  for (final own in [false, true]) {
+    for (final (kind, collectsAlways) in [
+      for (final kind in LibraryKind.values) (kind, false),
+      (LibraryKind.shared, true),
+    ]) {
+      final mode = own ? 'of their own' : 'that they share';
+      final stress = collectsAlways ? ' collecting always' : '';
+      test('threads use an isolate $mode, ${kind.name}$stress', () async {
+        final work = Directory.systemTemp.createTempSync('dartc-library-');
+        addTearDown(() => work.deleteSync(recursive: true));
+        final linked = await buildForC(
+          File('test/library/hosts.dart').absolute.path,
+          kind,
+          directory: work.path,
+          options: CompileOptions(
+            target: target,
+            isolatePerThread: own,
+            collectsAlways: collectsAlways,
+          ),
+        );
+        final caller = '${work.path}/caller.exe';
+        await compileC([
+          ...['-iquote', work.path, '-DOWN=${own ? 1 : 0}'],
+          ...['test/library/hosts.c', linked, '-o', caller],
+          if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
+        ]);
+        await expectRuns(caller, output: 'fine\n');
+        // Another thread can only enter what the host shares.
+        final other = await runTestProgram(caller, arguments: ['x']);
+        expect(other?.exitCode, own ? isNot(0) : anyOf(isNull, 0));
+        if (own) {
+          final late = await runTestProgram(caller, arguments: ['x', 'x', 'x']);
+          expect(late?.exitCode, isNot(0));
+        }
+        for (var i = 0; i < 20; i++) {
+          await expectResult(
+            caller,
+            (exitCode: 7, stdout: '', stderr: ''),
+            arguments: ['x', 'x'],
+          );
+        }
+        if (kind != .shared || collectsAlways) return;
+        final loader = '${work.path}/loader.exe';
+        await compileC(['test/library/unload_busy.c', '-o', loader]);
+        await expectResult(
+          loader,
+          (exitCode: 0, stdout: 'fine\n', stderr: ''),
+          arguments: ['${work.path}/hosts.${kind.extension}'],
+        );
+      });
+    }
+  }
+
+  test('only the end of a library gives back what its objects hold', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    await buildForC(
+      File('test/library/held.dart').absolute.path,
+      .shared,
+      directory: work.path,
+      options: plain,
+    );
+    final caller = '${work.path}/caller.exe';
+    await compileC([
+      ...['-iquote', work.path],
+      ...['test/library/held.c', '-o', caller],
+    ]);
+    final library = '${work.path}/held.${LibraryKind.shared.extension}';
+    for (final (arguments, exitCode) in [
+      ([library], 7),
+      ([library, 'unload'], 0),
+    ]) {
+      await expectResult(caller, (
+        exitCode: exitCode,
+        stdout: '',
+        stderr: '',
+      ), arguments: arguments);
+    }
   });
 
   test('C reads the isolate batch example on return', () async {
@@ -138,9 +218,10 @@ void main() {
       final library = await buildLibrary(
         File('test/library/isolates.dart').absolute.path,
         kind,
-        CompileOptions(target: platform),
+        CompileOptions(target: platform, isolatePerThread: true),
         name: 'isolates',
       );
+      expect(library.header, contains('// Each thread that calls'));
       expect(library.header, contains('spawn_probe'));
     }
   });

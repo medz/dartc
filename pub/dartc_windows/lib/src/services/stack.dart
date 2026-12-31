@@ -4,9 +4,11 @@ part of '../../services.dart';
 /// that holds that has other values inside functions of C.
 const isolateKey = 'dartc.isolateKey';
 
+const _heap = HeapSpace();
+
 /// The services of an exhausted stack. Windows tells it as an exception, for
 /// which it keeps a part of the stack. In a program with a [heap] the handler
-/// also commits its [workStack] in parts, as they come into use.
+/// also commits its work stack in parts, as they come into use.
 List<LirFunction> windowsStackServices(
   String Function(Declaration) symbol, {
   required bool isolates,
@@ -113,7 +115,7 @@ LirFunction _onException(
   return f.finish();
 }
 
-/// Commits the part of a [workStack] that the [record] of an exception tells of
+/// Commits the part of a work stack that the [record] of an exception tells of
 /// and lets the thread go on, or takes [unknown] if it is about anything else.
 /// Windows counts what is committed, and nearly all of a work stack stays unused.
 /// Threads that mark together can touch a part at once. The later ones find it
@@ -148,13 +150,13 @@ void _commitWorkStack(
   );
   final inside = place.add(
     SubI64(
-      place.offset(address, -workStack.start),
+      place.offset(address, -_heap.workStart),
       place.read(region, allocation),
     ),
   );
   place.end = Branch(
     place.add(
-      UnsignedLessI64(inside, place.number(workStack.end - workStack.start)),
+      UnsignedLessI64(inside, place.number(_heap.workEnd - _heap.workStart)),
     ),
     commit.edge(),
     unknown.edge(),

@@ -101,6 +101,7 @@ final class CommandOptions._({
         enableAsserts: command == .test || given.has(.enableAsserts),
         symbols: given.has(.symbols),
         threads: _numberOf(given, .threads),
+        isolatePerThread: given.has(.isolatePerThread),
         optimize: !given.has(.noOptimize),
       ),
     );
@@ -124,6 +125,9 @@ final class CommandOptions._({
   ) {
     if (kind == null) {
       if (given.has(.header)) throw UsageError('Only libraries have headers.');
+      if (given.has(.isolatePerThread)) {
+        throw UsageError('Only a library has an isolate for each thread.');
+      }
     } else {
       for (final option in const [
         Option.asset,

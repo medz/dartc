@@ -11,6 +11,7 @@ abstract base class _Tracer(final _Features features, Declaration id) {
   late final ValueId heap, start, bottom;
   late final ValueId lines, layouts, low, markedHeader;
 
+  HeapSpace get space => features.plan.space;
   bool get reuse => features.plan.indexed;
   bool get moves => features.plan.moves;
 

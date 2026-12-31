@@ -83,6 +83,7 @@ Future<Answer> _answer(
     'define': options.define,
     'enableAsserts': options.enableAsserts,
     'collectsAlways': options.collectsAlways,
+    'isolatePerThread': options.isolatePerThread,
     'symbols': options.symbols,
     'threads': options.threads,
     ...more,

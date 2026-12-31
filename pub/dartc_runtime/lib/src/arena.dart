@@ -7,7 +7,7 @@ final class _Arena(
   final WordBuilder f,
   WordBlock entry,
   PageServices pages,
-  int mapped, {
+  final int mapped, {
   required bool handsOn,
 }) {
   final first = f.block(),
@@ -33,6 +33,7 @@ final class _Arena(
     if (pages.release case final release?) {
       opened.call(releaseAtUnload, [opened.data(release)]);
     }
+    if (pages.watch case final watch?) opened.call(watch, []);
   }
 
   (WordBlock, ValueId) base() {
@@ -47,7 +48,7 @@ final class _Arena(
     opened.write(heap, _limit, opened.offset(address, _chunk));
     final (ready, base) = this.base();
     final claim = f.block();
-    ready.branch(ready.less(ready.number(_reserve), bytes), failed, claim);
+    ready.branch(ready.less(ready.number(mapped), bytes), failed, claim);
     final after = claim.sum(base, bytes);
     final high = claim.larger(after, claim.read(heap, _limit));
     claim.write(heap, _limit, high);

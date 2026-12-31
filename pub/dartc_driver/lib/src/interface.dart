@@ -4,8 +4,9 @@ part of '../dartc_driver.dart';
 ({List<CExport> entries, String header}) _readCInterface(
   Program program,
   Model model,
-  Target target,
-) {
+  Target target, {
+  required bool isolatePerThread,
+}) {
   final types = NativeTypes(target);
   final entries = readCExports(
     program.libraries.map(model.library),
@@ -17,7 +18,9 @@ part of '../dartc_driver.dart';
       SourceProblem(program.paths.first, 1, 1, 'library exports no functions'),
     ]);
   }
-  return (entries: entries, header: HeaderWriter(types).write(entries));
+  final header = HeaderWriter(types)
+      .write(entries, isolatePerThread: isolatePerThread);
+  return (entries: entries, header: header);
 }
 
 /// Where [element] is declared.

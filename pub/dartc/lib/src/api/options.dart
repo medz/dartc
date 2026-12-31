@@ -23,6 +23,10 @@ final class const CompileOptions({
   /// like profilers.
   final bool symbols = false,
 
+  /// Whether each thread of a host that calls a library has an isolate of its
+  /// own, with its own variables. Else all share one, and take turns.
+  final bool isolatePerThread = false,
+
   /// The most threads, 1 or more, that share independent work of the program,
   /// the calling one among them. Without a number it depends on the work and on
   /// the processors that are free.

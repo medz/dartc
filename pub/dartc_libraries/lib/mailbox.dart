@@ -351,10 +351,15 @@ final class _Mailbox._(final int address) extends Watcher {
   static _Mailbox? _known;
   static var _isClosing = false;
 
-  /// The first isolate gets words that no other had, since it may have nothing
-  /// that refuses the messages for that.
-  static _Mailbox get instance =>
-      _known ??= _Mailbox._(_open(keepMailboxMemory(_mailboxBytes))).._arm();
+  /// An isolate that nobody started gets words that no other had if it has
+  /// nothing that refuses the messages for that.
+  static _Mailbox get instance => _known ??= _Mailbox._(
+    _open(
+      isLibrary && currentIsolate() != 0 && onUndelivered != null
+          ? _takeWords()
+          : keepMailboxMemory(_mailboxBytes),
+    ),
+  ).._arm();
 
   @override
   bool get keepsRunning => false;

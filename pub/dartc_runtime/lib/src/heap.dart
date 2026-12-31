@@ -107,33 +107,46 @@ const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
 const _walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
 const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
-/// The address space the heap may grow into, reserved once, so objects
-/// never move. Occupancy bits run backwards from the work stack.
-/// The marks of an object tell which granules it covers.
-/// Between collections it holds remembered owners. During tracing an
-/// object is either waiting for its strong scan or has had that scan
-/// and may be waiting for its weak decision at the opposite end.
-const _reserve = 1 << 33;
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
 const _minimum = 16, _granule = 8;
 // A word of marks that starts free, busy, free would name an object of one
 // granule. It tells instead for how many words of marks its object goes on.
 const _wideMark = 1 << 62;
-// The gap below the bitmap holds one mask and 64 heads per row.
-const _rows = 33 - _wideBits + 1; // One for each exponent of a wide size.
-const _indexBytes = _rows * 65 * 8;
 // A span this wide covers a whole word of marks wherever it begins.
 const _wideBits = 10, _wide = 1 << _wideBits;
 // The shortest span that is worth a search. An object in a shorter one than a
 // line of the cache shares it with others anyway.
 const _line = 64;
-const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk + _nookBytes;
-const _workEnd = _work + _reserve ~/ _minimum * 8;
 
-/// Where the objects wait in the memory of a heap that a collection has yet to
-/// visit. There is a word for each that could live, but few are ever in use.
-const workStack = (start: _work, end: _workEnd);
+/// The address space of a heap for objects of up to 1 << [_bits] bytes. It is
+/// reserved once. Occupancy bits run backwards from the work stack.
+/// The marks of an object tell which granules it covers.
+/// Between collections it holds remembered owners. During tracing an
+/// object is either waiting for its strong scan or has had that scan
+/// and may be waiting for its weak decision at the opposite end.
+final class const HeapSpace([final int _bits = 33]) {
+  int get objects => 1 << _bits;
+
+  // The gap below the bitmap holds one mask and 64 heads per row. There is one
+  // for each exponent of a wide size.
+  int get _rows => _bits - _wideBits + 1;
+  int get _indexBytes => _rows * 65 * 8;
+
+  /// After the index comes a word for each chunk, which is zero unless new
+  /// objects go there, and else one more than the objects that stay.
+  int get _nooks => objects + (1 << 14);
+  int get _nookBytes => objects ~/ _nook * 4 + (1 << 16);
+
+  /// From the work stack back to those words, which takes no register.
+  int get _nookPlace => _nooks - workStart;
+
+  /// Where the objects wait that a collection has yet to visit. There is a word
+  /// for each that could live, but few are ever in use.
+  int get workStart =>
+      objects + objects ~/ (8 * _granule) + _chunk + _nookBytes;
+  int get workEnd => workStart + objects ~/ _minimum * 8;
+}
 
 /// The heap's first size.
 const _chunk = 1 << 16;
@@ -177,6 +190,9 @@ typedef PageServices = ({
   /// next number refuses them. A kernel that has none fails, which does no harm.
   int? large,
   String? release,
+
+  /// What the first mapping calls after that, as [watchProcess].
+  Declaration? watch,
 });
 
 const releaseAtUnload = Declaration(library: 'libc', name: 'atexit');
@@ -202,9 +218,10 @@ final class HeapPlan(
   /// Whether pages take memory from others only once they are used.
   final bool overcommits = true,
 
-  /// Whether the first use of a page of the [workStack] makes it usable, on a
+  /// Whether the first use of a page of the work stack makes it usable, on a
   /// system where the heap otherwise does so for all that it could need.
   final bool commitsOnUse = false,
+  final HeapSpace space = const HeapSpace(),
 }) {
   // No root can survive a call. A full trace would yield one free run.
   final bool _rootless =
@@ -287,16 +304,16 @@ final class HeapPlan(
       _Collector(pages, anchor, features, threads: threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
-        _rememberPart(indexed, whole: entries.contains(rememberStore)),
+        _rememberPart(this, whole: entries.contains(rememberStore)),
       if (indexed) ...[
-        _Refill(moves: moves).build(),
+        _Refill(space, moves: moves).build(),
         if (moves) ..._nurseryServices(pages, features),
-        _gather(pages, moves: moves),
-        _insert(moves: moves),
+        _gather(pages, space, moves: moves),
+        _insert(space, moves: moves),
       ],
       if (entries.contains(releaseStorage)) _releaseArray(features),
       _reportExhausted(pages),
-      if (!indexed && !_rootless) _hole(),
+      if (!indexed && !_rootless) _hole(space),
       if (threads != null) ..._sharedTracing(this, features, threads),
       if (pages.commit case final commit?) _extend(features, commit),
       ..._lifetimeServices(features),
@@ -370,16 +387,16 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       if (resource ? row.weak?.native == null : row.deferred.length != 3) {
         continue;
       }
-      final size = _reserve ~/ row.bytes * 8;
+      final size = plan.space.objects ~/ row.bytes * 8;
       if (size > bytes) bytes = size;
     }
     return bytes;
   }
 
   late final int registrations =
-      _workEnd + (dartEvents ? _queueBytes(resource: false) : 0);
+      plan.space.workEnd + (dartEvents ? _queueBytes(resource: false) : 0);
   late final int mapped = plan._rootless
-      ? _reserve
+      ? plan.space.objects
       : registrations + (native ? _queueBytes(resource: true) : 0);
 }
 
@@ -424,7 +441,13 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       return f.finish(signature: _returnsReference);
     }
     if (plan._rootless) {
-      final arena = _Arena(f, entry, pages, _reserve, handsOn: plan.handsOn);
+      final arena = _Arena(
+        f,
+        entry,
+        pages,
+        plan.space.objects,
+        handsOn: plan.handsOn,
+      );
       final (b, base) = arena.reissue(bytes);
       _tag(b, base, tag);
       return f.finish(signature: _returnsReference);
@@ -527,7 +550,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final base = grow.read(heap, _cursor);
     final wanted = grow.distance(start, grow.sum(base, bytes));
     final failed = f.block(), grown = f.block(), stop = f.block();
-    final beyond = grow.shiftedRight(wanted, _reserve.bitLength - 1);
+    final beyond = grow.shiftedRight(wanted, plan.space._bits);
     grow.branch(beyond, failed, grown);
     // Retry a partial trace once with the remembered generation included.
     failed.write(heap, _threshold, failed.number(0));

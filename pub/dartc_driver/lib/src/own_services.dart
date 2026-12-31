@@ -15,7 +15,7 @@ NativeObject _closedObject(
     target,
     imports,
     workers: defines(threadMain),
-    libraryIsolates: defines(joinLibraryIsolates),
+    libraryIsolates: defines(openHost),
     resources: defines(closeResourcesAtExit),
     isCommand: isCommand,
   );

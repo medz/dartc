@@ -7,12 +7,12 @@ writes the results to the C buffer on the calling isolate. Neither pointer is
 sent to the worker. C owns both buffers and keeps them alive until the call
 returns; no allocation needs to be freed across the language boundary.
 
-In dartc, host threads enter a given library serially. The same thread can
-reenter it, and **only the outermost call** runs the event loop before it
-returns. Here `uppercase_batch` is that outermost call, so the caller can
-check every slot immediately, without polling or sleeping. Use result slots
-for expected errors: an uncaught Dart exception escaping an export terminates
-the host process.
+Host threads enter this library one after the other, as it is built without
+`--isolate-per-thread`. The same thread can reenter it, and **only the outermost
+call** runs the event loop before it returns. Here `uppercase_batch` is that
+outermost call, so the caller can check every slot immediately, without polling
+or sleeping. Use result slots for expected errors: an uncaught Dart exception
+escaping an export terminates the host process.
 
 ## Run
 

@@ -25,6 +25,8 @@ void _lowResult() {
         mutex: null,
         wordLock: false,
         rewinds: false,
+        isOfLibrary: false,
+        reaps: false,
         isolate: .current,
         reentrantHeap: false,
       ),
@@ -54,6 +56,8 @@ CEntry _entry(bool rewinds, {bool wordLock = false}) => (
   mutex: 'mutex',
   wordLock: wordLock,
   rewinds: rewinds,
+  isOfLibrary: false,
+  reaps: false,
   isolate: .current,
   reentrantHeap: false,
 );

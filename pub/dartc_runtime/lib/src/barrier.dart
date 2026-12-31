@@ -36,7 +36,7 @@ const _ends = 2;
 /// remembered. The list then has two words for it, as if a trace had left its
 /// elements: the address of that word, with the bit [_ends] set, in the place of
 /// the end, and where the part begins with the lowest bit set.
-LirFunction _rememberPart(bool parts, {required bool whole}) {
+LirFunction _rememberPart(HeapPlan plan, {required bool whole}) {
   final f = WordBuilder(rememberElement);
   final start = f.block(2), old = f.block(), done = f.block();
   final all = f.block();
@@ -51,7 +51,7 @@ LirFunction _rememberPart(bool parts, {required bool whole}) {
     all.jump(done);
   }
   done.end = Return(done.number(0));
-  if (!parts) {
+  if (!plan.indexed) {
     old.jump(all);
     return f.finish(signature: _rememberingPart);
   }
@@ -66,7 +66,7 @@ LirFunction _rememberPart(bool parts, {required bool whole}) {
   final word = wide.sum(wide.shiftedRight(wide.distance(base, array), 9), part);
   // Past the words for the first end and for what lies between.
   final mark = wide.minusProduct(
-    wide.offset(base, _work - 8 * 3),
+    wide.offset(base, plan.space.workStart - 8 * 3),
     word,
     wide.number(8),
   );

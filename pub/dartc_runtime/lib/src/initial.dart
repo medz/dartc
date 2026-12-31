@@ -33,7 +33,7 @@ final class InitialGrant(final Declaration entry, final String symbol) {
               if (id == size &&
                   def is ConstI64 &&
                   def.bits >= _minimum &&
-                  def.bits <= _reserve) {
+                  def.bits <= const HeapSpace().objects) {
                 _bytes = def.bits;
                 break;
               }
