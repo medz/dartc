@@ -485,9 +485,17 @@ int loadAndAdvance(int t, int n) =>
 int loadNear(int d, int distance) =>
     0x5c000000 | (distance & 0x7ffff) << 5 | (d - d0);
 
-/// `cbnz`, or `cbz` where not [ifNonzero].
-int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
-    (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;
+/// `cbnz`, or `cbz` where not [ifNonzero]. A [narrow] one tests the low half.
+int branchIfZero(
+  int t,
+  int distance, {
+  required bool ifNonzero,
+  bool narrow = false,
+}) =>
+    (narrow ? 0x34000000 : 0xb4000000) |
+    (ifNonzero ? 1 << 24 : 0) |
+    (distance & 0x7ffff) << 5 |
+    t;
 
 /// The instructions that make [value] in register [d].
 List<int> materialize(int d, int value) {
