@@ -33,13 +33,14 @@ final class _ManagedHeap(
 
   int get bytes => _plan.bytes;
 
-  PageServices _pagesOf(Target target) {
+  PageServices _pagesOf(Target target, {required bool isolated}) {
     final host = hostOf(target);
-    // An image of the other systems has an entry for its end.
+    // Darwin registers the cleanup once, when the root isolate opens or,
+    // in a library without workers, when its one heap first gets memory.
     return _pages(
       host,
       isCommand: release == null,
-      release: host == .darwin ? release : null,
+      release: host == .darwin && !isolated ? release : null,
     );
   }
 
@@ -59,7 +60,7 @@ final class _ManagedHeap(
     required Iterable<Fragment> program,
   }) {
     final calls = _entries(used);
-    final pages = _pagesOf(target);
+    final pages = _pagesOf(target, isolated: calls.contains(dropHeap));
     _plan = _planFor(
       frames,
       calls,
@@ -286,7 +287,11 @@ Map<String, int> _programStorage(
     if (names(caughtObject)) caughtObject: 8,
     if (names(traceOwner)) traceOwner: 8,
     if (names(_serviceSymbol(sharedWord)))
-      _serviceSymbol(sharedWord): sharedWords * 8,
+      _serviceSymbol(sharedWord):
+          (isEmbedded && heap?.release != null
+              ? librarySharedWords
+              : sharedWords) *
+          8,
     for (final MapEntry(key: symbol, value: bytes) in isaOf(
       target,
     ).storage.entries)
@@ -338,3 +343,34 @@ Iterable<Fragment> _ownServices(Isa isa, Set<String> used) => [
   for (final MapEntry(key: symbol, value: service) in isa.services.entries)
     if (used.contains(symbol)) service(),
 ];
+
+void _addIsolates(
+  _CompiledCode code,
+  Set<String> called,
+  Target target,
+  Fragment Function(LirFunction) compile,
+  IsolateLayout? isolates, {
+  required bool library,
+  required bool watches,
+}) {
+  if (isolates != null) {
+    final host = hostOf(target);
+    final services = isolateServices(
+      isolates,
+      _pages(
+        host,
+        isCommand: !library,
+        release: library && host == .darwin ? _releaseSymbol : null,
+      ),
+      signals: _signalHost(target),
+      library: library,
+      watches: watches,
+      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      symbol: _serviceSymbol,
+    ).map(compile).toList();
+    for (final service in services) {
+      called.addAll(service.relocations.map((r) => r.symbol));
+    }
+    code.fragments.addAll(services);
+  }
+}

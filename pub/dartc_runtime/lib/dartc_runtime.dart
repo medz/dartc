@@ -25,6 +25,7 @@ part 'src/growth.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
 part 'src/isolates.dart';
+part 'src/library_isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/new_arrays.dart';

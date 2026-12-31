@@ -41,5 +41,8 @@ final class WordBlock._(
 
   ValueId number(int n) => add(ConstI64(n));
   ValueId offset(ValueId base, int bytes) => add(AddI64(base, number(bytes)));
-  Edge edge([List<ValueId> args = const []]) => Edge(id, args);
+
+  // Every jump to this block without arguments describes the same edge.
+  final Edge _plain = Edge(id);
+  Edge edge([List<ValueId>? args]) => args == null ? _plain : Edge(id, args);
 }

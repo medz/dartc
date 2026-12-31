@@ -354,7 +354,7 @@ final class _Mailbox._(final int address) extends Watcher {
   /// The first isolate gets words that no other had, since it may have nothing
   /// that refuses the messages for that.
   static _Mailbox get instance =>
-      _known ??= _Mailbox._(_open(keepMemory(_mailboxBytes))).._arm();
+      _known ??= _Mailbox._(_open(keepMailboxMemory(_mailboxBytes))).._arm();
 
   @override
   bool get keepsRunning => false;
@@ -491,6 +491,14 @@ void awaitControls(bool Function() isOver) {
     while (!isOver() && mailbox._controlled.isReady) {
       mailbox._controlled.take(mailbox._control);
     }
+  }
+}
+
+void closeRootMailbox() {
+  if (_Mailbox._known == null) {
+    closePoller();
+  } else {
+    closeMailbox();
   }
 }
 

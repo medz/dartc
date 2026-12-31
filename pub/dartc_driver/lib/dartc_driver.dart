@@ -296,11 +296,14 @@ final class ObjectPlan({
   /// C passes native values and borrows no Dart objects across an
   /// export call. The collector stops at the C caller or resumes at the
   /// suspended Dart caller when C has entered the same library again.
-  /// The library owns one heap, and its export lock orders every entry.
+  /// The export lock orders calls into the root isolate.
   Future<NativeObject> library() async {
-    final roots = _exports.keys;
+    final roots = [..._exports.keys, ?_front.libraryCleanup];
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
+    if (_front.startsIsolates && bodies.values.any(_interrupts)) {
+      _pollInterrupts(bodies);
+    }
     final (:turns, :threads) = _callbacks(bodies);
     _complete(bodies, roots);
     _code._take(_front);
@@ -316,6 +319,15 @@ final class ObjectPlan({
     );
     final heap = _code._heapLayouts(bodies.values);
     if (heap.isNotEmpty) _code._nativeExits(bodies);
+    final hasIsolates = _front.startsIsolates;
+    final thread = switch (_code.target.kernel) {
+      .darwin => CallbackThread.darwin,
+      .windows => CallbackThread.windows,
+      .linux => CallbackThread.linuxHost,
+    };
+    final isolates = hasIsolates
+        ? _code._isolateLayout(layout, thread, null)
+        : null;
     final plan = _ExportPlan(
       bodies,
       abis,
@@ -326,6 +338,8 @@ final class ObjectPlan({
       host: hostOf(_code.target),
       inlineLocks: _code.target == .linuxX64,
       pure: pure,
+      isolates: isolates,
+      cleanup: _front.libraryCleanup,
     );
     final (code, _, _) = await _code._compile(
       roots,
@@ -336,6 +350,8 @@ final class ObjectPlan({
       hostLinked: true,
       entered: {...plan.entered, ...threads},
       exports: plan,
+      isolates: isolates,
+      thread: thread,
     );
     return _code._libraryObject(
       code,

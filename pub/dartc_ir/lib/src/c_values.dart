@@ -43,6 +43,9 @@ enum EntryIsolate() {
 
   /// It lasts as long as the call.
   fresh,
+
+  /// The root isolate of a library, which it opens on the first entry.
+  libraryRoot,
 }
 
 final class const ForeignPrototype(

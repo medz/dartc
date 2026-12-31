@@ -1,10 +1,5 @@
 # Call an isolate-backed batch from C
 
-> [!IMPORTANT]
-> dartc has not compiled this example since 0.8.0: a library cannot start
-> isolates yet, so `Isolate.run` and `Isolate.spawn` are refused in one.
-> dartc 0.7.0 does, with `--kind static` instead of `build` and `--emit static`.
-
 The caller supplies one input and one output byte per slot. Each ASCII letter
 becomes uppercase; a nonletter produces zero in its own slot. Dart copies the
 input into a Dart list, runs the batch in a worker with `Isolate.run`, then
@@ -27,7 +22,7 @@ host C compiler (tested on macOS ARM64):
 ```sh
 dart pub get
 mkdir -p build/isolate_batch
-dartc example/isolate_batch/batch.dart --emit static \
+dartc build example/isolate_batch/batch.dart --emit static \
   -o build/isolate_batch/libbatch.a --header build/isolate_batch/batch.h
 cc -std=c11 -Ibuild/isolate_batch example/isolate_batch/main.c \
   build/isolate_batch/libbatch.a -lm -o build/isolate_batch/caller

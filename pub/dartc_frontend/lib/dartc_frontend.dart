@@ -311,6 +311,7 @@ final class LibraryMir(
 
   /// What runs the work that a library schedules, if it does so at all.
   Declaration? eventLoop;
+  Declaration? libraryCleanup;
 
   /// The functions that [roots] reach. Deferred ones cover all classes once
   /// the others are built. Building one can request bodies that create more,

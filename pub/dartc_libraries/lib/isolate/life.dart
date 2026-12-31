@@ -179,6 +179,16 @@ void _leaveIfOver() {
   if (_hasEnded) throw const _End();
 }
 
+// ignore: unused_element
+void _disposeMailboxes() {
+  if (!_hasEnded) {
+    closeOpenFiles();
+    onUndelivered ??= _refuse;
+    closeRootMailbox();
+  }
+  freeMailboxes();
+}
+
 /// All that the thread of a new isolate does. Its first message waits in
 /// [mailbox]. The compiler calls this.
 // ignore: unused_element

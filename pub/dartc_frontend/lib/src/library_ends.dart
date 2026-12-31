@@ -55,6 +55,13 @@ extension on LibraryMir {
       eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
       return roots.add(eventLoop!);
     }
+    if (startsIsolates && libraryCleanup == null) {
+      libraryCleanup = _request(
+        _objects.ownFunction('_disposeMailboxes', const []),
+        [],
+      );
+      return roots.add(libraryCleanup!);
+    }
     if (_isGuarded || !_endsLibrary) return false;
     _isGuarded = true;
     for (final e in exports) {

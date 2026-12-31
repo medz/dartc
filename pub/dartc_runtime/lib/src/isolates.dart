@@ -22,6 +22,9 @@ const bindingTemplate = 'dartc.firstBindings';
 /// of [_leftThread], the mailboxes that are empty and that are abandoned, and the
 /// number of the last completion port of Windows.
 const sharedWords = 9;
+
+/// A library also keeps the list of allocations that outlive a mailbox.
+const librarySharedWords = sharedWords + 1;
 const _spareBlock = 24, _spareStack = 40;
 
 /// What a thread of macOS says about the stack that it leaves.
@@ -97,6 +100,8 @@ final class IsolateLayout(
 /// What the calls of [isolateServices] take.
 final isolateCalls = {
   openIsolate: 1,
+  joinLibraryIsolates: 0,
+  disposeLibraryIsolates: 0,
   closeIsolate: 0,
   startIsolate: 3,
   endIsolate: 0,
@@ -106,6 +111,8 @@ final isolateCalls = {
   createThread: 4,
   _leaveThread: 1,
   _attributes: 1,
+  _destroyAttributes: 1,
+  releaseAtUnload: 1,
   _setStackBytes: 2,
   _setStack: 3,
   _setDetached: 2,
@@ -119,6 +126,7 @@ final isolateCalls = {
 List<LirFunction> isolateServices(
   IsolateLayout layout,
   PageServices pages, {
+  bool library = false,
   required SignalHost signals,
   required bool watches,
   required bool resources,
@@ -127,6 +135,7 @@ List<LirFunction> isolateServices(
   final threads = _IsolateThreads(
     layout,
     pages,
+    library: library,
     signals: signals,
     watches: watches,
     symbol: symbol,
@@ -138,6 +147,7 @@ List<LirFunction> isolateServices(
     threads._finish(resources: resources),
     threads._close(),
     threads._release(),
+    if (library) ...[threads._joinChildren(), threads._disposeLibrary()],
     if (watches) threads._exhausted(),
   ];
 }
@@ -145,6 +155,7 @@ List<LirFunction> isolateServices(
 final class _IsolateThreads(
   final IsolateLayout layout,
   final PageServices pages, {
+  required final bool library,
   required final SignalHost signals,
   required final bool watches,
   required final String Function(Declaration) symbol,
@@ -215,7 +226,18 @@ final class _IsolateThreads(
         b.number(layout.bindings),
       ]);
     }
-    b.end = Return(block);
+    if (pages.release case final release?) {
+      final register = f.block(), done = f.block();
+      b.branch(entry.parameters.single, done, register);
+      register.branch(
+        register.status(releaseAtUnload, [register.data(release)]),
+        fail,
+        done,
+      );
+      done.end = Return(block);
+    } else {
+      b.end = Return(block);
+    }
     return f.finish();
   }
 
@@ -229,40 +251,47 @@ final class _IsolateThreads(
     done.end = Return(done.number(1));
     final block = entry.call(openIsolate, [mailbox]);
     entry.branch(block, open, fail);
-    open
-      ..write(block, _body, run)
-      ..write(block, _abandon, abandon);
+    open.write(block, _body, run);
     release
       ..call(unmapPages, [
         release.read(block, _mapping),
         release.number(2 * layout.bytes),
       ])
       ..end = Jump(fail.edge());
+    if (library) {
+      _startChild(f, open, block, release, done);
+      return f.finish();
+    }
+    open.write(block, _abandon, abandon);
     switch (layout.host) {
       case .linuxKernel:
         _launch(f, open, block, release, done);
       case .darwin:
         _createJoined(f, open, block, release, done);
       case .windows:
-        _createWindows(open, block, release, done);
+        _createWindows(open, block, release, done, null);
       case .linuxHost:
-        _createDetached(open, block, release, done);
+        _createHost(open, block, release, done, null);
     }
     return f.finish();
   }
 
-  void _createDetached(
+  void _createHost(
     WordBlock b,
     ValueId block,
     WordBlock release,
     WordBlock done,
+    ValueId? node,
   ) {
-    final attributes = b.add(StackSpace(64)), thread = b.add(StackSpace(8));
+    final attributes = b.add(StackSpace(64)),
+        thread = node ?? b.add(StackSpace(8));
     b
       ..call(_attributes, [attributes])
-      ..call(_setStackBytes, [attributes, b.number(_isolateStackBytes)])
-      ..call(_setDetached, [attributes, b.number(1)]);
-    b.branch(_createThreadOf(b, thread, attributes, block), release, done);
+      ..call(_setStackBytes, [attributes, b.number(_isolateStackBytes)]);
+    if (node == null) b.call(_setDetached, [attributes, b.number(1)]);
+    final status = _createThreadOf(b, thread, attributes, block);
+    if (node != null) b.call(_destroyAttributes, [attributes]);
+    b.branch(status, release, done);
   }
 
   /// Not zero if there is no thread.
@@ -352,6 +381,7 @@ final class _IsolateThreads(
     ValueId block,
     WordBlock release,
     WordBlock done,
+    ValueId? node,
   ) {
     const isReservation = 0x10000;
     final zero = b.number(0);
@@ -363,9 +393,12 @@ final class _IsolateThreads(
       b.number(isReservation),
       zero,
     ]);
-    b
-      ..call(windowsCloseHandle, [thread])
-      ..end = Branch(thread, done.edge(), release.edge());
+    if (node == null) {
+      b.call(windowsCloseHandle, [thread]);
+    } else {
+      b.write(node, 0, thread);
+    }
+    b.branch(thread, done, release);
   }
 
   /// The top of the new stack has the word that the kernel clears at the end,
@@ -480,13 +513,18 @@ final class _IsolateThreads(
         ..write(stack, 16, signals.linux ? zero : disabled)
         ..call(_alternateStack, [stack, zero]);
     }
+    if (library) {
+      b.call(joinLibraryIsolates, []);
+      final node = b.read(block, _abandon);
+      b.add(ReleaseWord(b.offset(node, _finished), b.number(1)));
+    }
     final stack = b.read(block, _stack);
     b.call(closeIsolate, []);
     if (layout.host == .linuxKernel) {
       _leaveStack(f, b, stack);
       return f.finish();
     }
-    if (layout.host == .darwin) {
+    if (!library && layout.host == .darwin) {
       _leaveJoined(f, b, stack);
       return f.finish();
     }
