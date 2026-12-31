@@ -225,6 +225,7 @@ final class _Plan(
   /// The first filler that ends nearest to where a waiting function fits, if
   /// that takes fewer bytes than [skip] from there. It leaves [_ending].
   _Chain? _filler(int skip) {
+    if (_fillers.length == _filled.length) return null;
     // Only the line offset a filler ends at matters.
     var ends = 0;
     for (final chain in _waiting) {
@@ -232,9 +233,10 @@ final class _Plan(
     }
     var found = -1, least = skip;
     for (var size = 0; size < codeLine; size++) {
+      var first = _ending[size];
+      if (first == null) continue;
       final rest = _Chain._skip(ends, _at + size);
       if (rest > least || rest == least && found < 0) continue;
-      var first = _ending[size];
       // One whose bytes are there by now fills nothing.
       while (first != null && _bytes(first, {}) == 0) {
         first = _after(first);
