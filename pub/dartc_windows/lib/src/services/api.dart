@@ -201,17 +201,19 @@ Map<Declaration, LirFunction Function()> _threadKeys({
 }) => {
   makeThreadKey: () => _wrap(makeThreadKey, 2, (b, p) {
     final [address, ended] = p;
-    b.write(
-      address,
-      0,
-      isCommand ? b.call(_makeKey, []) : b.call(_makeHostKey, [ended]),
-    );
-    return b.number(0);
+    if (isCommand) {
+      b.write(address, 0, b.call(_makeKey, []));
+      return b.number(0);
+    }
+    final key = b.status(_makeHostKey, [ended]);
+    b.write(address, 0, key);
+    return b.add(EqualI64(key, b.number(0xffffffff)));
   }),
   deleteThreadKey: () =>
       _wrap(deleteThreadKey, 1, (b, p) => b.call(_freeHostKey, p)),
   setThreadValue: () => _wrap(setThreadValue, 2, (b, p) {
-    return b.call(isCommand ? _setKey : _setHostKey, p);
+    if (isCommand) return b.call(_setKey, p);
+    return b.add(EqualI64(b.status(_setHostKey, p), b.number(0)));
   }),
   threadValue: () => _wrap(threadValue, 1, (b, p) {
     return b.call(isCommand ? _readKey : _readHostKey, p);

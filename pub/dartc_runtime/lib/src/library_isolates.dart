@@ -8,8 +8,8 @@ const openHost = Declaration(library: 'dartc:runtime', name: 'openHost');
 /// when such a thread ends, with its isolate.
 const leaveHost = Declaration(library: 'dartc:runtime', name: 'leaveHost');
 
-/// Waits for the workers that have begun to end, so that none is in the library
-/// once the host knows of its end.
+/// Waits for the workers that have begun to end, except for those that another
+/// thread already waits for.
 const reapWorkers = Declaration(library: 'dartc:runtime', name: 'reapWorkers');
 
 const _detachThread = Declaration(library: 'libc', name: 'pthread_detach');
@@ -103,11 +103,14 @@ extension on _IsolateThreads {
       ..write(next, _hostPlace, more.offset(block, _nextHost))
       ..jump(done);
     if (_library.isPerThread) {
-      done
-        ..call(setThreadValue, [_key(done, shared), block])
-        ..call(_library.unlock, [lock]);
+      final kept = f.block(), key = _key(done, shared);
+      done.branch(done.status(setThreadValue, [key, block]), gone, kept);
+      kept
+        ..call(_library.unlock, [lock])
+        ..end = Return(block);
+    } else {
+      done.end = Return(block);
     }
-    done.end = Return(block);
     return f.finish();
   }
 

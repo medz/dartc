@@ -108,13 +108,15 @@ Future<(ObjectPlan, String header)> _readLibrary(
   final declared = {'dartc.isolates': 'false', ...options.define};
   final program = Program.load(path, libraries, declared: declared);
   times?.end('read and check');
-  final plan = _plan(options), header = await plan.readLibrary(program);
+  final plan = _plan(options, isLibrary: true),
+      header = await plan.readLibrary(program);
   times?.end('translate');
   return (plan, header);
 }
 
 ObjectPlan _plan(
   CompileOptions options, {
+  bool isLibrary = false,
   bool splits = false,
   bool tracesErrors = false,
 }) => ObjectPlan(
@@ -123,7 +125,7 @@ ObjectPlan _plan(
   threads: options.threads,
   checksAssertions: options.enableAsserts,
   collectsAlways: options.collectsAlways,
-  isolatePerThread: options.isolatePerThread,
+  isolatePerThread: isLibrary && options.isolatePerThread,
   tracesErrors: tracesErrors,
   splits: splits,
 );

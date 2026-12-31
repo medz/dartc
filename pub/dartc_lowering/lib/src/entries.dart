@@ -226,15 +226,18 @@ extension on _Lowering {
   /// the workers that have begun to end if C goes on.
   void _leaveLibrary(CEntry entry) {
     final here = _add(DataAddress(isolateState));
+    // Others can change it once they have the lock.
+    final frames = entry.reaps
+        ? _add(LoadWord(_add(DataAddress(suspendedFrames)), .word))
+        : null;
     if (entry.mutex case final mutex?) {
       final isShared = _add(EqualI64(here, _shared(libraryHosts)));
       final done = _when(isShared);
       _add(CallDirect(exportUnlock, [_add(DataAddress(mutex))]));
       _resumeAt(done);
     }
-    if (entry.reaps) {
+    if (frames != null) {
       final done = _when(_shared(workersLeaving));
-      final frames = _add(LoadWord(_add(DataAddress(suspendedFrames)), .word));
       final outer = _when(frames, zero: true);
       _add(CallDirect(reapWorkers, []));
       _split(Jump(Edge(outer)), outer, const [], cold: true);

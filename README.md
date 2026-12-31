@@ -326,7 +326,9 @@ a worker does not catch ends only that worker.
 A shared library stays loaded until its last worker has ended, even if its host
 unloads it before that. Have threads that called it end before you unload it, and
 stop the workers of an object or a static library before you unload what it is
-linked into. When the process ends, nothing waits for workers.
+linked into. A thread that ends inside a callback, as with `pthread_exit`, leaves
+its isolate behind, and the library then keeps all its memory when it is unloaded.
+When the process ends, nothing waits for workers.
 
 The [isolate batch example](https://github.com/medz/dartc/tree/main/example/isolate_batch)
 shows how C can read its result buffers as soon as the call returns.
