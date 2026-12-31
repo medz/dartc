@@ -168,9 +168,23 @@ void _write(String directory, String name, Object json) {
 /// it or what was there.
 void replace(File file, String text) {
   if (file.existsSync() && file.readAsStringSync() == text) return;
-  stagedFor(file.path)
-    ..writeAsStringSync(text)
-    ..renameSync(file.path);
+  publish(stagedFor(file.path)..writeAsStringSync(text), file.path);
+}
+
+/// Calls [staged] by the name [path], in place of a file there. Windows refuses
+/// that for the moment in which another does so too or reads that file.
+void publish(File staged, String path) {
+  const isRefused = 5, isShared = 32;
+  for (var tries = Platform.isWindows ? 50 : 1; ; tries--) {
+    try {
+      staged.renameSync(path);
+      return;
+    } on FileSystemException catch (error) {
+      final code = error.osError?.errorCode;
+      if (tries == 1 || code != isRefused && code != isShared) rethrow;
+    }
+    sleep(const Duration(milliseconds: 10));
+  }
 }
 
 /// The file that becomes [path] once it is complete. Several isolates of a

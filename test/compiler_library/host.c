@@ -24,6 +24,12 @@ static void again(void *context, int32_t stream, const char *text,
   printf("inside %d\n", exit_code);
 }
 
+static void complain(void *context, int32_t stream, const char *text,
+                     int64_t length) {
+  (void)context;
+  if (stream == 2) printf("%.*s", (int)length, text);
+}
+
 struct call {
   int count;
   char **arguments;
@@ -32,8 +38,8 @@ struct call {
 
 static void *work(void *given) {
   struct call *call = given;
-  dartc_run(call->count, (const char *const *)call->arguments, NULL, NULL,
-            &call->exit_code);
+  dartc_run(call->count, (const char *const *)call->arguments, complain,
+            NULL, &call->exit_code);
   return NULL;
 }
 

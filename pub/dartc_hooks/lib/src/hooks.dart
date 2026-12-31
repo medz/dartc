@@ -3,7 +3,8 @@ import 'dart:io';
 
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart';
-import 'package:dartc_packages/dartc_packages.dart' show replace, stagedFor;
+import 'package:dartc_packages/dartc_packages.dart'
+    show publish, replace, stagedFor;
 import 'package:dartc_packages/yaml.dart';
 
 import 'packages.dart';
@@ -197,7 +198,7 @@ final class _Hooks(
         'Pass --no-hooks and --asset to supply their assets.',
       );
     }
-    File(staged).renameSync(_executable.path);
+    publish(File(staged), _executable.path);
     _compiled = _compiledFrom({
       for (final package in _order)
         package: read[_hookOf(_packages, package).toFilePath()]!,

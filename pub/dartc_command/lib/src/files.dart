@@ -2,16 +2,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler.dart' show LibraryKind;
-import 'package:dartc_packages/dartc_packages.dart' show stagedFor;
+import 'package:dartc_packages/dartc_packages.dart' show publish, stagedFor;
 
 /// Publish a complete file only after the last write and chmod succeed.
 final class _Output(final String path) {
   final file = stagedFor(path);
 
-  void publish(bool executable) {
+  void finish(bool executable) {
     // The name alone tells it on Windows.
     if (executable && !Platform.isWindows) _makeExecutable(file);
-    file.renameSync(path);
+    publish(file, path);
   }
 
   void discard() {
@@ -25,7 +25,7 @@ void writeOutput(Uint8List bytes, String output, {required bool isExecutable}) {
   staged.file.parent.createSync(recursive: true);
   try {
     staged.file.writeAsBytesSync(bytes, flush: true);
-    staged.publish(isExecutable);
+    staged.finish(isExecutable);
   } finally {
     staged.discard();
   }
@@ -62,7 +62,7 @@ Future<void> writeExecutable(Stream<Uint8List> sections, String output) async {
     } finally {
       handle.closeSync();
     }
-    staged.publish(true);
+    staged.finish(true);
   } finally {
     staged.discard();
   }
