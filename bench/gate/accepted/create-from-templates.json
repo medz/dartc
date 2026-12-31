@@ -1,8 +1,8 @@
 {
-  "why": "dartc create starts a project from a template and dartc init an empty one. The maintainer granted the new features of 0.10.0 100000 bytes of the compiler, of which this leaves 82464. The programs that the gate measures are the same. A build of the smallest program allocates 2 KB more than on main, but the changes since the release had used up its 0.5%, and where the ends of the blocks fall moves it by some tens of KB.",
-  "fixes": "the commands init and create, 16608 bytes of the 100000 granted for the features of 0.10.0",
+  "why": "dartc create starts a project from a template and dartc init an empty one. The maintainer granted the new features of 0.10.0 100000 bytes of the compiler, of which this leaves 82112. The programs that the gate measures are the same. A build of the smallest program allocates 2 KB more than on main, but the changes since the release had used up its 0.5%, and where the ends of the blocks fall moves it by some tens of KB.",
+  "fixes": "the commands init and create, 16960 bytes of the 100000 granted for the features of 0.10.0",
   "bytes": {
-    "dartc": 16608
+    "dartc": 16960
   },
   "allocated": {
     "build hello": 100000

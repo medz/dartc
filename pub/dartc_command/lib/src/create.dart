@@ -105,7 +105,7 @@ Future<void> copyTemplate(Arguments given, StringSink output) async {
 /// Copies the package [old] in [from] to [to], where it is called [name], and so
 /// are files with its name, as `lib/old.dart` and `test/old_test.dart`.
 void _copy(Directory from, Directory to, String old, String name) {
-  final file = RegExp('(^|[/\\\\])$old$_ends');
+  final file = RegExp('(^|[/\\\\])$old$nameEnds');
   String renamed(String path) =>
       path.replaceFirstMapped(file, (match) => '${match[1]}$name');
   // All are known before the first is made, as [to] can be in [from].
@@ -117,13 +117,15 @@ void _copy(Directory from, Directory to, String old, String name) {
         .substring(from.path.length)
         .replaceFirst(RegExp(r'^[/\\]'), '');
     final place = '${to.path}${renamed(path)}';
+    // To write there again could follow a link out of the project.
+    if (FileSystemEntity.typeSync(place, followLinks: false) != .notFound) {
+      throw UsageError('The template has another file $place.');
+    }
     if (it is Directory) {
       Directory(place).createSync();
     } else if (it is Link) {
       final target = it.targetSync();
       Link(place).createSync(target.startsWith('/') ? target : renamed(target));
-    } else if (File(place).existsSync()) {
-      throw UsageError('The template has another file $place.');
     } else {
       final copy = (it as File).copySync(place);
       if (!path.contains(RegExp(r'\.(?:dart|yaml|md)$'))) continue;
@@ -159,13 +161,10 @@ void _addAll(
   }
 }
 
-/// What stands behind the name of a package in that of a file.
-const _ends = r'(?=(?:_test)?(?:\.\w+)*\.dart\b)';
-
 /// The [text] of a file with [name] in place of the package [old].
 String _renamed(String text, String old, String name) => text
     .replaceAllMapped(
-      RegExp('(package:$old/|["\'])([\\w./-]*/)?$old$_ends'),
+      RegExp('(package:$old/|["\'])([\\w./-]*/)?$old$nameEnds'),
       (match) => '${match[1]}${match[2] ?? ''}$name',
     )
     .replaceAll('package:$old/', 'package:$name/');

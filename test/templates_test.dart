@@ -17,6 +17,7 @@ void main() {
   test('copies a template', _copied);
   test('copies a package however it is spelled', _spelled);
   test('refuses what is no template', _refused);
+  test('writes nothing outside of the project', _escaping);
   test('runs a package that is a template', _generated);
 }
 
@@ -151,6 +152,27 @@ Future<void> _refused() async {
     expect(code, 64);
     expect(errors, contains(message));
     expect(Directory('${work.path}/app/new').existsSync(), isFalse);
+  }
+}
+
+/// A link of a template must not lead what comes after it out of the project.
+Future<void> _escaping() async {
+  write('app/other', '');
+  for (final (link, file) in [
+    ('aaa.dart', 'zzz.dart'),
+    ('lib/aaa.dart', 'lib/zzz.dart/inside'),
+  ]) {
+    write('zzz/pubspec.yaml', 'name: zzz\n$environment');
+    write('zzz/$file', 'void main() {}\n');
+    Link('${work.path}/zzz/$link').createSync('${work.path}/escaped');
+    if (file.endsWith('inside')) Directory('${work.path}/escaped').createSync();
+    final (code, _, errors) = await dartc(['create', '../zzz', 'aaa']);
+    expect((code, errors), (64, contains('The template has another file')));
+    final escaped = Directory('${work.path}/escaped');
+    expect(File(escaped.path).existsSync(), isFalse);
+    if (escaped.existsSync()) expect(escaped.listSync(), isEmpty);
+    expect(Directory('${work.path}/app/aaa').existsSync(), isFalse);
+    Directory('${work.path}/zzz').deleteSync(recursive: true);
   }
 }
 

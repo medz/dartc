@@ -38,6 +38,13 @@ void main() {
           'topics:\n  - {old: old}\n  - old\n'
           "homepage: don't [old\ndependency_overrides:\n# old:\n  'new' : any\n",
     ),
+    (
+      'commands of other files',
+      'old',
+      true,
+      'executables:\n  cli: old.tool\n  old.more:\n  old-b: old_c\n',
+      'executables:\n  cli: new.tool\n  new.more:\n  old-b: old_c\n',
+    ),
   ]) {
     test('a new name leaves $what', () {
       expect(renamedPubspec(text, old, 'new', isOwn: isOwn), expected);

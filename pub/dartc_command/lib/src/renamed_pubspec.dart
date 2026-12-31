@@ -1,3 +1,6 @@
+/// What stands behind the name of a package in that of a file.
+const nameEnds = r'(?=(?:_test)?(?:\.\w+)*\.dart\b)';
+
 /// The [text] of a `pubspec.yaml`, or of what stands in for it, with [name] for
 /// the package [old]: as what others depend on, and, if it [isOwn], as its own
 /// name and those of its commands.
@@ -7,7 +10,7 @@ String renamedPubspec(
   String name, {
   required bool isOwn,
 }) {
-  final made = StringBuffer();
+  final made = StringBuffer(), script = RegExp('^$old$nameEnds');
   // The keys that lead to a word, each with its column. A bracket is one of
   // them, in column -1.
   final keys = <(int column, String key)>[];
@@ -42,7 +45,13 @@ String renamedPubspec(
       if (isKey && depth > 0) _leave(keys, 0);
       final isQuoted = token[0] == '"' || token[0] == "'";
       final word = isQuoted ? token.substring(1, token.length - 1) : token;
-      if (word == old && _isMeant(keys, isKey, isOwn)) {
+      if (_isMeant(
+        word == old,
+        script.hasMatch('$word.dart'),
+        keys,
+        isKey,
+        isOwn,
+      )) {
         final start = isQuoted ? next + 1 : next;
         made
           ..write(text.substring(end, start))
@@ -55,8 +64,16 @@ String renamedPubspec(
   }
 }
 
-/// Whether a word under [keys] is the name of the package.
-bool _isMeant(List<(int, String)> keys, bool isKey, bool isOwn) {
+/// Whether a word under [keys] begins with the name of the package. It can be
+/// that, [isName], or that of a file which is called like it, [isScript].
+bool _isMeant(
+  bool isName,
+  bool isScript,
+  List<(int, String)> keys,
+  bool isKey,
+  bool isOwn,
+) {
+  if (!isScript) return false;
   final path = [
     for (final (column, key) in keys)
       if (column >= 0) key,
@@ -65,8 +82,8 @@ bool _isMeant(List<(int, String)> keys, bool isKey, bool isOwn) {
   return switch (path[0]) {
     'dependencies' ||
     'dev_dependencies' ||
-    'dependency_overrides' => isKey && path.length == 1,
-    'name' => isOwn && !isKey,
+    'dependency_overrides' => isName && isKey && path.length == 1,
+    'name' => isName && isOwn && !isKey,
     'executables' => isOwn,
     _ => false,
   };
