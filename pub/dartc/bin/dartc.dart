@@ -14,7 +14,9 @@ Future<void> main(List<String> arguments) async {
   // A terminal tells both of an interrupt, and what dartc then does counts. What
   // ends only this process has to end dartc as well.
   final heard = [
-    ProcessSignal.sigint.watch().listen((_) {}),
+    ProcessSignal.sigint.watch().listen((signal) {
+      if (process == null) exit(128 + signal.signalNumber);
+    }),
     if (!Platform.isWindows)
       for (final signal in [ProcessSignal.sigterm, ProcessSignal.sighup])
         signal.watch().listen((signal) {

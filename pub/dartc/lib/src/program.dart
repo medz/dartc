@@ -106,13 +106,15 @@ Future<void> _download(Uri uri, String sum, File output) async {
   final Uint8List packed;
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
   try {
-    final response = await (await client.getUrl(uri)).close();
+    // A server that sends nothing for as long as this has stopped.
+    const patience = Duration(minutes: 1);
+    final request = await client.getUrl(uri);
+    final response = await request.close().timeout(patience);
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('The server answered ${response.statusCode}.');
     }
     final bytes = BytesBuilder(copy: false);
-    // A server that sends nothing for as long as this has stopped.
-    await response.timeout(const Duration(minutes: 1)).forEach(bytes.add);
+    await response.timeout(patience).forEach(bytes.add);
     packed = bytes.takeBytes();
   } on Exception catch (error) {
     throw _missing('Cannot download $uri: $error');
