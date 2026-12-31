@@ -171,11 +171,17 @@ void replace(File file, String text) {
   publish(stagedFor(file.path)..writeAsStringSync(text), file.path);
 }
 
-/// Calls [staged] by the name [path], in place of a file there. Windows refuses
-/// that for the moment in which another does so too or reads that file.
+/// Calls [staged] by the name [path], in place of a file there.
 void publish(File staged, String path) {
+  if (Platform.isWindows) return _publishOnWindows(staged, path);
+  staged.renameSync(path);
+}
+
+/// As [publish], on a system that refuses it for the moment in which another
+/// does so too or reads that file.
+void _publishOnWindows(File staged, String path) {
   const isRefused = 5, isShared = 32;
-  for (var tries = Platform.isWindows ? 50 : 1; ; tries--) {
+  for (var tries = 50; ; tries--) {
     try {
       staged.renameSync(path);
       return;
@@ -190,4 +196,4 @@ void publish(File staged, String path) {
 /// The file that becomes [path] once it is complete. Several isolates of a
 /// process can write the same one, and each has a file of its own.
 File stagedFor(String path) =>
-    File('$path.tmp-$pid-${Random().nextInt(1 << 32).toRadixString(36)}');
+    File('$path.tmp-$pid-${Random().nextInt(1 << 32)}');
