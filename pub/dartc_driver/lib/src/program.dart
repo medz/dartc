@@ -28,7 +28,6 @@ List<LirFunction> _helpers(
             symbol: _serviceSymbol,
             isolates: isolates,
           ),
-  if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(host: hostOf(target)),
@@ -53,16 +52,6 @@ List<LirFunction> _helpers(
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(hostOf(target)),
 ];
-
-Iterable<LirFunction> _stringServices(
-  Set<String> called,
-  GeneralTags tags,
-) sync* {
-  bool uses(Declaration id) => called.contains(_serviceSymbol(id));
-  final joins = uses(joinStrings);
-  if (joins) yield joinStringsService(tags);
-  if (joins || uses(copyString)) yield copyStringService(tags);
-}
 
 SignalHost _signalHost(Target target) => signalHost(
   linux: target.kernel == .linux,
@@ -336,6 +325,7 @@ typedef _Pool = ({
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
   MarkingThreads? tracers,
+  required List<Uint8List> runtime,
 }) {
   final (:fragments, :imports) = code;
   final first = fragments.first;
@@ -378,6 +368,7 @@ typedef _Pool = ({
     privateFunctions: private..remove(start),
     split: split,
     tracers: tracers,
+    runtime: runtime,
   );
   final object = _linkable(
     target,
@@ -588,13 +579,3 @@ PageServices _pages(
   release: release,
   watch: watch,
 );
-
-FrameUses _frameUses(Iterable<Fragment> functions) {
-  final uses = FrameUses();
-  for (final f in functions) {
-    for (final p in f.safepoints) {
-      uses.include(p.slots, p.registers, p.saved);
-    }
-  }
-  return uses;
-}

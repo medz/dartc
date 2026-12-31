@@ -11,7 +11,7 @@ import 'standard.dart';
 /// libraries of a package, `dart:` for one of the language, and the path of
 /// any other.
 final class Disk(
-  final StandardLibraries _standard,
+  final StandardLibraries standard,
   final Packages packages,
 
   /// What the program is told of its environment.
@@ -88,7 +88,7 @@ final class Disk(
   @override
   Uint8List? read(Uri source) {
     if (isSystem(source)) {
-      return _standard.files[StandardLibraries.pathOf(source)]?.call();
+      return standard.files[StandardLibraries.pathOf(source)]?.call();
     }
     final file = fileOf(source);
     if (file == null) return null;

@@ -58,6 +58,8 @@ final class Program._(
     return _Loader(disk, standard, Uri.file(entry)).load();
   }
 
+  StandardLibraries get standard => _disk.standard;
+
   analysis.Library get library => libraries.first;
 
   Iterable<String> get paths => libraries.expand(_pathsOf);

@@ -156,15 +156,17 @@ closed until the upstream has more.
 
 ### Tests of the Dart SDK
 
-The Dart SDK has tests of its standard libraries, which show where dartc
-differs. They do not say who is right. `tool/sdk_tests.dart` downloads those
-of the latest stable release and runs them, and this repository holds no copy.
+The Dart SDK has tests of the language and of its standard libraries, which show
+where dartc differs. They do not say who is right. `tool/sdk_tests.dart`
+downloads those of the latest stable release and runs them, and this repository
+holds no copy.
 
 The [SDK tests](.github/workflows/sdk-tests.yml) workflow looks for a new
 release once a day and runs the tests that changed. A change to a library on
-`main` runs the tests of that library, and those that failed last and have an
-issue. Before a minor or major release, all of them run by hand on the commit to
-release, as [Releases](#releases) says.
+`main` runs the tests of that library, one to the front of the compiler those of
+the language, and both those that failed last and have an issue. Before a minor
+or major release, all of them run by hand on the commit to release, as
+[Releases](#releases) says.
 
 A failure that the official `dart` shares on the same host counts for neither
 side. Any other gets an issue with the label `needs verdict`. A test has one
@@ -185,8 +187,8 @@ clause or the comment that decides. A verdict ends when the test or its first
 failure changes, and the issue of the test opens again, as it does for a test
 that passed and fails again. Remove the entry of a test that passes.
 
-The report gives for each library the share that passes of the tests that
-apply: those that pass, the defects and those not judged yet.
+The report gives for the language and for each library the share that passes of
+the tests that apply: those that pass, the defects and those not judged yet.
 
 ## Changes to speed, size or compile time
 

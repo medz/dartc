@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart' show CompileFailure;
 import 'package:dartc_analysis/dartc_analysis.dart' show DeclarationId;
@@ -159,7 +160,7 @@ void main() => SecureSocket.connect('', 0);
 
   test('packed libraries keep their code and its places', () {
     final packed = unpackLibraries(
-      packLibraries(_checkout),
+      packLibraries(_checkout, Uint8List(0)),
       environment: const {},
     );
     expect(packed.files.keys, unorderedEquals(_standard.files.keys));

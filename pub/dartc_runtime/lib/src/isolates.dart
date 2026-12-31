@@ -192,7 +192,7 @@ final class _IsolateThreads(
       claim.number(0),
     ]);
     claim.branch(claim.equal(claimed, spare), clear, map);
-    final held = layout._heapStart + _held;
+    final held = IsolateLayout.heapPlace + _held;
     final mapping = clear.read(spare, _mapping);
     final heap = clear.read(spare, held);
     clear

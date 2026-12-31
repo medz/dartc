@@ -19,17 +19,21 @@ final class IsolateLayout(
   /// Whether the threads of a host have it. No stack is watched there.
   final bool isLibrary = false,
 }) {
-  late final int _heapStart = isLibrary ? 96 : 64;
+  /// Where the state of the heap is in every program, for functions that are
+  /// compiled before it. The word in front of it is for libraries.
+  static const heapPlace = 72;
+
   late final Map<String, int> offsets = {
     isolateState: 0,
     caughtObject: 48,
     suspendedFrames: 56,
-    heapState: _heapStart,
-    callbackOwner: _heapStart + _held + 8,
-    bindingData: _heapStart + _held + 16,
+    heapState: heapPlace,
+    callbackOwner: heapPlace + _held + 8,
+    bindingData: _bindingStart,
     if (!isLibrary) signalStack: _signalStart,
   };
-  late final int _signalStart = (_heapStart + _held + 16 + bindings + 15) & -16;
+  late final int _bindingStart = isLibrary ? _hostPlace + 8 : _nextHost;
+  late final int _signalStart = (_bindingStart + bindings + 15) & -16;
   late final int bytes =
       1 << (_signalStart + (isLibrary ? 0 : signalStackBytes) - 1).bitLength;
 }

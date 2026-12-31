@@ -304,6 +304,9 @@ external int swapped16(int value);
 external int swapped32(int value);
 external int swapped64(int value);
 
+/// Any object, for the runtime, which cannot know its class.
+final class HeapObject._();
+
 /// The number of zero bits before and after the ones of [value], or 64.
 external int leadingZeros(int value);
 external int trailingZeros(int value);
@@ -474,11 +477,9 @@ external bool interrupts();
 external bool receivesFromC();
 external bool servesHandles();
 
-/// Memory of C, which stays until [freeMemory].
+/// Memory of C, which stays until [freeMemory]. C calls that at [freeFunction].
 external int allocateMemory(int bytes);
 external void freeMemory(int address);
-
-/// The address of [freeMemory] for C.
 external int freeFunction();
 
 /// Stores the key of a new word for each thread at [address].
@@ -513,10 +514,9 @@ external int callFunction(
 /// the program.
 external int codeForThreads<T extends Function>(Function function);
 
-/// The address of the code that a handler of a signal of Linux returns to.
+/// The addresses of the code that a handler of a signal of Linux returns to and
+/// of what `Trampoline` copies.
 external int signalReturn();
-
-/// The address of the code that `Trampoline` copies.
 external int trampolines();
 
 /// The address of what the isolate has for itself, in a program that starts any,
