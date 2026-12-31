@@ -1,6 +1,21 @@
-import 'package:dartc_ir/mir.dart' show WeakFields;
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
+
+const _page = Declaration(library: 'test', name: 'page');
+const PageServices _pages = (
+  map: _page,
+  mapNew: null,
+  end: _page,
+  status: null,
+  anonymous: 0,
+  commit: null,
+  discard: null,
+  large: null,
+  release: null,
+  watch: null,
+);
 
 void main() {
   test('a single possible owner prevents recycling all array storage', () {
@@ -46,5 +61,24 @@ void main() {
       isTrue,
     );
     expect(indexed(FrameUses(), resources: true), isTrue);
+  });
+
+  // Else a full heap finds its chunks no room, which collects once more, and so
+  // on until the stack ends.
+  test('no chunk lies in the upper half of a small heap', () {
+    for (final space in [const HeapSpace(), HeapSpace.mobile]) {
+      final services = HeapPlan(
+        [HeapLayout(0, [], stride: 1)],
+        everyAllocation: false,
+        large: true,
+        space: space,
+      ).services(_pages, anchor: 'anchor', entries: {allocateObject});
+      final arm = services.singleWhere((f) => f.declaration.name == 'arm');
+      final shifts = [
+        for (final (_, op) in arm.blocks.first.definitions)
+          if (op case ShiftRightI64(:final bits)) bits,
+      ];
+      expect(shifts, contains(space.bits - 1));
+    }
   });
 }
