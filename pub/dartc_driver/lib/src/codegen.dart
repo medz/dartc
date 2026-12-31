@@ -15,6 +15,10 @@ final class _Codegen(
   final symbols = <Declaration, String>{
     uncaughtObject: _serviceSymbol(uncaughtObject),
   };
+
+  /// The libraries of the program, which come with the code of the runtime.
+  late final StandardLibraries libraries;
+
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;

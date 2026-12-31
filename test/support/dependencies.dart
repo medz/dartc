@@ -6,7 +6,7 @@ import 'syntax.dart';
 /// Public libraries each compiler package can use. A trailing slash names a
 /// namespace of public libraries. Keep this in step with ARCHITECTURE.md.
 const _imports = <String, Set<String>>{
-  'dartc': {'code_assets/code_assets.dart', 'hooks/hooks.dart'},
+  'dartc': {},
   'dartc_aarch64': {
     'dartc_ir/lir.dart',
     'dartc_ir/ssa.dart',
@@ -18,7 +18,7 @@ const _imports = <String, Set<String>>{
   'dartc_analysis': {'dartc_syntax/dartc_syntax.dart'},
   'dartc_assets': {},
   'dartc_command': {
-    'dartc/compiler_api.dart',
+    'dartc/compiler.dart',
     'dartc_driver/dartc_driver.dart',
     'dartc_packages/dartc_packages.dart',
     'dartc_packages/yaml.dart',
@@ -28,7 +28,7 @@ const _imports = <String, Set<String>>{
   },
   'dartc_digest': {},
   'dartc_driver': {
-    'dartc/compiler_api.dart',
+    'dartc/compiler.dart',
     'dartc_aarch64/dartc_aarch64.dart',
     'dartc_assets/dartc_assets.dart',
     'dartc_digest/dartc_digest.dart',
@@ -59,14 +59,15 @@ const _imports = <String, Set<String>>{
     'dartc_windows/services.dart',
     'dartc_x86_64/dartc_x86_64.dart',
   },
-  'dartc_ffi': {'dartc/compiler_api.dart'},
+  'dartc_ffi': {'dartc/compiler.dart'},
   'dartc_frontend': {
-    'dartc/compiler_api.dart',
+    'dartc/compiler.dart',
     'dartc_analysis/dartc_analysis.dart',
     'dartc_ffi/dartc_ffi.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/program.dart',
     'dartc_ir/ssa.dart',
+    'dartc_ir/tags.dart',
     'dartc_syntax/dartc_syntax.dart',
   },
   'dartc_hooks': {
@@ -123,11 +124,14 @@ const _imports = <String, Set<String>>{
     'dartc_ir/lir.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_ir/tags.dart',
     'dartc_ir/verify.dart',
     'dartc_ir/word_builder.dart',
+    // What the functions in Dart ask of the machine.
+    'dartc_libraries/primitives.dart',
   },
   'dartc_sources': {
-    'dartc/compiler_api.dart',
+    'dartc/compiler.dart',
     'dartc_analysis/dartc_analysis.dart',
     'dartc_digest/dartc_digest.dart',
     'dartc_syntax/dartc_syntax.dart',
@@ -178,7 +182,7 @@ const _systemLibraries = {
 /// What the tests of every package can use. The error of a failed check is an
 /// object of a `dart:` library, so even one body needs the libraries.
 const _testImports = {
-  'dartc/compiler_api.dart',
+  'dartc/compiler.dart',
   'dartc_analysis/dartc_analysis.dart',
   'dartc_command/dartc_command.dart',
   'dartc_sources/dartc_sources.dart',
@@ -220,6 +224,7 @@ const _compilerApi = <String, Set<String>>{
   },
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
   'pub/dartc_ffi/lib/src/convention.dart': {'Target'},
+  'pub/dartc_ffi/lib/src/kernel.dart': {'Target'},
   'pub/dartc_sources/lib/src/program.dart': {'CompileFailure', 'SourceProblem'},
   'pub/dartc_frontend/lib/src/native_types.dart': {'Target'},
 };
@@ -375,7 +380,7 @@ String? _boundary(
       _testImports.contains(reference)) {
     return null;
   }
-  if (reference == 'dartc/compiler_api.dart' &&
+  if (reference == 'dartc/compiler.dart' &&
       owner != 'dartc_command' &&
       !_showsOnly(source, directive, _compilerApi[path] ?? const {'-'})) {
     return 'outside the names this file may use of the published compiler API';

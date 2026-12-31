@@ -97,9 +97,7 @@ dart pub add dartc
 dart run dartc build hello.dart -o hello
 ```
 
-The package includes a compiler library built by dartc for each supported host. The Dart SDK prepares the launcher and loads the host library. The compiler includes its standard libraries and can produce output for any supported target.
-
-`dart pub global activate dartc` does not work: it does not run the build hook that bundles the library. If you activated dartc that way, run `dart pub global deactivate dartc` and use `dart install dartc`.
+The package is small and holds no compiler. It starts the `dartc` of its own version: the one that the install scripts put on your machine, or else one that it downloads once from the release on GitHub, checks and keeps in the cache directory of dartc. `DARTC` names another one to start, and `DARTC_MIRROR` a server that has the files of the releases.
 
 To compile from an application running on the Dart SDK:
 
@@ -107,8 +105,7 @@ To compile from an application running on the Dart SDK:
 import 'package:dartc/compiler.dart';
 
 Future<void> main() async {
-  final bytes = await compileProgram('hello.dart');
-  writeProgram(bytes, 'hello');
+  await compileProgram('hello.dart', 'hello');
 }
 ```
 
@@ -191,8 +188,22 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
-`dartc create hello` starts a project with a program, a library and a test. In a
-directory that has code already, `dartc create` only adds what makes it a project.
+`dartc init hello` starts a project with a program, a library and a test. In a
+directory that has code already, `dartc init` only adds what makes it a project.
+`dartc create` starts one from a template:
+
+```sh
+dartc create user/repo shop           # a repository on GitHub
+dartc create user/repo/examples/web   # a directory in it
+dartc create user/repo#v1.2.0 shop    # a branch, tag or commit
+dartc create ../template shop         # a directory here
+dartc create jaspr shop               # a package with a bin/create.dart
+```
+
+Every project is a template. dartc copies its files and puts the new name in place
+of the old one, in `pubspec.yaml`, in imports and in the names of files. It runs
+nothing from there. A package runs its own program, so dartc asks before the first
+time, or does not with `--yes`.
 
 dartc brings the packages of a project too, and needs no Dart SDK for that:
 

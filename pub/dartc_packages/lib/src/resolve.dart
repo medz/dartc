@@ -36,7 +36,7 @@ Future<Outcome> getPackages(
         Workspace.packageAround(directory) ??
         (throw PackageFailure(
           'There is no pubspec.yaml here or above. To start a project, run '
-          '"dartc create".',
+          '"dartc init".',
         ));
     final additions = await change.additions(own, directory, servers.cache);
     final text = File('$own/pubspec.yaml').readAsStringSync();

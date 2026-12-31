@@ -3,5 +3,5 @@ library;
 
 export 'src/build.dart' show buildExecutable, buildLibrary;
 export 'src/command.dart' show runCommand;
-export 'src/request.dart'
-    show Answer, answerRequest, invokeCompiler, takeAnswer;
+export 'src/files.dart' show writeExecutable, writeLibrary, writeProgram;
+export 'src/request.dart' show Answer, answerRequest;

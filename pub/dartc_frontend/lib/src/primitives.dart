@@ -8,7 +8,8 @@ enum _MemoryType(final String name, final List<Lane> lanes) {
 
   /// The object that becomes the String.
   narrow('NarrowText', [.pointer]),
-  wide('WideText', [.pointer]);
+  wide('WideText', [.pointer]),
+  object('HeapObject', [.pointer]);
 
   static _MemoryType? named(String? name) =>
       values.where((type) => type.name == name).firstOrNull;

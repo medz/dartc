@@ -5,12 +5,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
-export 'package:dartc/compiler_api.dart';
+export 'package:dartc/compiler.dart';
 
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
@@ -22,12 +22,19 @@ final _dartc = Platform.environment['DARTC'];
 /// The libraries of this checkout.
 final libraries = StandardLibraries.read(Directory.current.uri);
 
-/// Builds the program at [path] into a temporary directory.
+/// Builds the program at [path] into a temporary directory. It collects before
+/// every allocation with [collectsAlways].
 ///
 /// Throws [CompileFailure] if the program has an error or is not supported
 /// yet.
-Future<String> build(String path, {CompileOptions? options}) async {
-  final (_, bytes) = await _answer('program', path, options);
+Future<String> build(
+  String path, {
+  CompileOptions? options,
+  bool collectsAlways = false,
+}) async {
+  final (_, bytes) = await _answer('program', path, options, {
+    'collectsAlways': collectsAlways,
+  });
   return _written(bytes!);
 }
 
@@ -53,11 +60,13 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   CompileOptions options, {
   required String name,
   String? installName,
+  bool collectsAlways = false,
 }) async {
   final (facts, bytes) = await _answer('library', path, options, {
     'kind': kind.name,
     'name': name,
     'installName': installName,
+    'collectsAlways': collectsAlways,
   });
   final names = facts['linkedNames'] as String?;
   return (
@@ -82,7 +91,7 @@ Future<Answer> _answer(
     'optimize': options.optimize,
     'define': options.define,
     'enableAsserts': options.enableAsserts,
-    'collectsAlways': options.collectsAlways,
+    'collectsAlways': false,
     'isolatePerThread': options.isolatePerThread,
     'symbols': options.symbols,
     'threads': options.threads,

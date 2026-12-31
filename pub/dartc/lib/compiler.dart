@@ -1,73 +1,143 @@
 /// Compilation from Dart source to native programs and libraries.
+///
+/// The functions run the `dartc` of the version of this package, as its command
+/// does: what they build is what `dartc build` builds, with the build hooks and
+/// the packages of a project.
 library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
-import 'dart:typed_data';
 
-import 'compiler_api.dart';
-import 'src/native_bindings.dart';
+import 'src/api/options.dart';
+import 'src/api/problem.dart';
+import 'src/api/target.dart';
+import 'src/program.dart';
 
-export 'compiler_api.dart';
+export 'src/api/options.dart';
+export 'src/api/problem.dart';
+export 'src/api/target.dart';
 
-/// Compiles the program at [path] to an executable.
+/// Compiles the program at [path] to the executable [output], which it replaces
+/// once that is complete.
 ///
 /// Throws [CompileFailure] if the program has an error or is not supported yet,
-/// and [RangeError] if [options] allow no thread.
-Future<Uint8List> compileProgram(
-  String path, [
+/// [RangeError] if [options] allow no thread, and [ProcessException] if there is
+/// no dartc to run or it cannot do this for another reason, like a file that it
+/// cannot write.
+Future<void> compileProgram(
+  String path,
+  String output, [
   CompileOptions options = const CompileOptions(),
-]) {
-  final request = _request('program', path, options);
-  return Isolate.run(() => invoke(request).bytes);
-}
+]) => _build(path, output, options);
 
-/// Compiles the library at [path] and returns its bytes and C header.
+/// Compiles the library at [path] to [output], which it replaces once that is
+/// complete.
 ///
-/// [name] is the intended file name. On macOS, it also identifies the shared
-/// library to programs that link against it. The linkers of Windows do not read
-/// a shared library. They need `linkedNames`, an import library for it, which
-/// is null for all other systems and kinds.
-Future<({Uint8List bytes, String header, Uint8List? linkedNames})>
-compileLibrary(
+/// On macOS, [output] also identifies a shared library to programs that link
+/// against it. Throws as [compileProgram] does.
+Future<CompiledLibrary> compileLibrary(
   String path,
-  LibraryKind kind, {
-  required String name,
+  LibraryKind kind,
+  String output, {
   CompileOptions options = const CompileOptions(),
-}) {
-  final request = _request('library', path, options)
-    ..['kind'] = kind.name
-    ..['name'] = File(name).absolute.path;
-  return Isolate.run(() {
-    final (:metadata, :bytes) = invoke(request);
-    return (
-      bytes: bytes,
-      header: metadata['header'] as String,
-      linkedNames: switch (metadata['linkedNames']) {
-        final String names => base64Decode(names),
-        _ => null,
-      },
+}) async {
+  final directory = await Directory.systemTemp.createTemp('dartc-');
+  try {
+    final header = File('${directory.path}/library.h');
+    await _build(path, output, options, [
+      ...['--emit', kind.name, '--header', header.path],
+      if (options.isolatePerThread) '--isolate-per-thread',
+    ]);
+    final hasNames = options.target.system == .windows && kind == .shared;
+    return CompiledLibrary._(
+      await header.readAsString(),
+      hasNames
+          ? output.replaceFirst(
+              RegExp(r'(\.dll)?$', caseSensitive: false),
+              '.lib',
+            )
+          : null,
     );
-  });
+  } finally {
+    await directory.delete(recursive: true);
+  }
 }
 
-Map<String, Object?> _request(
-  String command,
+/// What there is to know of a library beside its file.
+final class CompiledLibrary._(
+  /// The declarations of its functions for C and C++.
+  final String header,
+
+  /// The path of the import library, which the linkers of Windows read in place
+  /// of a shared library. It is beside that, and null for all others.
+  final String? importLibrary,
+);
+
+Future<void> _build(
   String path,
-  CompileOptions options,
-) => {
-  'command': command,
-  'path': File(path).absolute.path,
-  'target': options.target.name,
-  'optimize': options.optimize,
-  'define': {...options.define},
-  'enableAsserts': options.enableAsserts,
-  'collectsAlways': options.collectsAlways,
-  'isolatePerThread': options.isolatePerThread,
-  'symbols': options.symbols,
-  'threads': switch (options.threads) {
-    final n? when n < 1 => throw RangeError.range(n, 1, null, 'threads'),
-    final n => n,
-  },
-};
+  String output,
+  CompileOptions options, [
+  List<String> more = const [],
+]) async {
+  if (options.threads case final n? when n < 1) {
+    throw RangeError.range(n, 1, null, 'threads');
+  }
+  final arguments = [
+    ...['build', File(path).absolute.path, '-o', File(output).absolute.path],
+    ...['--target', options.target.label, '--diagnostics', 'json'],
+    if (!options.optimize) '--no-optimize',
+    if (options.enableAsserts) '--enable-asserts',
+    if (options.symbols) '--symbols',
+    if (options.threads case final n?) ...['--threads', '$n'],
+    for (final MapEntry(:key, :value) in options.define.entries)
+      '-D$key=$value',
+    ...more,
+  ];
+  final dartc = await findDartc();
+  final run = await Process.run(
+    dartc,
+    arguments,
+    stdoutEncoding: utf8,
+    stderrEncoding: utf8,
+  );
+  if (run.exitCode == 0) return;
+  final problems = <SourceProblem>[], others = <String>[];
+  for (final line in const LineSplitter().convert(run.stderr as String)) {
+    switch (_dataOf(line)) {
+      case {
+        'path': final String path,
+        'line': final int line,
+        'column': final int column,
+        'message': final String message,
+        'text': final String? text,
+        'length': final int length,
+      }:
+        problems.add(
+          SourceProblem(
+            path,
+            line,
+            column,
+            message,
+            text: text,
+            length: length,
+          ),
+        );
+      case {'message': final String message}:
+        others.add(message);
+      case _:
+        others.add(line);
+    }
+  }
+  if (problems.isNotEmpty) throw CompileFailure(problems);
+  throw ProcessException(dartc, arguments, others.join('\n'), run.exitCode);
+}
+
+/// The JSON of [line], or null if it is something else, like the trace of an
+/// error in dartc itself.
+Object? _dataOf(String line) {
+  try {
+    return jsonDecode(line);
+  } on FormatException {
+    return null;
+  }
+}

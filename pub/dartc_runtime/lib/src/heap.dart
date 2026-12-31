@@ -44,11 +44,11 @@ const heapSafepoints = 'dartc.safepoints';
 // A processor can forward a word just stored only to a load of that word.
 // What the program reads with the cursor lies away from it, so that no load
 // of a pair waits for every allocation to reach the cache.
-const _grant = 0, _start = 8, _end = 16;
+const _grant = 0, _start = heapStart, _end = 16;
 
 // The words of a grant. In a chunk the second one names the first free span
 // that comes after it. Elsewhere the search for narrow spans goes on there.
-const _cursor = 24, _spans = 32, _scan = _spans, _limit = 40;
+const _cursor = heapCursor, _spans = 32, _scan = _spans, _limit = heapLimit;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _spent = 48;
 const _grantWords = 4;
@@ -73,7 +73,7 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 56, _epoch = 64, _old = 72, _threshold = 80;
+const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = 80;
 const _budget = 88;
 // The bytes that this collection read apart from the objects it marked.
 const _scanned = 96;
@@ -86,7 +86,7 @@ const _idle = 112;
 // still zero.
 const _added = 120;
 // The bytes of the marked objects in which there are no references.
-const _untraced = 128;
+const _untraced = heapUntraced;
 // Not zero while the grant in use is in a chunk. It is more than any budget.
 const _mode = 136, _inChunks = 1 << 40;
 // Where nothing moves, the end of the last mark of a collection. What follows
@@ -109,47 +109,49 @@ const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
-const _minimum = 16, _granule = 8;
+const _minimum = 16, _granule = 1 << granuleBits;
 // A word of marks that starts free, busy, free would name an object of one
 // granule. It tells instead for how many words of marks its object goes on.
 const _wideMark = 1 << 62;
 // A span this wide covers a whole word of marks wherever it begins.
-const _wideBits = 10, _wide = 1 << _wideBits;
+const _wideBits = wideBits, _wide = 1 << _wideBits;
 // The shortest span that is worth a search. An object in a shorter one than a
 // line of the cache shares it with others anyway.
 const _line = 64;
 
-/// The address space of a heap for objects of up to 1 << [_bits] bytes. It is
+/// The address space of a heap for objects of up to 1 << [bits] bytes. It is
 /// reserved once. Occupancy bits run backwards from the work stack.
 /// The marks of an object tell which granules it covers.
 /// Between collections it holds remembered owners. During tracing an
 /// object is either waiting for its strong scan or has had that scan
 /// and may be waiting for its weak decision at the opposite end.
-final class const HeapSpace([final int _bits = 33]) {
-  int get objects => 1 << _bits;
+final class const HeapSpace([final int bits = 33]) {
+  /// A process of a mobile system has at most 512 GiB, for the heaps of all its
+  /// threads.
+  static const mobile = HeapSpace(30);
+
+  int get objects => 1 << bits;
 
   // The gap below the bitmap holds one mask and 64 heads per row. There is one
   // for each exponent of a wide size.
-  int get _rows => _bits - _wideBits + 1;
+  int get _rows => bits - _wideBits + 1;
   int get _indexBytes => _rows * 65 * 8;
 
   /// After the index comes a word for each chunk, which is zero unless new
   /// objects go there, and else one more than the objects that stay.
   int get _nooks => objects + (1 << 14);
-  int get _nookBytes => objects ~/ _nook * 4 + (1 << 16);
 
   /// From the work stack back to those words, which takes no register.
   int get _nookPlace => _nooks - workStart;
 
   /// Where the objects wait that a collection has yet to visit. There is a word
   /// for each that could live, but few are ever in use.
-  int get workStart =>
-      objects + objects ~/ (8 * _granule) + _chunk + _nookBytes;
+  int get workStart => marksEnd(bits);
   int get workEnd => workStart + objects ~/ _minimum * 8;
 }
 
 /// The heap's first size.
-const _chunk = 1 << 16;
+const _chunk = chunkBytes;
 const _minimumWindow = 8 * _chunk;
 
 /// Up to 16 MiB of traced objects have at least as much room as they take, and
@@ -161,7 +163,7 @@ const _longRun = stressesCollector ? 1 << 20 : 1 << 28;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.
-const _armed = 4, _color = 5;
+const _armed = 4, _color = markPlace;
 
 /// The system calls that map pages and that end the process.
 ///
@@ -248,7 +250,7 @@ final class HeapPlan(
 
   int get bytes {
     if (_rootless) return youngLimit + 8;
-    if (indexed || counted) return _heapStateBytes;
+    if (indexed || counted || everyAllocation) return _heapStateBytes;
     if (_native) return _externalLimit + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _scanned + 8;
@@ -311,7 +313,6 @@ final class HeapPlan(
         _gather(pages, space, moves: moves),
         _insert(space, moves: moves),
       ],
-      if (entries.contains(releaseStorage)) _releaseArray(features),
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
       if (threads != null) ..._sharedTracing(this, features, threads),
@@ -550,7 +551,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final base = grow.read(heap, _cursor);
     final wanted = grow.distance(start, grow.sum(base, bytes));
     final failed = f.block(), grown = f.block(), stop = f.block();
-    final beyond = grow.shiftedRight(wanted, plan.space._bits);
+    final beyond = grow.shiftedRight(wanted, plan.space.bits);
     grow.branch(beyond, failed, grown);
     // Retry a partial trace once with the remembered generation included.
     failed.write(heap, _threshold, failed.number(0));

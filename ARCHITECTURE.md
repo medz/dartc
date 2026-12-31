@@ -22,7 +22,7 @@ links to.
    ▼
  final MIR
    │  dartc_lowering     MIR → LIR
-   │  dartc_runtime      LIR of the heap, throwing, threads and isolates
+   │  dartc_runtime      the heap, throwing, threads and isolates, in LIR and Dart
    ▼
  LIR
    │  dartc_isa with dartc_aarch64 or dartc_x86_64
@@ -59,7 +59,7 @@ The root is a Pub workspace that is not published.
 
 | Directory | What it holds |
 | --- | --- |
-| `pub/dartc/` | The published package: the `dartc` command, the compiler API and the declarations for C. |
+| `pub/dartc/` | The published package: a `dartc` command that starts the compiler, functions that do, and `@Export` for C. |
 | `pub/dartc_*/` | The compiler and what it links into programs. None of these packages is published. |
 | `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. The `dart:` libraries hold a copy of it, which is apart from the version that a program names. |
 | `third_party/` | The Dart [language specification](third_party/language) and co19, the conformance suite, each at a fixed commit. |
@@ -76,7 +76,7 @@ There is no cycle.
 
 | Package | Its part | What it does not do |
 | --- | --- | --- |
-| `dartc` | Hands a request to the compiler library. | It contains no compiler. |
+| `dartc` | Finds the `dartc` of its version, or downloads it, and starts it. | It contains no compiler. |
 | `dartc_command` | Reads command lines and requests, runs build hooks, writes files. | It decides nothing about code. |
 | `dartc_sources` | Finds packages and libraries, reports every static error, and keeps in a cache what it checked. | It gives no meaning to names. |
 | `dartc_syntax` | Reads Dart into flat trees. | It knows no types and no other file. |
@@ -85,7 +85,7 @@ There is no cycle.
 | `dartc_ir` | Defines MIR, LIR, the SSA form of both, their packed form and their verifier. | It rewrites nothing. |
 | `dartc_optimize` | Rewrites MIR to do the same with less. | It never sees LIR, the target or the source. |
 | `dartc_lowering` | Translates MIR to LIR: layouts, checks, barriers and calls of the runtime. It makes loops wide. | It chooses no instructions. |
-| `dartc_runtime` | Gives the functions in LIR that programs share. Each names what else it needs. | It holds no function that every program would have to take. |
+| `dartc_runtime` | Gives the functions that programs share, in LIR and in Dart. Each names what else it needs. | It holds no function that every program would have to take. |
 | `dartc_libraries` | The `dart:` libraries, in Dart. On Android, clients without a certificate use `pub/tls` for secure connections. | They ask the machine through `primitives.dart` alone. |
 | `dartc_isa` | What instruction sets have in common: the interface [`Isa`](pub/dartc_isa/lib/dartc_isa.dart), registers, moves, the order of blocks. | It encodes nothing. |
 | `dartc_aarch64`, `dartc_x86_64` | Select and encode the instructions of one instruction set. | They know no system. |
@@ -101,7 +101,8 @@ There is no cycle.
 A new instruction set implements `Isa`, and a new system implements `Platform`,
 and [`SystemServices`](pub/dartc_runtime/lib/src/system.dart) if its programs link
 no C library. Each gets a line in the [tables of the driver](pub/dartc_driver/lib/src/output.dart).
-Besides these, [`Target`](pub/dartc/lib/src/api/target.dart) names it and
+Besides these, [`Target`](pub/dartc/lib/src/api/target.dart) names it,
+[`TargetKernel`](pub/dartc_ffi/lib/src/kernel.dart) tells what system it is like and
 [`Host`](pub/dartc_runtime/lib/src/threads.dart) tells whose services it uses.
 
 ## Stage by stage
@@ -291,6 +292,18 @@ class can come.
   [mark](pub/dartc_runtime/lib/src/sharing.dart) one large heap.
 - **A program without objects has no heap,** no collector and no maps.
 
+### The runtime in Dart
+
+Most functions of the runtime are written in LIR, instruction by instruction. The
+[others](pub/dartc_runtime/lib/dart/runtime.dart) are in Dart, which works on
+addresses with the primitives of the libraries. The build of dartc
+[compiles](pub/dartc_driver/lib/src/runtime_code.dart) those for every target and
+packs the machine code into the compiler, which has only to choose places for it
+in a program. The build refuses one that could throw, make an object by itself or
+need an address after a collection. A dartc that runs from its checkout compiles them when
+a program needs them. Both kinds find the words of the heap in
+[one file](pub/dartc_runtime/lib/src/heap_words.dart).
+
 ### Throwing
 
 Nothing runs at a call because it has a handler. A throw looks for the return
@@ -362,7 +375,7 @@ of work qualify:
   exception or a call that nobody knows ends the group.
 - A helper never touches the heap. It gets numbers, or addresses of elements that
   the caller keeps alive, and the caller waits until all are done.
-- The [pool](pub/dartc_runtime/lib/src/pool.dart) has no more threads than the work,
+- The [pool](pub/dartc_runtime/lib/dart/threads.dart) has no more threads than the work,
   the free processors and `--threads` allow. The caller always works too, and does
   all alone if no helper starts.
 - A program without such work has no code for threads.

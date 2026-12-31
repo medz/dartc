@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart' show CodeSupply, parseAssets;
 import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
@@ -220,7 +220,7 @@ final class Arguments._(
     return Arguments._(.run, isNamed: false).._read(arguments.iterator);
   }
 
-  /// The source, and behind it all that is for the program that is run.
+  /// The source or template, and behind it all that is for its program.
   final sources = <String>[];
   var wantsHelp = false;
   final _values = <Option, List<String>>{};
@@ -228,7 +228,8 @@ final class Arguments._(
   void _read(Iterator<String> rest) {
     while (rest.moveNext()) {
       final argument = rest.current;
-      final isForProgram = command == .run && sources.isNotEmpty;
+      final isForProgram =
+          (command == .run || command == .create) && sources.isNotEmpty;
       if (isForProgram || !argument.startsWith('-')) {
         sources.add(argument);
       } else if (argument == '-h' || argument == '--help') {

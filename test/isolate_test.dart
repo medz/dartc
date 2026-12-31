@@ -91,7 +91,7 @@ void main() {
     final result = await runTestProgram(program);
     if (result == null) return;
     expect((result.stdout, result.stderr), ('', 'No memory for the heap.\n'));
-    expect(result.exitCode, target.kernel == .windows ? 3 : 1);
+    expect(result.exitCode, target.system == .windows ? 3 : 1);
   });
 
   test('a heap returns the memory of a peak that is over', () async {

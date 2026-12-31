@@ -1,4 +1,4 @@
-# Published: pubspec.yaml, README.md, CHANGELOG.md, LICENSE, bin, hook, lib, native.
+# Published: pubspec.yaml, README.md, CHANGELOG.md, LICENSE, bin, lib.
 .*
 /*
 !/pubspec.yaml
@@ -6,8 +6,4 @@
 !/CHANGELOG.md
 !/LICENSE
 !/bin/
-!/hook/
 !/lib/
-!/native/
-# Linkers alone read the import library beside the DLL.
-/native/**/*.lib
