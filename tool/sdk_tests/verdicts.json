@@ -1622,15 +1622,6 @@
     "reason": "Percent-encoded padding is not described.",
     "basis": "https://api.dart.dev/dart-convert/Base64Codec-class.html"
   },
-  "lib/convert/json_test": {
-    "digest": "2351609616736de9",
-    "failures": [
-      "Expect.equals(expected: <true>, actual: <false>, '-0.0: not same number type in -0') fails."
-    ],
-    "verdict": "detail",
-    "reason": "-0 may be read as a double or an int.",
-    "basis": "https://api.dart.dev/dart-convert/JsonCodec-class.html"
-  },
   "lib/convert/utf8_test": {
     "digest": "d80dd0982a859171",
     "failures": [
@@ -1702,15 +1693,6 @@
     "verdict": "detail",
     "reason": "The wording of errors is not specified.",
     "basis": "https://api.dart.dev/dart-core/Error-class.html"
-  },
-  "lib/isolate/kill_infinite_loop_in_initializer_test": {
-    "digest": "d2ddf41170aca6ce",
-    "failures": [
-      "timeout"
-    ],
-    "verdict": "detail",
-    "reason": "An isolate stops earlier than before its next event only if the system has a way to.",
-    "basis": "https://api.dart.dev/dart-isolate/Isolate/kill.html"
   },
   "lib/isolate/large_byte_data_leak_test": {
     "digest": "c4a4b8119aa958a4",
