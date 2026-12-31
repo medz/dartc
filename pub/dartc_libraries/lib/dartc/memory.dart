@@ -16,7 +16,7 @@ import 'package:dartc_libraries/primitives.dart' as machine;
 /// Functions of C have to be leaves. A method needs a type that is no class, as
 /// an extension type is.
 ///
-/// An isolate that is killed meanwhile may end only once the function returns.
+/// An isolate that is killed meanwhile ends only once the function returns.
 ///
 /// ```dart
 /// @heapless

@@ -19,6 +19,10 @@ final class LeafInliner(
   /// as one block, so those stay calls.
   final Set<Declaration> _scalars = const {},
 
+  /// Functions that keep what a later phase could add to in their callers: they
+  /// become a part of one only without a loop, a call and a copy.
+  final Set<Declaration> _apart = const {},
+
   /// What a function is loaded with, if it is not there from the start. Only
   /// functions with the same one stand for each other.
   final Object? Function(Declaration)? _home,
@@ -209,11 +213,13 @@ final class LeafInliner(
   /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = bodyOf(target);
-    return body == null ||
-            _readsFrame(body) ||
-            body.callees.any((id) => (_equals[id] ?? id) == target)
-        ? null
-        : _Leaf(body);
+    if (body == null ||
+        _readsFrame(body) ||
+        body.callees.any((id) => (_equals[id] ?? id) == target)) {
+      return null;
+    }
+    final leaf = _Leaf(body);
+    return _apart.contains(target) && leaf.repeats ? null : leaf;
   });
 
   static bool _readsFrame(MirFunction body) => body.has(.frame);

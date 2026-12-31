@@ -29,7 +29,9 @@ extension _BindingPlan on ObjectPlan {
     Iterable<Declaration> roots, {
     Declaration? start,
   }) {
-    _code._heapless = _heaplessFunctions(_functions, _front);
+    _code
+      .._heapless = _heaplessFunctions(_functions, _front)
+      .._marked = {..._front.heapless.keys};
     final throws = Throws(_united(roots));
     _functions.clear();
     final candidates = _reachable(

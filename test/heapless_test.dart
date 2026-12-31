@@ -88,7 +88,9 @@ void main() {
           ...['-o', '${work.path}/program'],
         ]);
         expect(result.code, 1);
-        final errors = result.errors.replaceAll('${work.path}/', '');
+        // The path of the file is not the same everywhere.
+        final path = RegExp(r'[^\s(]*main\.dart');
+        final errors = result.errors.replaceAll(path, 'main.dart');
         expect(errors, startsWith('main.dart:3:'));
         expect(errors, contains(told));
       }

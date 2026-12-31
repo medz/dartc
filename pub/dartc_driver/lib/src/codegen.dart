@@ -40,6 +40,9 @@ final class _Codegen(
   /// The functions that threads without an isolate can run.
   Set<Declaration> _heapless = const {};
 
+  /// Those of them that `@heapless` marks.
+  Set<Declaration> _marked = const {};
+
   /// The functions that C enters, each by types of its own.
   late final Iterable<Declaration> _entered;
 
@@ -351,7 +354,10 @@ final class _Codegen(
                   callee,
         },
         scalars: _shares ? _scalars : const {},
-        home: features == null ? null : (id) => features[id],
+        apart: _marked,
+        home: features == null && _heapless.isEmpty
+            ? null
+            : (id) => (features?[id], _heapless.contains(id)),
         tags: general,
       );
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
