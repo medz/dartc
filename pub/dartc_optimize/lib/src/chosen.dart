@@ -79,7 +79,12 @@ extension ChosenCalls on LeafInliner {
           if (id != (names[value] ?? value)) return null;
           final given = [for (final v in inner!.arguments) ?arguments[v]];
           if (given.length != inner.arguments.length) return null;
-          return StaticCall(inner.target, given, signature: inner.signature);
+          return StaticCall(
+            inner.target,
+            given,
+            signature: inner.signature,
+            line: inner.line,
+          );
         case Branch(:final condition, :final yes, :final no):
           final word = words[condition];
           if (word == null) return null;

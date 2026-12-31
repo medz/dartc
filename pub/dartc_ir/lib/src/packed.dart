@@ -58,7 +58,8 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   }
 
   int _add(MirOp op) {
-    operations.add(op);
+    // Each call has its line beside it.
+    operations.add(op.sourceLine == null ? op : op.atLine(null));
     return operations.length - 1;
   }
 
@@ -87,6 +88,7 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
       function.declaration,
       function.signature,
       _out.bytes,
+      _out.lines,
     );
   }
 
@@ -99,7 +101,13 @@ final class PackedFunction._(
   final Declaration declaration,
   final CallSignature signature,
   final Uint8List _bytes,
+
+  /// The lines of its calls, in the order in which the bytes name them.
+  var List<SourceLine> _lines,
 ) {
+  /// Forgets the lines, for a program that records no traces.
+  void dropLines() => _lines = const [];
+
   /// About how much there is to do for it.
   int get size => _bytes.length;
 
@@ -126,8 +134,12 @@ final class _Packing(final PackedForms _forms) {
 
   Uint8List get bytes => _items.sublist(0, _length);
 
+  /// Those of the calls of the last function.
+  var lines = <SourceLine>[];
+
   void function(MirFunction function) {
     _length = _last = 0;
+    lines = [];
     _number(function.blocks.length);
     function.blocks.forEach(_block);
   }
@@ -140,6 +152,7 @@ final class _Packing(final PackedForms _forms) {
       _number(_forms._placeOf(op));
       _value(id);
       _values(op.inputs);
+      if (op is StaticCall || op is Invoke) _line(op.sourceLine);
     }
     switch (block.end) {
       case Return(:final value, :final rest):
@@ -162,6 +175,13 @@ final class _Packing(final PackedForms _forms) {
       case Unreachable():
         _end(.never);
     }
+  }
+
+  /// Zero for none, and else one more than the place in [lines].
+  void _line(SourceLine? line) {
+    if (line == null) return _number(0);
+    lines.add(line);
+    _number(lines.length);
   }
 
   void _end(_PackedEnd end, [ValueId? value]) {
@@ -245,7 +265,13 @@ final class _Opening(
 
   (ValueId, MirOp) _definition() {
     final op = _operations[_number()];
-    return (_value(), op._on(_values()));
+    final value = _value(), read = op._on(_values());
+    if (op is! StaticCall && op is! Invoke) return (value, read);
+    final line = _number(), lines = _function._lines;
+    return (
+      value,
+      line == 0 || lines.isEmpty ? read : read.atLine(lines[line - 1]),
+    );
   }
 
   Transfer _end() => switch (_PackedEnd.values[_number()]) {

@@ -33,7 +33,7 @@ MirFunction _moveBodies(
       final offset = nextValue, first = nextBlock;
       nextValue += body.valueLimit;
       nextBlock += body.blockLimit + 1;
-      final inputs = _given(body, (op as StaticCall).arguments);
+      final call = op as StaticCall, inputs = _given(body, call.arguments);
       ValueId value(ValueId v) => inputs[v] ?? ValueId(offset + v.index);
       BlockId label(BlockId b) => BlockId(first + b.index);
       final rest = BlockId(nextBlock - 1);
@@ -50,7 +50,10 @@ MirFunction _moveBodies(
           b == body.blocks.first ? const [] : b.parameters.map(value),
           [
             for (final (v, op) in b.definitions)
-              (value(v), op.withInputs(value)),
+              (
+                value(v),
+                op.withInputs(value).movedInto(body.declaration, call),
+              ),
             ...given,
           ],
           switch (b.end) {

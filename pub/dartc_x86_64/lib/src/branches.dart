@@ -157,6 +157,10 @@ extension on _Emitter {
       ],
       exit: alloc.needsFrame ? alloc.frameExit(distance: 8) : null,
       frames: abi._framesOf(text, _steps),
+      lines: [
+        for (final call in a.lines)
+          (offset: moved(call.offset), line: call.line),
+      ],
     );
   }
 }

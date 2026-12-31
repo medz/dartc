@@ -298,7 +298,14 @@ addresses of the frames in a [table](pub/dartc_runtime/lib/src/unwinding.dart), 
 the innermost outwards. An exception never crosses a frame of C. A stack trace is
 recorded only in a program that reads one, or that `dartc run` or `dartc test`
 builds. Such a program also reports an uncaught error with its trace, though from
-`dartc build` a failed cast or null check may only have its text. An exhausted stack
+`dartc build` a failed cast or null check may only have its text. A frame names its
+function, source and line, and a file by its name alone, so that the bytes do not
+depend on where the sources lie. Each call keeps the line that it was written on,
+also where its function becomes part of another one, and a table behind the
+[names of the functions](pub/dartc_driver/lib/src/call_lines.dart) has them by the
+address that a call returns to. So code that differs only in its lines is not
+shared, and a call that never returns keeps the frame of its caller. Another call
+that ends a function can still take its frame. An exhausted stack
 ends the isolate, and
 [no handler runs](https://github.com/medz/dartc/issues/424).
 

@@ -353,6 +353,7 @@ final class LibraryMir(
       _settleTags();
       final facts = _facts(bodies, exports);
       _packs.replace(_settled);
+      if (!readsTraces) _dropLines(bodies);
       return MirProgram(facts, _packs.operations, bodies);
     }
   }

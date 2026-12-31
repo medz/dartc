@@ -132,6 +132,19 @@ extension on _Builder {
   }
 }
 
+/// What a trace tells of a call of [element]: its name and the source that has
+/// it, or nothing where it leaves the call out. A file is told by its name
+/// alone, so that the same sources give the same bytes wherever they lie.
+String _frame(ExecutableElement element) {
+  final name = _label(element);
+  if (name.isEmpty) return '';
+  // A part is a source of its own. Both are ASCII, which is all that the table
+  // of names holds.
+  final source = element.source.file.uri;
+  final from = source.isScheme('file') ? source.path.split('/').last : source;
+  return '$name ($from)';
+}
+
 /// How a stack trace names [element], or nothing for what records the trace.
 String _label(Element element) {
   final owner = element.enclosingElement;

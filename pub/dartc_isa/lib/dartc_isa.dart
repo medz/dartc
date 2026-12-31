@@ -27,6 +27,12 @@ final class Assembly(
 abstract base class Assembler() {
   int get offset;
   final safepoints = <Safepoint>[];
+  final lines = <CallLine>[];
+
+  /// The call that was emitted last, which returns to here, has [line].
+  void called(Object? line) {
+    if (line != null) lines.add((offset: offset, line: line));
+  }
 
   void bind(CodeLabel label) => label._offset = offset;
 

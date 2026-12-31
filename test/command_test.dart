@@ -116,22 +116,22 @@ void main() { print(read('x')); }
         'recorded',
         'try { dig(2 + arguments.length); } catch (_, trace) { print(trace); } '
             'dig(3 + arguments.length);',
-        '$none#0 dig\n',
+        '$none#0 dig (main.dart:2)\n',
       ),
       (
         'untold',
         'try { dig(2); } catch (_, trace) { print(trace); } throw Untold();',
-        'Unhandled exception\n#0 main\n',
+        'Unhandled exception\n#0 main (main.dart:8)\n',
       ),
       (
         'async',
         'await null; await wait(3 + arguments.length);',
-        '$none#0 wait\n',
+        '$none#0 wait (main.dart:5)\n',
       ),
       (
         'timer',
         'Timer(.zero, () => dig(3 + arguments.length));',
-        '$none#0 dig\n',
+        '$none#0 dig (main.dart:2)\n',
       ),
     ]) {
       final main = source('''
@@ -156,6 +156,83 @@ void main(List<String> arguments) ${name == 'async' ? 'async ' : ''}{ $body }
         reason: name,
       );
     }
+  }, tags: 'native');
+
+  test('a frame names its library, and a file only by its name', () async {
+    final programs = <List<int>>[];
+    for (final directory in ['one', 'other']) {
+      final below = Directory('${work.path}/$directory')..createSync();
+      // The table of names holds only ASCII, so the name is as in its URI.
+      File('${below.path}/h\u00e4m.dart').writeAsStringSync(
+        "@pragma('vm:never-inline') void ham() => throw 'none';",
+      );
+      final main = File('${below.path}/main.dart')
+        ..writeAsStringSync(
+          "import 'h\u00e4m.dart'; "
+          'void main() { try { ham(); } catch (_, trace) { print(trace); } }',
+        );
+      final program = '${below.path}/program';
+      final built = await command(['build', main.path, '-o', program]);
+      expect((built.code, built.errors), (0, ''));
+      final run = await runTestProgram(program);
+      if (run == null) return;
+      expect(run.stdout, startsWith('#0 ham (h%C3%A4m.dart:1)\n'));
+      expect(run.stdout, contains(' main (main.dart:1)\n'));
+      programs.add(File(program).readAsBytesSync());
+    }
+    expect(programs.first, programs.last);
+  }, tags: 'native');
+
+  test('a frame has the line of its call, also of one that is gone', () async {
+    final main = source('''
+int n = 1;
+Never boom() => throw 'none';
+void viaPart() => boom();
+int small(int x) {
+  if (x > 0) viaPart();
+  return x;
+}
+class C {
+  void m() => boom();
+}
+void show(void Function() body) {
+  try {
+    body();
+  } catch (_, trace) {
+    print(trace);
+  }
+}
+void main() {
+  show(() {
+    n = small(n);
+  });
+  show(() {
+    C()
+        .m();
+  });
+}
+''');
+    final program = '${work.path}/lines';
+    final built = await command(['build', main, '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    final run = await runTestProgram(program);
+    if (run == null) return;
+    expect(
+      run.stdout,
+      '#0 boom (main.dart:2)\n'
+      '#1 viaPart (main.dart:3)\n'
+      '#2 small (main.dart:5)\n'
+      '#3 main.<anonymous closure> (main.dart:20)\n'
+      '#4 show (main.dart:13)\n'
+      '#5 main (main.dart:19)\n'
+      '\n'
+      '#0 boom (main.dart:2)\n'
+      '#1 C.m (main.dart:9)\n'
+      '#2 main.<anonymous closure> (main.dart:24)\n'
+      '#3 show (main.dart:13)\n'
+      '#4 main (main.dart:22)\n'
+      '\n',
+    );
   }, tags: 'native');
 
   /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12674-L12681).

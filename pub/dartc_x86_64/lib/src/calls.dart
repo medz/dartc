@@ -282,6 +282,7 @@ extension on _Emitter {
     }
     if (site.variadic) _nameFloats(signature);
     through == null ? a.callRegister(callee) : a.call(symbolOf(through));
+    a.called(site.line);
     _called(id, signature);
   }
 }

@@ -29,6 +29,9 @@ final class LeafInliner(
   late final _forms = _FirstOfForm(bodyOf, _home);
   final _equals = <Declaration, Declaration>{};
 
+  /// The line of the call of each function that only passes its call on.
+  final _passing = <Declaration, SourceLine>{};
+
   /// Functions that nothing calls any longer. They are most of a large program,
   /// and an equal function can still bring one back.
   final _unused = <Declaration, PackedFunction>{}, _packed = PackedForms();
@@ -111,6 +114,7 @@ final class LeafInliner(
         :final arguments,
         :final signature,
         :final fails,
+        :final line,
       ) =>
         StaticCall(
           _equals[target] ?? target,
@@ -119,10 +123,18 @@ final class LeafInliner(
           writes: _writes[target],
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
+          line: _through(target, line, _equals, _passing),
         ),
-      Invoke(:final function, :final arguments, :final signature)
+      Invoke(:final function, :final arguments, :final signature, :final line)
           when only.containsKey(function) =>
-        named(StaticCall(only[function]!, arguments, signature: signature)),
+        named(
+          StaticCall(
+            only[function]!,
+            arguments,
+            signature: signature,
+            line: line,
+          ),
+        ),
       _ => _naming(op, (id) => _equals[id] ?? id),
     };
     if (only.isEmpty &&
@@ -171,6 +183,9 @@ final class LeafInliner(
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;
+    if (next != null) {
+      if (_passedLine(body) case final line?) _passing[id] = line;
+    }
     if (next == null) {
       // If the first body was unused, it inherits the calls of its equal.
       final shared = _knownToAll(bodyOf(first)!, body);
@@ -401,7 +416,7 @@ final class LeafInliner(
                     op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
                 (moves || _isNoLarger(callee, id, op, block, () => repeated))) {
-          final (definitions, result) = callee.expand(op.arguments, nextValue);
+          final (definitions, result) = callee.expand(op, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
           nextValue += callee.body.valueLimit;
@@ -559,7 +574,10 @@ MirFunction _substitute(
           b == tail.blocks.first ? [] : b.parameters.map(value),
           [
             for (final (id, op) in b.definitions)
-              (value(id), op.withInputs(value)),
+              (
+                value(id),
+                op.withInputs(value).movedInto(tail.declaration, call),
+              ),
           ],
           mapTransfer(b.end, value, (id) => ids[id]!),
           cold: b.cold || block.cold,

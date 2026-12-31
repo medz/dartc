@@ -5,7 +5,7 @@ extension on _Codegen {
     (:final base, :final names) => _FunctionLabels(symbols[base], {
       for (final MapEntry(key: id, value: symbol) in symbols.entries)
         symbol: names[id] ?? '',
-    }),
+    }, names),
     null => null,
   };
 }
@@ -16,24 +16,26 @@ extension on _Codegen {
 final class _FunctionLabels(
   final String? base,
   final Map<String, String> names,
+
+  /// The names of all functions, also of those that are only part of others.
+  final Map<Declaration, String> _declared,
 ) {
   Map<String, Uint8List> data(Set<String> called, TextSection text) => {
-    if (called.contains(functionNames))
-      functionNames: _encode(text.symbols, text.bytes.length),
+    if (called.contains(functionNames)) functionNames: _encode(text),
   };
 
   /// The names in a module that starts with the symbol [start].
   Uint8List of(TextSection text, String start) =>
-      _FunctionLabels(start, names)._encode(text.symbols, text.bytes.length);
+      _FunctionLabels(start, names, _declared)._encode(text);
 
-  /// The functions of the program in the order of their addresses in
-  /// [symbols]. A function without a label is not Dart's, and so is what
-  /// follows the text of [length] bytes. Functions with the same code have the
+  /// The functions of the program in the order of their addresses in [text].
+  /// A function without a label is not Dart's, and so is what follows it. Functions with the same code have the
   /// first one's name, and neighbours with one name are told once.
   ///
   /// Words tell where the first function starts, how many bytes follow from
   /// there, how many bits a code takes, how many blocks there are, and from which
-  /// code on a pair ends a name. Two for each block tell where its first function
+  /// code on a pair ends a name, and at which byte the lines of the calls start,
+  /// or zero if there are none. Two for each block tell where its first function
   /// starts, from the first of all, and at which bit the block does.
   ///
   /// The rest is bits, from the lowest of each byte on, and has seven more bytes
@@ -44,26 +46,32 @@ final class _FunctionLabels(
   /// end them. Then come the codes of the names, where a code from 128 on is a
   /// pair, and any other a unit of text. Each name ends in 10. It is empty if a
   /// trace leaves the function out, and 1 if that is not Dart's.
-  Uint8List _encode(Map<String, int> symbols, int length) {
+  Uint8List _encode(TextSection text) {
+    final TextSection(:symbols, :lines) = text;
+    final length = text.bytes.length;
     final byPlace = <int, String?>{};
     for (final MapEntry(key: symbol, value: at) in symbols.entries) {
       byPlace.putIfAbsent(at, () => names[symbol]);
     }
-    final starts = <int>[], text = <int>[];
+    final starts = <int>[], units = <int>[];
     String? last;
     for (final at in byPlace.keys.toList()..sort()) {
       final name = byPlace[at] ?? '\x01';
       if (name == last) continue;
       // Fifteen bits have to do for the way from one start to the next.
       while (starts.isNotEmpty && at - starts.last > 0x7fff) {
-        _add(starts, text, starts.last + 0x7fff, last!);
+        _add(starts, units, starts.last + 0x7fff, last!);
       }
-      _add(starts, text, at, last = name);
+      _add(starts, units, at, last = name);
     }
-    final (codes, pairs, ends) = _paired(text);
-    final width = (127 + pairs.length).bitLength, first = starts.first;
+    final first = starts.first;
+    final calls = _CallLines(lines, first, _declared);
+    final inlined = calls.names;
+    if (inlined.isNotEmpty) _addBehind(units, inlined);
+    final (codes, pairs, ends) = _paired(units);
+    final width = (127 + pairs.length).bitLength;
     final blocks = (starts.length + 31) >> 5;
-    final header = Int32List(5 + 2 * blocks);
+    final header = Int32List(6 + 2 * blocks);
     header.setAll(0, [
       first - (base == null ? 0 : symbols[base]!),
       length - first,
@@ -80,8 +88,8 @@ final class _FunctionLabels(
     var next = 0;
     for (var i = 0; i < blocks; i++) {
       final at = 32 * i;
-      header[5 + 2 * i] = starts[at] - first;
-      header[6 + 2 * i] = 8 * header.lengthInBytes + bits.length;
+      header[6 + 2 * i] = starts[at] - first;
+      header[7 + 2 * i] = 8 * header.lengthInBytes + bits.length;
       for (var j = at + 1; j < at + 32 && j < starts.length; j++) {
         final far = starts[j] - starts[j - 1], length = far.bitLength;
         bits
@@ -94,9 +102,21 @@ final class _FunctionLabels(
       }
       next++;
     }
+    final places = <String, int>{};
+    for (final name in inlined) {
+      places[name] = 8 * header.lengthInBytes + bits.length;
+      int code;
+      do {
+        bits.add(code = codes[next++], width);
+      } while (code != 10 && code < ends);
+    }
+    final packed = bits.bytes;
+    final table = calls.isEmpty ? Uint8List(0) : calls.encode(places);
+    if (!calls.isEmpty) header[5] = header.lengthInBytes + packed.length;
     return (BytesBuilder(copy: false)
           ..add(header.buffer.asUint8List())
-          ..add(bits.bytes)
+          ..add(packed)
+          ..add(table)
           ..add(Uint8List(7)))
         .takeBytes();
   }
@@ -110,6 +130,17 @@ final class _FunctionLabels(
     text
       ..addAll(name.codeUnits)
       ..add(10);
+  }
+
+  /// Adds names that stand in no block behind the blocks in [text].
+  static void _addBehind(List<int> text, Iterable<String> names) {
+    text.add(0);
+    for (final name in names) {
+      assert(name.codeUnits.every((unit) => unit < 128));
+      text
+        ..addAll(name.codeUnits)
+        ..add(10);
+    }
   }
 
   /// [text] with codes for the pairs that are in it more than twice, the two

@@ -27,6 +27,7 @@ extension DirectArguments on LeafInliner {
             signature: _taking(op.signature, keep),
             classTag: op.classTag,
             fails: op.fails,
+            line: op.line,
           );
         }
       }

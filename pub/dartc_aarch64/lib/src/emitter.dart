@@ -86,6 +86,7 @@ final class FunctionEmitter(
   final _doubles = <int, Object>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
+  final _lines = <CallLine>[];
   final _addresses = <AddressSite>[];
   final _safepoints = <Safepoint>[];
 
@@ -164,6 +165,7 @@ final class FunctionEmitter(
           ? _allocation.frameExit(distance: _extra)
           : null,
       frames: _frames,
+      lines: _lines,
     );
   }
 

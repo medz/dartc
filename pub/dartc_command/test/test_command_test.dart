@@ -174,7 +174,7 @@ import 'package:nowhere/nowhere.dart';
           'its tests did.',
       '${path}web_test.dart: skipped, only for browser',
       'early',
-      '#0 dig',
+      startsWith('#0 dig (throws_test.dart:'),
       '3 of 5 files failed:',
       '  ${path}ends_test.dart',
       '  ${path}fails_test.dart',

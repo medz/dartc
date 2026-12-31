@@ -1,6 +1,13 @@
 part of '../dartc_frontend.dart';
 
 extension on LibraryMir {
+  /// A program that records no traces has no use for lines.
+  void _dropLines(List<BuiltFunction> bodies) {
+    for (final body in bodies) {
+      body.code.dropLines();
+    }
+  }
+
   /// What later phases ask besides [functions]. [exports] have to be among
   /// them, and so does the [start].
   ProgramFacts _facts(
@@ -22,7 +29,7 @@ extension on LibraryMir {
               base: _namesBase,
               names: {
                 for (final MapEntry(:key, :value) in declarations.entries)
-                  key: _label(value),
+                  key: _frame(value),
               },
             )
           : null,

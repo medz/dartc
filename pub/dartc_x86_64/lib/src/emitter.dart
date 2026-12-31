@@ -365,6 +365,7 @@ final class _Emitter(
         final outward = alloc.throwsOutward(id, op) && alloc.saved.length < 2;
         if (outward && alloc.saved.isNotEmpty) _loadSaved();
         a.call(symbolOf(outward ? throwOutward : target));
+        a.called(op.line);
         _called(id, signature);
         return;
       case CallAddress():

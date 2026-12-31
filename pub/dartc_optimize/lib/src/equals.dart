@@ -31,6 +31,8 @@ final class _Form(
       for (final (_, op) in b.definitions) {
         _parts
           ..add(_formOf(op))
+          // A trace shows the line, which one of the two would lose.
+          ..add(op.sourceLine)
           ..add(op.inputs.length)
           ..addAll(op.inputs.map(value));
       }

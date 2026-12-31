@@ -81,12 +81,23 @@ final class _CallTrace implements StackTrace {
     final text = StringBuffer();
     var count = 0;
     for (var at = 0; at < _addresses.length; at += 8) {
+      final (table, place) = _tableOf(_addresses.getInt64(at));
+      // The frames of the functions that are part of this one come first.
+      final frames = _framesAt(table, place);
+      for (var i = frames.length - 1; i > 0; i--) {
+        final (name, line) = frames[i];
+        text.write('#$count ');
+        text._length = _writeUnits(text, table, name, 0, text._length);
+        _writeLine(text, line);
+        count++;
+      }
       final start = text._length;
       text.write('#$count ');
       final from = text._length;
-      text._length = _writeName(text, _addresses.getInt64(at), from);
+      text._length = _writeName(text, table, place, from);
       final first = text._narrow[from];
       if (first > 0x0a) {
+        _writeLine(text, frames.isEmpty ? 0 : frames[0].$2);
         count++;
       } else {
         text._length = start;
@@ -96,20 +107,92 @@ final class _CallTrace implements StackTrace {
     return text.toString();
   }
 
-  /// Writes the name of the function whose call returns to [address] and the end
-  /// of a line from [to] on, and tells where that ends. A function can end in a
-  /// call.
-  static int _writeName(StringBuffer text, int address, int to) {
+  /// Puts [line] in the parentheses that the name before the end of the line in
+  /// [text] ends with, where it is known.
+  static void _writeLine(StringBuffer text, int line) {
+    if (line == 0) return;
+    text._length -= 2;
+    text.write(':$line)\n');
+  }
+
+  /// The table that names the function whose call returns to [address], and
+  /// how far behind its first function the byte before the address lies. A
+  /// function can end in a call.
+  static (int, int) _tableOf(int address) {
     var table = functionNames(), at = address - namesBase() - 1;
     if (_placeInFeatures(address) case final place when place >= 0) {
       at = place & (1 << loadInt32(featureTable())) - 1;
       final module = featureSpace() + place - at;
       table = module + loadInt32(module + 8);
     }
-    at -= loadInt32(table);
-    var block = table + 20;
-    final pairs = block + 8 * loadInt32(table + 12);
-    while (block < pairs - 8 && loadInt32(block + 8) <= at) {
+    return (table, at - loadInt32(table));
+  }
+
+  /// The frames of the call with the key [place] from the outermost on, each
+  /// with the bit at which its name starts and with its line, or none if the
+  /// call has no line. The outermost one has no name of its own.
+  static List<(int, int)> _framesAt(int table, int place) {
+    final frames = <(int, int)>[];
+    if (loadInt32(table + 20) == 0) return frames;
+    final lines = table + loadInt32(table + 20);
+    var low = 0, high = (loadInt32(lines) + 31) >> 5;
+    while (high - low > 1) {
+      final middle = low + high >> 1;
+      if (loadInt32(lines + 4 + 8 * middle) <= place) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    var key = loadInt32(lines + 4 + 8 * low);
+    var at = lines + loadInt32(lines + 8 + 8 * low);
+    var left = loadInt32(lines) - 32 * low;
+    if (left > 32) left = 32;
+    frames.add((0, 0));
+    for (; left > 0; left--) {
+      final (step, afterStep) = _numberAt(at);
+      key += step;
+      if (key > place) break;
+      var (head, next) = _numberAt(afterStep);
+      var popped = 0, pushed = 0;
+      if (head & 1 != 0) {
+        (popped, next) = _numberAt(next);
+        (pushed, next) = _numberAt(next);
+      }
+      while (popped-- > 0) {
+        frames.removeLast();
+      }
+      final (name, line) = frames.last;
+      frames.last = (name, line + (head >> 2 ^ -(head >> 1 & 1)));
+      for (; pushed > 0; pushed--) {
+        final (name, afterName) = _numberAt(next);
+        final (line, after) = _numberAt(afterName);
+        frames.add((name, line));
+        next = after;
+      }
+      if (key == place) return frames;
+      at = next;
+    }
+    return frames..clear();
+  }
+
+  /// The number in groups of seven bits at [at], and where it ends.
+  static (int, int) _numberAt(int at) {
+    var number = 0, shift = 0;
+    while (true) {
+      final byte = loadInt64(at++) & 0xff;
+      number |= (byte & 0x7f) << shift;
+      if (byte < 0x80) return (number, at);
+      shift += 7;
+    }
+  }
+
+  /// Writes the name of the function with the call at [at] in [table] and the
+  /// end of a line from [to] on, and tells where that ends.
+  static int _writeName(StringBuffer text, int table, int at, int to) {
+    var block = table + 24;
+    final end = block + 8 * loadInt32(table + 12);
+    while (block < end - 8 && loadInt32(block + 8) <= at) {
       block += 8;
     }
     at -= loadInt32(block);
@@ -122,7 +205,19 @@ final class _CallTrace implements StackTrace {
       at -= word >> 4 & highest - 1 | highest;
       if (at >= 0) before++;
     }
-    next++;
+    return _writeUnits(text, table, next + 1, before, to);
+  }
+
+  /// Writes the name that [before] others come before from [next] on, a bit of
+  /// [table], from [to] on, and tells where that ends.
+  static int _writeUnits(
+    StringBuffer text,
+    int table,
+    int next,
+    int before,
+    int to,
+  ) {
+    final pairs = table + 24 + 8 * loadInt32(table + 12);
     final width = loadInt32(table + 8), ends = loadInt32(table + 16);
     while (true) {
       final code = _bitsAt(table, next) & (1 << width) - 1;
