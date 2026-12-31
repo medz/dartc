@@ -9,7 +9,7 @@ import 'support/compile.dart';
 /// Whom `pub/tls` trusts where the system decides. Its other tests are the same
 /// on every system.
 void main() {
-  if (target.kernel == .linux) return;
+  if (target.system == .linux) return;
   test('a program asks macOS or Windows whom to trust', () async {
     final executable = await buildByCommand(
       'pub/tls/test/system_trust_test.dart',

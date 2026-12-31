@@ -10,7 +10,7 @@ import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart'
+import 'package:dartc/compiler.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart' show hexOf, sha256;
@@ -386,7 +386,7 @@ final class ObjectPlan({
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,
-      runtime: await _code._libraryRuntime(plan, heap),
+      runtime: await _code._libraryRuntime(plan, code, heap),
     );
   }
 }

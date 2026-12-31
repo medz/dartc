@@ -7,7 +7,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 

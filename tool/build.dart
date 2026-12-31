@@ -1,15 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart';
-import 'package:dartc_driver/dartc_driver.dart' show packRuntime;
+import 'package:dartc/compiler.dart';
 import 'package:dartc_digest/dartc_digest.dart';
+import 'package:dartc_driver/dartc_driver.dart' show packRuntime;
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'release.dart' show writeRelease;
 import 'seed.dart';
-
-const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
 Usage: dartc-build --checkout=<path> [--with=<dartc>]
@@ -35,9 +33,8 @@ of type arguments: the functions do for all types, the records of numbers have
 none of their own, or both. That is a test of what few programs need.
 
 With --release, it archives the compiler for every target that runs it, or for
-the given one, with xz and builds its shared library:
-build/standalone/<target>/dartc,
-build/standalone/dartc-<target>.tar.xz, .gz and .json, and $_nativeAssets/<target>/.''';
+the given one: build/standalone/<target>/dartc, and
+build/standalone/dartc-<target>.tar.xz, .gz and .json.''';
 
 Future<void> main(List<String> arguments) async {
   List<String> values(String option) => [
@@ -108,12 +105,7 @@ Future<void> main(List<String> arguments) async {
     ...['-o', output],
   ]);
   if (releases.isNotEmpty) {
-    await _writeReleases(
-      releases,
-      File(output).absolute.path,
-      libraries,
-      command,
-    );
+    await _writeReleases(releases, File(output).absolute.path, command);
   }
 }
 
@@ -137,56 +129,32 @@ List<String> get _definitions {
 String _programName(Target? host) =>
     host?.system == .windows ? 'dartc.exe' : 'dartc';
 
-/// Builds the compiler and its library with [compiler] for each of [targets].
+/// Builds the compiler with [compiler] for each of [targets].
 Future<void> _writeReleases(
   List<Target> targets,
   String compiler,
-  String libraries,
   File command,
 ) async {
-  final library = _writeLibraryEntry(libraries), definitions = _definitions;
   for (final target in targets) {
-    final label = target.label, mac = target.system == .macos;
-    final name = mac
-        ? 'libdartc.dylib'
-        : target.system == .windows
-        ? 'dartc.dll'
-        : 'libdartc.so';
-    final assets = '$_nativeAssets/$label';
-    final shared = '$assets/$name';
+    final label = target.label;
     final executable = 'build/standalone/$label/${_programName(target)}';
-    for (final path in [shared, executable]) {
-      File(path).parent.createSync(recursive: true);
-    }
-    await _compile(
-      [compiler],
-      [
-        'build',
-        library.path,
-        ...definitions,
-        '--emit=shared',
-        '--target=$label',
-        '--symbols',
-        if (mac) '--install-name=@rpath/$name',
-        '-o',
-        shared,
-      ],
-    );
+    File(executable).parent.createSync(recursive: true);
     await _compile(
       [compiler],
       [
         'build',
         command.path,
-        ...definitions,
+        ..._definitions,
         '--target=$label',
         '--symbols',
         '-o',
         executable,
       ],
     );
-    final bundle = 'build/standalone/dartc-$label';
-    await writeRelease(File(executable), File(shared), File('$bundle.tar.xz'));
-    await File('$bundle.json').copy('$assets/dartc-$label.json');
+    await writeRelease(
+      File(executable),
+      File('build/standalone/dartc-$label.tar.xz'),
+    );
   }
 }
 
@@ -242,8 +210,8 @@ import 'package:dartc_sources/dartc_sources.dart';''';
 
 /// Writes the entry point of the standalone compiler, which holds [libraries].
 ///
-/// One that is [forTests] also answers a request of `package:dartc`: it prints
-/// the facts and writes what it built to the file that it is given.
+/// One that is [forTests] also answers a request: it prints the facts and
+/// writes what it built to the file that it is given.
 File _writeCommandEntry(String libraries, {required bool forTests}) =>
     _writeEntry('main', '''
 ${forTests ? "import 'dart:convert';" : ''}
@@ -272,22 +240,3 @@ const _answering = '''
     stdout.write(jsonEncode(facts));
     return;
   }''';
-
-/// Writes the entry point of the shared library behind the public interfaces,
-/// which holds [libraries].
-File _writeLibraryEntry(String libraries) => _writeEntry('library', '''
-import 'dart:ffi';
-import 'package:dartc/ffi.dart';
-$_imports
-
-$libraries
-
-@Export<Void Function(Pointer<Uint8>, IntPtr, Pointer<UintPtr>)>(
-  symbol: 'dartc_invoke',
-)
-void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
-    invokeCompiler(request, length, out, _libraries);
-
-@Export<Void Function(IntPtr, Pointer<Uint8>)>(symbol: 'dartc_take')
-void take(int number, Pointer<Uint8> to) => takeAnswer(number, to);
-''');

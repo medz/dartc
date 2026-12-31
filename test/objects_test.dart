@@ -47,19 +47,20 @@ void main() {
       }
 
       await [
-        for (final options in [
-          for (final optimize in [true, false])
-            CompileOptions(
-              target: target,
-              optimize: optimize,
-              collectsAlways: true,
-            ),
-          // What the command builds when it is given no switch.
-          CompileOptions(target: target),
-          // A small program moves its objects only if it is given threads.
-          if (group == 'collection') CompileOptions(target: target, threads: 2),
-        ])
-          build(path, options: options).then(check),
+        for (final optimize in [true, false])
+          build(
+            path,
+            options: CompileOptions(target: target, optimize: optimize),
+            collectsAlways: true,
+          ).then(check),
+        // What the command builds when it is given no switch.
+        build(path).then(check),
+        // A small program moves its objects only if it is given threads.
+        if (group == 'collection')
+          build(
+            path,
+            options: CompileOptions(target: target, threads: 2),
+          ).then(check),
       ].wait;
     }, testOn: ofPosix.contains(name) ? '!windows' : null);
   }

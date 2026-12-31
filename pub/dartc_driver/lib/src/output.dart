@@ -1,9 +1,10 @@
 import 'dart:io' show File;
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show LibraryKind, Target;
+import 'package:dartc/compiler.dart' show LibraryKind, Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart' show Arm64Isa;
 import 'package:dartc_assets/dartc_assets.dart';
+import 'package:dartc_ffi/dartc_ffi.dart' show TargetKernel;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/dartc_isa.dart' show Isa;

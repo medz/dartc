@@ -31,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # A run of a tag may itself have packaged nothing, and an artifact of
-        # a run may have expired or been deleted: each target has two.
+        # a run may have expired or been deleted: each target has one.
         run: |
           run="$(gh api -X GET \
             "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs" \
@@ -43,8 +43,8 @@ jobs:
             kept="$(gh api \
               "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
               --jq '[.artifacts[] | select(.expired | not) |
-                select(.name | test("^(release|pub-native)-"))] | length')"
-            test "$kept" = 12 || run=
+                select(.name | startswith("release-"))] | length')"
+            test "$kept" = 6 || run=
           fi
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
@@ -81,14 +81,9 @@ jobs:
             build/standalone/*.tar.xz
             build/standalone/*.gz
             build/standalone/*.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: pub-native-${{ matrix.target }}
-          if-no-files-found: error
-          path: pub/dartc/native
 
-  # Each archived compiler builds and runs a program on its own system, and
-  # each bundled library serves the published package there.
+  # Each archived compiler builds and runs a program on its own system, and the
+  # published package starts it there.
   run:
     needs: package
     strategy:
@@ -116,10 +111,6 @@ jobs:
           name: release-${{ matrix.target }}
           # Outside the workspace, whose packages these programs do not need.
           path: ${{ runner.temp }}/release
-      - uses: actions/download-artifact@v8
-        with:
-          name: pub-native-${{ matrix.target }}
-          path: pub/dartc/native
       - name: Run the archived compiler
         working-directory: ${{ runner.temp }}/release
         run: |
@@ -135,8 +126,7 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: ${{ runner.temp }}/release
         run: |
-          readelf -Wld dartc \
-            "$GITHUB_WORKSPACE/pub/dartc/native/${{ matrix.target }}/libdartc.so" > headers.txt
+          readelf -Wld dartc > headers.txt
           test "$(grep -cE 'INTERP|NEEDED' headers.txt)" = 0
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
@@ -151,7 +141,9 @@ jobs:
           test "$output" = 'ready events ran during I/O'
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: cd pub/dartc && dart test
+      - env:
+          DARTC: ${{ runner.temp }}/release/dartc${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: cd pub/dartc && dart test --timeout 4x
       # C, Swift and Java call what the archived compiler makes for this system
       # and for the mobile ones.
       - if: matrix.runner == 'macos-15'
@@ -192,7 +184,6 @@ jobs:
       - name: Rebuild the compiler with the archived one
         if: runner.os != 'macOS'
         run: |
-          mv pub/dartc/native/${{ matrix.target }} "$RUNNER_TEMP/first"
           extension=${{ runner.os == 'Windows' && '.exe' || '' }}
           dart tool/build.dart --checkout=. --release=${{ matrix.target }} \
             --with="$RUNNER_TEMP/release/dartc$extension"
@@ -202,9 +193,6 @@ jobs:
           test "$RUNNER_ARCH" = X64 || exit 0
           cmp "$rebuilt" \
             "$RUNNER_TEMP/release/dartc$extension"
-          for library in "$RUNNER_TEMP"/first/*dartc.*; do
-            cmp "$library" "pub/dartc/native/${{ matrix.target }}/$(basename "$library")"
-          done
 
   # A version tag publishes what every system above has run: the archives as
   # a release here, then the package on pub.dev, which takes it from this
@@ -235,13 +223,6 @@ jobs:
           path: ${{ runner.temp }}/release
           run-id: ${{ needs.checked.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: pub-native-*
-          merge-multiple: true
-          path: pub/dartc/native
-          run-id: ${{ needs.checked.outputs.run || github.run_id }}
-          github-token: ${{ github.token }}
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
       - name: Check what would be published
@@ -255,7 +236,6 @@ jobs:
             test -s "$RUNNER_TEMP/release/dartc-$target.tar.xz"
             test -s "$RUNNER_TEMP/release/dartc-$target.gz"
             test -s "$RUNNER_TEMP/release/dartc-$target.json"
-            test -n "$(ls pub/dartc/native/$target/*dartc.*)"
           done
           (cd "$RUNNER_TEMP/release" &&
             sha256sum dartc-*.tar.xz dartc-*.gz > SHA256SUMS && cat SHA256SUMS)
@@ -263,14 +243,24 @@ jobs:
           dart tool/release_notes.dart "$version" "$RUNNER_TEMP/release" \
             > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
-      - run: cd pub/dartc && dart pub publish --dry-run
+      # The package names the files of its release. No commit of the repository
+      # can, as they are made from it, and pub only takes what is committed.
+      - name: Check the package with what it downloads
+        run: |
+          dart tool/package_release.dart "${{ steps.package.outputs.version }}" \
+            "$RUNNER_TEMP/release/SHA256SUMS"
+          cat pub/dartc/lib/src/release.dart
+          dart analyze --fatal-infos pub/dartc
+          git -c user.name=release -c user.email=release@localhost \
+            commit -qm 'Name the files of the release' pub/dartc/lib/src/release.dart
+          cd pub/dartc && dart pub publish --dry-run
       - name: Check that the tag names this version of main or of its line
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           version="${{ steps.package.outputs.version }}"
           test "$GITHUB_REF_NAME" = "v$version"
-          git merge-base --is-ancestor HEAD origin/main ||
-            git merge-base --is-ancestor HEAD "origin/v$(cut -d. -f1,2 <<< "$version")"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            git merge-base --is-ancestor "$GITHUB_SHA" "origin/v$(cut -d. -f1,2 <<< "$version")"
       # Nobody can take a package back from pub.dev, and one that names the files
       # of a release by their checksums needs them from its first minute. So they
       # are public before it, but marked as a prerelease, which the install

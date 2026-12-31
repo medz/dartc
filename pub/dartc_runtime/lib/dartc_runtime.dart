@@ -12,6 +12,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
 import 'src/heap_words.dart';
+import 'src/pool_words.dart';
 
 part 'src/access.dart';
 part 'src/arena.dart';
