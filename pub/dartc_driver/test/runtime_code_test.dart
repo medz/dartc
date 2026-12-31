@@ -71,12 +71,16 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
     'handlers.dart',
     'isolates.dart',
     'libraries.dart',
+    'nursery.dart',
     'threads.dart',
   ]) {
     File.fromUri(_source.resolve(part)).copySync('${directory.path}/$part');
   }
   await expectLater(
-    packRuntime(StandardLibraries(_files, runtimeSource: changed.path)),
+    packRuntime(
+      StandardLibraries(_files, runtimeSource: changed.path),
+      spoils: false,
+    ),
     throwsA(
       isA<StateError>().having((e) => e.message, 'message', contains(what)),
     ),

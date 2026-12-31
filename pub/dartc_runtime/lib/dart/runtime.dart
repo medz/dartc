@@ -19,6 +19,7 @@ part 'frames.dart';
 part 'handlers.dart';
 part 'isolates.dart';
 part 'libraries.dart';
+part 'nursery.dart';
 part 'threads.dart';
 
 /// Whether this asks the kernel, or the C library for the threads of that.
@@ -49,6 +50,9 @@ external int heapState();
 external int heapLayouts();
 
 extension type const _Heap(int _at) {
+  int operator [](int place) => loadInt64(_at + place);
+  void operator []=(int place, int value) => store64(_at + place, value);
+
   int get start => loadInt64(_at + heapStart);
   int get end => loadInt64(_at + heapEnd);
   int get largest => loadInt64(_at + heapLargest);

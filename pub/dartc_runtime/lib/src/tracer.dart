@@ -74,7 +74,7 @@ abstract base class _Tracer(final _Features features, Declaration id) {
     if (!moves) return (sized, sized.parameters.single);
     // A word for the former address follows if the hash comes from that.
     final former = sized.choose(
-      sized.load(object, .byte, _hashPlace),
+      sized.load(object, .byte, hashPlace),
       sized.number(8),
       sized.number(0),
     );

@@ -61,7 +61,7 @@ final class _Collector(
     var threshold = young.read(heap, _threshold);
     // Bound retained garbage even when the old generation stops growing.
     if (reuse) {
-      final spent = moves ? gone : young.read(heap, _spent);
+      final spent = moves ? gone : young.read(heap, heapSpent);
       final charge = young.divided(spent, young.number(8));
       threshold = young.minus(threshold, charge);
       // Zero would let an object that moves ask for another collection.
@@ -154,7 +154,7 @@ final class _Collector(
     mapped.write(heap, _end, last);
     mapped.write(heap, _epoch, mapped.number(1));
     if (reuse) {
-      mapped.write(heap, _spent, mapped.number(_chunk));
+      mapped.write(heap, heapSpent, mapped.number(_chunk));
     }
     mapped.write(heap, _workTop, mapped.offset(block, space.workStart));
     for (final (slot, base) in features.vectors) {
@@ -423,7 +423,7 @@ final class _Collector(
     }
     final move = f.block(), settled = f.block(1);
     marked.fork(pins, move.edge(), settled.edge([reference]));
-    final now = move.call(_move, [address, reference]);
+    final now = move.call(moveObject, [address, reference]);
     move.fork(now, settled.edge([now]), next);
     final result = settled.parameters.single;
     settled.store(result, markedHeader, .half, _armed);

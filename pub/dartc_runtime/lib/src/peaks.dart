@@ -17,7 +17,7 @@ extension on WordBlock {
     ValueId limit,
   ) {
     final kept = sum(read(heap, _old), read(heap, _idle));
-    final gone = sum(kept, read(heap, _spent));
+    final gone = sum(kept, read(heap, heapSpent));
     final grant = distance(cursor, limit);
     return sum(distance(gone, distance(start, end)), grant);
   }
@@ -45,7 +45,7 @@ extension on _Settling {
     final settled = f.block(), fewer = f.block(), stay = f.block();
     final next = f.block(2);
     final used = b.distance(b.read(heap, _idle), current);
-    final granted = b.sum(b.read(heap, _granted), b.read(heap, _spent));
+    final granted = b.sum(b.read(heap, _granted), b.read(heap, heapSpent));
     b.write(heap, _granted, granted);
     final largest = b.larger(b.read(heap, _largest), current);
     b.write(heap, _largest, largest);

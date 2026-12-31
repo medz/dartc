@@ -48,8 +48,8 @@ extension on WordBlock {
   }
 
   void charge(ValueId heap, ValueId lo, ValueId hi) {
-    final spent = add(LoadWord(heap, .word, _spent));
-    add(StoreWord(heap, sum(spent, distance(lo, hi)), .word, _spent));
+    final spent = add(LoadWord(heap, .word, heapSpent));
+    add(StoreWord(heap, sum(spent, distance(lo, hi)), .word, heapSpent));
   }
 
   // Each row divides one power-of-two interval into 64 equal bins.
@@ -134,7 +134,7 @@ LirFunction _insert(HeapSpace space, {required bool moves}) {
     final state = entry.data(heapState);
     // What a larger arena added is still zero, and an array may count on it.
     final most = entry.choose(
-      moves ? entry.read(state, _mode) : entry.number(0),
+      moves ? entry.read(state, heapMode) : entry.number(0),
       stop,
       entry.smaller(
         entry.smaller(stop, entry.offset(begin, _wide)),
@@ -150,7 +150,7 @@ LirFunction _insert(HeapSpace space, {required bool moves}) {
   final sort = moves ? f.block() : save;
   if (moves) {
     final young = f.block();
-    save.branch(save.read(heap, _mode), young, sort);
+    save.branch(save.read(heap, heapMode), young, sort);
     young.write(begin, 0, young.read(heap, _spans));
     young.write(heap, _spans, begin);
     young.jump(done);
@@ -286,7 +286,7 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
     if (stressesCollector && moves) {
       // Without chunks, new objects get little at once here too.
       final little = grant.smaller(hi, grant.offset(after, _stressSlack));
-      final chunks = grant.read(heap, _chunks);
+      final chunks = grant.read(heap, heapChunks);
       grant.write(heap, _limit, grant.choose(chunks, hi, little));
     }
     grant.end = Return(result);
@@ -299,7 +299,7 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
   WordBlock _chunkSpan(WordBlock entry) {
     final chunk = f.block(1), old = f.block();
     entry.fork(
-      entry.read(heap, _mode),
+      entry.read(heap, heapMode),
       chunk.edge([entry.read(heap, _spans)]),
       old.edge(),
     );
@@ -367,7 +367,7 @@ final class _Refill(final HeapSpace space, {required final bool moves}) {
     // Room for eight granules begins where one, two and four shifts together
     // leave a mark of it. The object can do with fewer.
     final beyond = b.offset(
-      b.shiftedRight(b.smaller(n, b.number(_line)), 3),
+      b.shiftedRight(b.smaller(n, b.number(shortestSpan)), 3),
       -2,
     );
     final second = b.smaller(beyond, b.number(2));
