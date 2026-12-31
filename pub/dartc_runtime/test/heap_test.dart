@@ -1,4 +1,5 @@
-import 'package:dartc_ir/mir.dart' show WeakFields;
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
 
@@ -46,5 +47,41 @@ void main() {
       isTrue,
     );
     expect(indexed(FrameUses(), resources: true), isTrue);
+  });
+
+  // Else a full heap finds its chunks no room, which collects once more, and so
+  // on until the stack ends.
+  test('no chunk lies in the upper half of a small heap', () {
+    for (final space in [const HeapSpace(), HeapSpace.mobile]) {
+      const page = Declaration(library: 'test', name: 'page');
+      final services =
+          HeapPlan(
+            [HeapLayout(0, [], stride: 1)],
+            everyAllocation: false,
+            large: true,
+            space: space,
+          ).services(
+            (
+              map: page,
+              mapNew: null,
+              end: page,
+              status: null,
+              anonymous: 0,
+              commit: null,
+              discard: null,
+              large: null,
+              release: null,
+              watch: null,
+            ),
+            anchor: 'anchor',
+            entries: {allocateObject},
+          );
+      final arm = services.singleWhere((f) => f.declaration.name == 'arm');
+      final shifts = [
+        for (final (_, op) in arm.blocks.first.definitions)
+          if (op case ShiftRightI64(:final bits)) bits,
+      ];
+      expect(shifts, contains(space.bits - 1));
+    }
   });
 }

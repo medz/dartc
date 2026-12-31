@@ -45,14 +45,15 @@ const _narrow = 4;
 /// there from now on. The arena grows for those that find none, but not where
 /// objects just lie too far apart in it: then there are fewer chunks, or none if
 /// most of them find no span.
-LirFunction _armNooks() {
+LirFunction _armNooks(HeapSpace space) {
   final f = WordBuilder(_arm), b = f.block();
   final begin = f.block(), leave = f.block();
   leave.end = Return(leave.number(0));
   final heap = b.data(heapState);
   final start = b.read(heap, _start);
   // No chunk lies in the upper half of the reservation.
-  final late = b.shiftedRight(b.distance(start, b.read(heap, _end)), 32);
+  final all = b.distance(start, b.read(heap, _end));
+  final late = b.shiftedRight(all, space.bits - 1);
   final budget = _chunkBudget(b, heap);
   final (wanted, vain) = _chunkBytes(b, heap, budget);
   final never = b.either(b.read(heap, _still), late);

@@ -1,0 +1,6 @@
+{
+  "why": "The code that places chunks takes the size of the heap instead of a constant.",
+  "bytes": {
+    "dartc": 224
+  }
+}

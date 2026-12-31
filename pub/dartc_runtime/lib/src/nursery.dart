@@ -141,7 +141,7 @@ List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
   _renewGrant(),
   _moveObject(features),
   _keepSomeNooks(features.plan.space),
-  _armNooks(),
+  _armNooks(features.plan.space),
   _keepNarrowGaps(),
   _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
