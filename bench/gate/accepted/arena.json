@@ -1,0 +1,7 @@
+{
+  "why": "dartc:memory has an Arena, whose source dartc brings. The programs that the gate measures are the same.",
+  "fixes": "the Arena of dartc:memory, 416 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 416
+  }
+}

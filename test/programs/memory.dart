@@ -134,10 +134,48 @@ void _shared() {
   }
 }
 
+void _arenas() {
+  for (var round = 0; round < 50; round++) {
+    final arena = Arena.open();
+    final pieces = <(Address, int)>[];
+    var size = round;
+    for (var i = 0; i < 2000; i++) {
+      size = (size * 75 + 74) % 65537;
+      // Mostly small ones, and some for a chunk of their own.
+      final bytes = i % 100 == 0 ? size * 5 : size % 90;
+      final at = arena.allocate(bytes);
+      assert(at.value % 8 == 0);
+      at.fill(bytes, i);
+      pieces.add((at, bytes));
+    }
+    for (final (i, (at, bytes)) in pieces.indexed) {
+      for (final k in [0, bytes ~/ 2, bytes - 1]) {
+        assert(bytes == 0 || (at + k).uint8 == i & 0xff);
+      }
+    }
+    for (final bytes in [-1, -8, 1 << 62, (1 << 63) - 1, 1 << 63]) {
+      assert(arena.tryAllocate(bytes) == Address.zero);
+      try {
+        arena.allocate(bytes);
+        assert(false);
+      } on OutOfMemoryError {
+        // It goes on as before.
+      }
+    }
+    // To the last byte of the chunk, and one that begins the next.
+    for (var i = 0; i < 40000; i++) {
+      arena.allocate(8).int64 = i;
+    }
+    arena.close();
+  }
+  assert(Arena.tryOpen() != Arena.zero);
+}
+
 void main() {
   _numbers();
   _blocks();
   _places();
   _shared();
+  _arenas();
   _block.free();
 }
