@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 // Compiled with OWN if each thread of the host has an isolate of its own.
 #ifndef OWN
@@ -113,6 +116,10 @@ static long pages(void) {
 }
 
 int main(int argc, char **argv) {
+#ifdef __linux__
+  // Writing down a process with such a large address space takes a minute.
+  if (argc % 2 == 0) prctl(PR_SET_DUMPABLE, 0);
+#endif
   if (argc == 2) {
     // A thread that is not in the isolate cannot call what belongs to it.
     next();
