@@ -1,3 +1,56 @@
+## [0.9.6](https://github.com/medz/dartc/compare/v0.9.5...v0.9.6) — 2027-01-01
+
+Fixes crashes and wrong results, many of them found by running the language tests of the Dart SDK. `kill` ends busy isolates again, and more code of Dart builds.
+
+### 🐛 Fixes
+
+Isolates and C:
+
+- **`kill(priority: Isolate.immediate)` ends an isolate that is busy**, such as one in `while (true) {}`, as it did up to 0.7.0. Only programs that ask for this priority pay for it: some of their loops take up to a third longer ([#1057](https://github.com/medz/dartc/issues/1057)).
+- **Nothing more happens in an isolate after `kill` once the current event is over.** Timers that were already due still ran ([#1056](https://github.com/medz/dartc/issues/1056)).
+- **A program whose main isolate is ended by `kill` or `Isolate.exit` fails.** It writes what ended it to standard error and ends with 255, where it ended with 0 unless it had set `exitCode` ([#1066](https://github.com/medz/dartc/issues/1066)).
+- **`Isolate.exit` and `Isolate.current.kill` in a library no longer end the process of its host.** They end the Dart code of the library: the call returns to C, and later calls return zero without running ([#1032](https://github.com/medz/dartc/issues/1032)).
+- **An isolate that opened a file and closed it leaves nothing behind when it ends.** It kept 4 KB for the rest of the program ([#1037](https://github.com/medz/dartc/pull/1037)).
+- **Isolates of a Linux program can call C through `@Native`.** If the program opened no library itself, calls such as `malloc` could corrupt memory ([#1029](https://github.com/medz/dartc/pull/1029)).
+- **A Linux program without a C library can read `NativeApi.initializeApiDLData`.** It crashed ([#1015](https://github.com/medz/dartc/issues/1015)).
+- **`Dart_NewConcurrentNativePort` runs as many handlers at once as it is asked for.** It handled one message after the other, so a handler that waited held up all others ([#1028](https://github.com/medz/dartc/issues/1028)).
+- **The function of `NativeCallable.listener` runs in the zone that made the listener.** It ran in the root zone, so `runZonedGuarded` missed its errors ([#1016](https://github.com/medz/dartc/issues/1016)).
+- **External getters and setters can be for variables of C.** `@Native<Int>() external int get opterr;` crashed the compiler ([#1054](https://github.com/medz/dartc/issues/1054)).
+
+Crashes, wrong results and missing checks:
+
+- **A program of about 65,000 functions can catch exceptions.** It crashed at its first `throw` ([#1098](https://github.com/medz/dartc/pull/1098)).
+- **A condition that a variable keeps no longer holds where it may be wrong.** After `final isSet = box._text != null; box = other;`, the branch `if (isSet)` took `box._text` for a `String`, and such programs could crash ([#1036](https://github.com/medz/dartc/pull/1036)).
+- **A function read through a wider type argument is tested before it goes on.** With a `Box<int>` seen as `Box<num>`, a function that takes only `int` could be called with `2.5` and gave a wrong result. That throws a `TypeError` now ([#1043](https://github.com/medz/dartc/pull/1043)).
+- **Inherited members and calls on `this` check their arguments** where an interface or a wider type makes that necessary. A `double` could be read as an `int`, or a `Holder<String>` take any object ([#1039](https://github.com/medz/dartc/pull/1039)).
+- **Functions made in a loop that gives a late variable its value keep their own loop variables.** After `late final each = [for (var i = 0; i < 3; i++) () => i];`, all of them could give 3 ([#1042](https://github.com/medz/dartc/pull/1042)).
+- **Elements of a dynamic value can be in a map or a set with those of others.** `{...unknown, ...texts}` took the types of `texts` and threw a `TypeError` for other values ([#1045](https://github.com/medz/dartc/pull/1045)).
+- **`-0` in JSON is an integer**, so `jsonDecode('-0') as int` no longer throws. `-0.0` and `-0e0` are still doubles ([#1060](https://github.com/medz/dartc/pull/1060)).
+- **`sin` and `cos` give the nearest `double` far more often**: 99.8% of the time instead of 97%. `cos(1.0)` was off in the last place, and tests of Flutter that compare rotations exactly failed ([#1058](https://github.com/medz/dartc/issues/1058)).
+- **`noSuchMethod` answers calls through functions and other types, too.** With `final eat = fake.eat;`, where `Fake` only has `noSuchMethod`, `eat('')` ended the build or the program ([#1071](https://github.com/medz/dartc/pull/1071)).
+- **A factory that redirects takes the default values of its target.** `factory Area.other({int width}) = Area;` gave 0 or `null` for a missing `width` ([#1071](https://github.com/medz/dartc/pull/1071)).
+- **`await` on a value of `T extends Object` waits only if it is a future of that type** ([#1071](https://github.com/medz/dartc/pull/1071)).
+
+Programs that did not build:
+
+- **A program that allocates nothing can set `exitCode`.** `void main() { exitCode = 3; }` ended the build with `No symbol dartc:runtime.countCollections` ([#1089](https://github.com/medz/dartc/issues/1089)). Found and fixed by [@kartikey321](https://github.com/kartikey321).
+- **Such a program can also take the `hashCode` of a constant object**, such as a value of an enum ([#1092](https://github.com/medz/dartc/pull/1092)).
+- **A `bool` variable that keeps a condition also tells which variables it assigned, and `identical(x, null)` promotes `x` as `x == null` does** ([#1034](https://github.com/medz/dartc/issues/1034), [#1035](https://github.com/medz/dartc/issues/1035)).
+- **An object with a method `call` can stand for a function if its class or the method is generic**, as in `final Function run = Runner<int>();` or `texts.map(same)`. A function whose type is a type variable takes all the arguments of that type ([#1040](https://github.com/medz/dartc/pull/1040), [#1071](https://github.com/medz/dartc/pull/1071)).
+- **All members of a value of `T extends dynamic` can be used**, as in `value.size += 1`. Only calling a method built ([#1048](https://github.com/medz/dartc/issues/1048)).
+- **A mixin class can be another name for `Object` with a mixin**, as in `mixin class Named = Object with Counts<int>;` ([#1041](https://github.com/medz/dartc/pull/1041)).
+- **A class can inherit a member whose parameter is `covariant` in another of its interfaces**, also where a third one has another type for it ([#1039](https://github.com/medz/dartc/pull/1039)).
+- **A package without a version in `package_graph.json` no longer stops the build** ([#1017](https://github.com/medz/dartc/issues/1017)).
+- **A program without a heap can ask for a collection** with `collectNext` of `dart:dartc.collector` ([#1025](https://github.com/medz/dartc/issues/1025)).
+- **A call of a static member that dartc does not support is reported at its position.** The compiler crashed instead ([#1047](https://github.com/medz/dartc/issues/1047)).
+- **More legal code builds**: `const .of(1).field`, named parameters such as `this._$`, `return;` in a generator without a written type, constant constructors that use an operator or `length` of an extension, and mixins that get type arguments from their superclass ([#1071](https://github.com/medz/dartc/pull/1071)).
+
+Mistakes that built before are errors now:
+
+- **A type parameter bounded by `Object?` is not one without a bound.** With `T Function<T extends Object?>() make;`, `make().anything` was allowed ([#1084](https://github.com/medz/dartc/pull/1084)).
+- **A member of a class hides a type or an import prefix of the same name in that class** ([#1084](https://github.com/medz/dartc/pull/1084)).
+- **More mistakes are found**: a default value such as `[]` without `const`, a generic function where its bounds do not allow the wanted type, `break` with the label of a `case`, an assignment to a variable of a pattern in its own `when`, a class that implements both `Of<int>` and `Of<dynamic>` through a mixin, an object whose `call` is a field or a getter where a function is wanted, `const` for the variable of a `for`-`in` loop, and one file as a part of two libraries ([#1071](https://github.com/medz/dartc/pull/1071)).
+
 ## [0.9.5](https://github.com/medz/dartc/compare/v0.9.4...v0.9.5) — 2026-12-29
 
 Fixes three wrong results that programs could get without an error, and builds more packages.
