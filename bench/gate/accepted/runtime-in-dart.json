@@ -1,7 +1,8 @@
 {
-  "why": "What grows and releases arrays is written in Dart and takes less code than before. With other addresses, the table of frames of dart_style has 176 bytes more in it that hold nothing, and three branches of collections go the other way.",
+  "why": "What grows and releases arrays, joins Strings and copies them is written in Dart, compiled when dartc is built. dartc keeps the source, the machine code for every target and what compiles and places it, where it had the instructions. Each of the four functions takes less code in a program than before. With other addresses, the table of frames of dart_style holds nothing in a few more bytes, and three branches of collections go the other way.",
   "bytes": {
-    "dart_style": 192
+    "dartc": 2636,
+    "dart_style": 16
   },
   "instructions": {
     "run class_types": 3,

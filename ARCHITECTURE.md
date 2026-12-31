@@ -298,8 +298,8 @@ Most functions of the runtime are written in LIR, instruction by instruction. Th
 addresses with the primitives of the libraries. The build of dartc
 [compiles](pub/dartc_driver/lib/src/runtime_code.dart) those for every target and
 packs the machine code into the compiler, which has only to choose places for it
-in a program. The build refuses one that could throw, make an object or need an
-address after a collection. A dartc that runs from its checkout compiles them when
+in a program. The build refuses one that could throw, make an object by itself or
+need an address after a collection. A dartc that runs from its checkout compiles them when
 a program needs them. Both kinds find the words of the heap in
 [one file](pub/dartc_runtime/lib/src/heap_words.dart).
 
