@@ -69,6 +69,7 @@ extension on _Builder {
       final redirection = c.redirection;
       if (redirection == null) return _staticCall(target, args);
       final to = _redirection(target, redirection.$1, redirection.$2);
+      _checkLoaded(c.target, from: c.source);
       final passed = [
         for (final (i, p) in c.formalParameters.indexed)
           (name: p.isNamed ? p.name : null, value: args[i]),

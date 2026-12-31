@@ -63,7 +63,9 @@ sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
   InterfaceType? _typeOr(TypeId type) =>
       type == TypeId.none ? null : model.type(type) as InterfaceType;
 
-  late final List<InterfaceType> mixins = _all(model.headers.appliedTo(classId));
+  late final List<InterfaceType> mixins = _all(
+    model.headers.appliedTo(classId),
+  );
   late final List<InterfaceType> interfaces = _all(
     model.headers.interfacesOf(classId),
   );

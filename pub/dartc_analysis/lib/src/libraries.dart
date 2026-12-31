@@ -148,6 +148,10 @@ final class _LibraryReader(
   final Names _names,
   final bool Function(Uri source) _skipsBodies,
 ) {
+  /// The parts of all libraries, each of which is in only one.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20935-L20939)
+  final _parts = <Uri>{};
+
   late final _parser = Parser(_names);
 
   /// What each source is read into before it is copied.
@@ -240,6 +244,9 @@ final class _LibraryReader(
           }
           if (library.files.any((file) => file.uri == uri)) {
             file.failAt(name, 'part is already in the library');
+          }
+          if (!_parts.add(uri)) {
+            file.failAt(name, 'part is already in another library');
           }
           _readDirectives(part);
         default:

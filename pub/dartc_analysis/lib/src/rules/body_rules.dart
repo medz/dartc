@@ -46,14 +46,21 @@ final class BodyRules(final Names _names, final SourceFile _file) {
 
   void check(Node node, Around around) {
     if (node.isNone) return;
-    _around = around;
+    _enter(around);
     _see(node);
   }
 
   /// Checks what is directly in [node].
   void checkParts(Node node, Around around) {
-    _around = around;
+    _enter(around);
     _parts(node);
+  }
+
+  /// What was looked at before may have failed in the middle.
+  void _enter(Around around) {
+    _around = around;
+    _targets = null;
+    _isInCatch = _isLate = false;
   }
 
   List<Node> _all(Place list) => [
@@ -174,6 +181,8 @@ final class BodyRules(final Names _names, final SourceFile _file) {
           ? target.isLoop || isBreak && target.isSwitch
           : (isBreak ? target.labels : target.cases).contains(label);
       if (isMeant) return;
+      // The label of a case hides those from around the switch.
+      if (isBreak && target.isSwitch && target.cases.contains(label)) break;
     }
     _file.failAt(
       node,
@@ -257,7 +266,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
   void _checkName(Node node, NameId name, Modifiers modifiers) {
     if (!modifiers.has(.named) || !_names.isPrivate(name)) return;
     final text = _names.text(name);
-    final isPublic = text.length > 1 && RegExp('^_[A-Za-z]').hasMatch(text);
+    final isPublic = text.length > 1 && RegExp(r'^_[A-Za-z$]').hasMatch(text);
     if (!modifiers.has(Modifiers.isThis | .isFinal | .isVar) || !isPublic) {
       _file.failAt(node, 'a named parameter cannot be private');
     }

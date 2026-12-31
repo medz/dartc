@@ -188,9 +188,14 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     return modifiers.has(.late) ? null : 'may not be assigned yet';
   }
 
+  /// The variables of the case whose guard is looked at.
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2327-L2333)
+  final guarding = <LocalId>{};
+
   /// Why [local] can not be set here, or null if it can.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L694-L702)
   String? whyUnwritable(LocalId local) {
+    if (guarding.contains(local)) return 'a guard cannot assign to this';
     final modifiers = _modifiers[local.index]!;
     if (_locals.kind(local) == .function || modifiers.has(.isConst)) {
       return 'cannot assign to this';

@@ -1,3 +1,4 @@
+import 'package:dartc_analysis/dartc_analysis.dart';
 import 'package:test/test.dart';
 
 import 'support/snippets.dart';
@@ -131,7 +132,12 @@ void inside<T>() {
 }
 ''');
 
-void _testExpressions() => expectRules('''
+void _testExpressions() {
+  expect(
+    () => expectRules('void main() { for (const int i in [1]) {} }'),
+    throwsA(isA<ProgramFailure>()),
+  );
+  expectRules('''
 int call() => 1;
 int get read => 1;
 final once = 1;
@@ -158,7 +164,24 @@ extension type const Own(int value) implements int {
 }
 const j = Own(1) + 1; //! not a constant expression
 const k = Own(1) - 1;
+extension on Object {
+  int operator -() => 42;
+  int operator +(int other) => other;
+  int get length => 5;
+}
+class Asked {
+  final Object value;
+  const Asked.negated(Object of) : value = -of;
+  const Asked.sum(Object of) : value = of + 1;
+  const Asked.length(Object of) : value = of.length;
+  const Asked.other(Object of) : value = of.hashCode; //! not a constant expression
+}
+final l = [Asked.negated(1), Asked.sum(1), Asked.length(1)];
+const m = Asked.negated(1); //! not a constant expression
+const n = Asked.sum(1); //! not a constant expression
+const o = Asked.length(''); //! not a constant expression
 ''');
+}
 
 void _testOperators() => expectRules('''
 class const Own(final int value) {

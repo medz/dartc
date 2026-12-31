@@ -197,4 +197,25 @@ final class FormalParameterElement(
     if (value == null || node.isNone) return value;
     return owner.source.inherited(node, value);
   }();
+
+  /// The type of what the function gets for this. That can be null although
+  /// [type] has no null, where a caller can leave this out and no code reads
+  /// it as that: a factory that redirects hands it on, as a forwarder does.
+  late final DartType taken = () {
+    if (isRequired || model.isNullable(type)) return type;
+    return hasDefault ? type : type.orNull;
+  }();
+
+  bool get hasDefault => redirected?.hasDefault ?? defaultValue != null;
+
+  /// The parameter that this one of a redirecting factory is for.
+  late final FormalParameterElement? redirected = () {
+    final owner = this.owner;
+    if (owner is! ConstructorElement || !owner.isFactory) return null;
+    final parameters = owner.redirectedConstructor?.formalParameters;
+    if (parameters == null) return null;
+    return isNamed
+        ? parameters.firstWhere((p) => p.name == name)
+        : parameters[owner.formalParameters.indexOf(this)];
+  }();
 }
