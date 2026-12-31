@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
+import 'package:dartc/compiler.dart' show CompileFailure, SourceProblem;
 import 'package:dartc_analysis/dartc_analysis.dart' as analysis;
 import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_syntax/dartc_syntax.dart';

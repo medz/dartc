@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'target.dart';
+import 'package:dartc/compiler.dart' show LibraryKind;
 
 /// Publish a complete file only after the last write and chmod succeed.
 final class _Output(final String path) {

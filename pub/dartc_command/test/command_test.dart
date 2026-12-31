@@ -1,10 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show hostTarget;
 import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_command/src/names.dart';
 import 'package:dartc_sources/dartc_sources.dart';
@@ -44,7 +41,6 @@ void main() {
   test('packages are installed, added and removed', _packages);
   group('a process', _process);
   group('files', _files);
-  group('requests', _requests);
 }
 
 void _usage() {
@@ -406,104 +402,5 @@ int main(void) { printf("%lld\\n", (long long)add(2, 3)); }
       expect(result.errors, contains(told));
       expect(program.readAsStringSync(), 'old');
     }
-  });
-}
-
-@Native<Pointer<Void> Function(Size, Size)>(symbol: 'calloc')
-external Pointer<Void> _calloc(int count, int size);
-
-@Native<Void Function(Pointer<Void>)>(symbol: 'free')
-external void _free(Pointer<Void> pointer);
-
-/// What the library answers to [request], as `package:dartc` asks it.
-Future<(Map<String, Object?>, Uint8List)> _ask(
-  Map<String, Object?> request,
-) async {
-  final text = utf8.encode(jsonEncode(request));
-  final block = _calloc(1, 3 * sizeOf<UintPtr>() + text.length);
-  final answer = block.cast<UintPtr>();
-  final bytes = (answer + 3).cast<Uint8>();
-  bytes.asTypedList(text.length).setAll(0, text);
-  invokeCompiler(bytes, text.length, answer, _libraries);
-  // A native export runs its events before it returns.
-  while (answer[0] == 0) {
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-  final facts = answer[1], file = answer[2];
-  final buffer = _calloc(1, facts + file).cast<Uint8>();
-  takeAnswer(answer[0], buffer);
-  final given = (
-    jsonDecode(utf8.decode(buffer.asTypedList(facts))) as Map<String, Object?>,
-    Uint8List.fromList((buffer + facts).asTypedList(file)),
-  );
-  _free(buffer.cast());
-  _free(block);
-  return given;
-}
-
-void _requests() {
-  Map<String, Object?> request(String command, String path) => {
-    'command': command,
-    'path': path,
-    'target': hostTarget!.name,
-    'optimize': true,
-    'define': <String, String>{},
-    'enableAsserts': false,
-    'collectsAlways': false,
-    'isolatePerThread': false,
-    'symbols': false,
-    'threads': null,
-  };
-
-  test('a program is answered with its bytes', () async {
-    final source = _source('void main() => print(3);');
-    final (facts, file) = await _ask(request('program', source));
-    expect(facts, {'ok': true});
-    final program = '${_work.path}/program';
-    expect((await _command(['build', source, '-o', program])).code, 0);
-    expect(file, File(program).readAsBytesSync());
-  });
-
-  test('a library is answered with its header and what linkers need', () async {
-    final path = _checkout.resolve('test/assets/add.dart').toFilePath();
-    final library = '${_work.path}/add.dll';
-    final (facts, file) = await _ask({
-      ...request('library', path),
-      'target': 'windowsX64',
-      'kind': 'shared',
-      'name': library,
-    });
-    expect(facts['ok'], isTrue);
-    expect(facts['header'], contains('int64_t add('));
-    final built = await _command([
-      'build',
-      ...[path, '-o', library, '--emit', 'shared', '--target', 'windows-x64'],
-    ]);
-    expect(built.code, 0);
-    expect(file, File(library).readAsBytesSync());
-    expect(
-      base64Decode(facts['linkedNames'] as String),
-      File('${_work.path}/add.lib').readAsBytesSync(),
-    );
-  });
-
-  test('a command and its problems are answered as data', () async {
-    final source = _source("int x = 'a';\nvoid main() {}\n");
-    final (failed, none) = await _ask(request('program', source));
-    expect(none, isEmpty);
-    expect((failed['problems'] as List).single, {
-      'path': File(source).resolveSymbolicLinksSync(),
-      'line': 1,
-      'column': 9,
-      'message': isNotEmpty,
-      'text': "int x = 'a';",
-      'length': 3,
-    });
-    final (ran, _) = await _ask({
-      'command': 'cli',
-      'arguments': ['build', source, '--emit=static'],
-    });
-    expect((ran['ok'], ran['exitCode'], ran['stdout']), (true, 64, ''));
-    expect(ran['stderr'], startsWith('Name the library to write'));
   });
 }

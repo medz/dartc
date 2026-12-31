@@ -2,8 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:dartc/compiler_api.dart'
-    show CompileOptions, hostTarget, writeExecutable;
+import 'package:dartc/compiler.dart' show CompileOptions, hostTarget;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_hooks/dartc_hooks.dart';

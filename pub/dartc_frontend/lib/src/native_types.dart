@@ -1,4 +1,4 @@
-import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc/compiler.dart' show Target;
 import 'package:dartc_ffi/dartc_ffi.dart'
     show
         NativeArray,

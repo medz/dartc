@@ -59,7 +59,7 @@ The root is a Pub workspace that is not published.
 
 | Directory | What it holds |
 | --- | --- |
-| `pub/dartc/` | The published package: the `dartc` command, the compiler API and the declarations for C. |
+| `pub/dartc/` | The published package: a `dartc` command that starts the compiler, functions that do, and `@Export` for C. |
 | `pub/dartc_*/` | The compiler and what it links into programs. None of these packages is published. |
 | `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. The `dart:` libraries hold a copy of it, which is apart from the version that a program names. |
 | `third_party/` | The Dart [language specification](third_party/language) and co19, the conformance suite, each at a fixed commit. |
@@ -76,7 +76,7 @@ There is no cycle.
 
 | Package | Its part | What it does not do |
 | --- | --- | --- |
-| `dartc` | Hands a request to the compiler library. | It contains no compiler. |
+| `dartc` | Finds the `dartc` of its version, or downloads it, and starts it. | It contains no compiler. |
 | `dartc_command` | Reads command lines and requests, runs build hooks, writes files. | It decides nothing about code. |
 | `dartc_sources` | Finds packages and libraries, reports every static error, and keeps in a cache what it checked. | It gives no meaning to names. |
 | `dartc_syntax` | Reads Dart into flat trees. | It knows no types and no other file. |
@@ -101,7 +101,8 @@ There is no cycle.
 A new instruction set implements `Isa`, and a new system implements `Platform`,
 and [`SystemServices`](pub/dartc_runtime/lib/src/system.dart) if its programs link
 no C library. Each gets a line in the [tables of the driver](pub/dartc_driver/lib/src/output.dart).
-Besides these, [`Target`](pub/dartc/lib/src/api/target.dart) names it and
+Besides these, [`Target`](pub/dartc/lib/src/api/target.dart) names it,
+[`TargetKernel`](pub/dartc_ffi/lib/src/kernel.dart) tells what system it is like and
 [`Host`](pub/dartc_runtime/lib/src/threads.dart) tells whose services it uses.
 
 ## Stage by stage
