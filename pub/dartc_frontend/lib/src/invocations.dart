@@ -68,6 +68,10 @@ extension on _Builder {
         : _callMember(handler, receiver, given);
   }
 
+  /// Whether [args] are what a function with one parameter without a name takes.
+  bool _isAlone(List<_Argument> args) =>
+      args.length == 1 && args.single.name == null;
+
   /// Calls the noSuchMethod of Object, which a function and a record have.
   _Typed _refused(_Typed receiver, List<_Argument> args) => _callMember(
     _Routine(model.objectType.element.getMethod('noSuchMethod')!, const []),

@@ -96,6 +96,13 @@ Future<void> main() async {
 
   void function() {}
   final call = Invocation.method(#jump, const []);
+  for (final dynamic value in [function, (1, 2)]) {
+    try {
+      value.noSuchMethod(bad: call);
+    } on NoSuchMethodError {
+      print('no such name');
+    }
+  }
   for (final Object value in [function, (1, 2), 3, animal]) {
     try {
       print(value.noSuchMethod(call));

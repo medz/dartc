@@ -317,7 +317,7 @@ extension on _Builder {
     (.method, '==') when args.length == 1 => _boolean(
       _equality(function, args.single.value),
     ),
-    (.method, 'noSuchMethod') when args.length == 1 => _refused(function, args),
+    (.method, 'noSuchMethod') when _isAlone(args) => _refused(function, args),
     _ => null,
   };
 
