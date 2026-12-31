@@ -46,7 +46,7 @@ void _exchangeLoop() {
     final code = compileFunction(f.finish(), 'push', (d) => d.name, abi: abi);
     // LOCK CMPXCHG leaves its operands, so nothing is saved for it and there
     // is no frame: no PUSH, no POP and no store but that to the record.
-    expect(code.code, abi == .systemV ? _pushed : hasLength(_pushed.length));
+    expect(code.code, abi == .systemV ? _pushed : _pushedOnWindows);
   }
 }
 
@@ -57,6 +57,16 @@ const _pushed = [
   ...[0x48, 0x89, 0xf0], // MOV RAX, RSI
   ...[0xf0, 0x48, 0x0f, 0xb1, 0x17], // LOCK CMPXCHG [RDI], RDX
   ...[0x48, 0x39, 0xf0, 0x75, 0xec], // CMP RAX, RSI; JNE
+  ...[0x31, 0xc0, 0xc3], // XOR EAX, EAX; RET
+];
+
+const _pushedOnWindows = [
+  ...[0x49, 0x89, 0xd0], // MOV R8, RDX
+  ...[0x48, 0x8b, 0x11], // MOV RDX, [RCX]
+  ...[0x49, 0x89, 0x50, 0x10], // MOV [R8 + 16], RDX
+  ...[0x48, 0x89, 0xd0], // MOV RAX, RDX
+  ...[0xf0, 0x4c, 0x0f, 0xb1, 0x01], // LOCK CMPXCHG [RCX], R8
+  ...[0x48, 0x39, 0xd0, 0x75, 0xec], // CMP RAX, RDX; JNE
   ...[0x31, 0xc0, 0xc3], // XOR EAX, EAX; RET
 ];
 
