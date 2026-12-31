@@ -8,30 +8,17 @@ bool _enters(Iterable<Fragment> fragments, Declaration service) {
   return fragments.any((f) => f.relocations.any((r) => r.symbol == symbol));
 }
 
-/// Neighbours that leave their frames in the same way share a range.
 UnwindTable _unwindTable(
   Target target,
   String anchor,
   Iterable<Fragment> fragments,
-) {
-  final exits = <FrameExit>{};
-  var ranges = 0;
-  FrameExit? last;
-  for (final f in fragments) {
-    if (f.exit case final exit? when exit != last) {
-      exits.add(last = exit);
-      ranges++;
-    }
-  }
-  return UnwindTable(
-    anchor,
-    UnwindLayout(
-      unit: target.architecture == .arm64 ? 2 : 1,
-      ranges: ranges,
-      exits: exits.length,
-    ),
-  );
-}
+) => UnwindTable(
+  anchor,
+  UnwindLayout(
+    unit: target.architecture == .arm64 ? 2 : 1,
+    exits: [for (final f in fragments) ?f.exit],
+  ),
+);
 
 LirFunction _unwinding(
   Target target,
