@@ -194,7 +194,7 @@ final class CommandOptions._({
     final at = text.indexOf('=');
     if (at <= 0) throw UsageError('Expected name=value: $text');
     final name = text.substring(0, at);
-    if (name.startsWith('dart.')) {
+    if (name.startsWith('dart.') || name.startsWith('dartc.library.')) {
       throw UsageError('Only the compiler tells what $name is.');
     }
     return {name: text.substring(at + 1)};

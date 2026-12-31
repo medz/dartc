@@ -117,7 +117,7 @@ Future<void> _compareLibraries() async {
   final source = (await _source(directory))
     ..writeAsStringSync("""
 import 'dart:ffi';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 @Export<Int32 Function()>()
 int answer() => 42;
 """);
@@ -202,7 +202,7 @@ final class _Environment(super.map) extends MapView<String, String>;
 Future<File> _source(Directory directory) async {
   // This is a consumer project with only the public package in scope.
   final interop = (await Isolate.resolvePackageUri(
-    Uri.parse('package:dartc/interop.dart'),
+    Uri.parse('package:dartc/ffi.dart'),
   ))!;
   File.fromUri(directory.uri.resolve('.dart_tool/package_config.json'))
     ..createSync(recursive: true)
@@ -223,7 +223,7 @@ Future<File> _source(Directory directory) async {
     ..writeAsStringSync("""
 import 'dart:ffi';
 import 'dart:io';
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 @Export<Int32 Function()>()
 int answer() {
   try {

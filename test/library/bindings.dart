@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 // Storing the initial value and its bound flag materializes constants.
 // Each page offset must relocate the store that follows the constant.

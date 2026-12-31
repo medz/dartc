@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
-import 'package:dartc/interop.dart';
+import 'package:dartc/ffi.dart';
 
 @Export<Void Function()>()
 void ask() => unawaited(_ask());

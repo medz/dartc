@@ -24,8 +24,7 @@ bool _isPrimitive(Element? element) =>
 /// libraries of the language keep to themselves. Null if there is none.
 InterfaceType? _publicType(InterfaceType type) {
   final library = type.element.library;
-  final isHidden =
-      type.element.isPrivate || library.uri.path.startsWith('dartc.');
+  final isHidden = type.element.isPrivate || library.uri.path.startsWith('_');
   if (!library.isInSdk || !isHidden) return type;
   return [
     ...type.interfaces,
