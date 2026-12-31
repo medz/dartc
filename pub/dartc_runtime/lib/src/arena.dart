@@ -80,16 +80,21 @@ ValueId _mapPages(
   PageServices pages,
   ValueId bytes, {
   ValueId? at,
-}) => block.call(pages.map, [
-  at ?? block.number(0),
-  bytes,
-  // PROT_READ | PROT_WRITE
-  block.number(pages.commit == null ? 3 : 0),
-  // MAP_PRIVATE and MAP_FIXED
-  block.number((at == null ? 2 : 0x12) | pages.anonymous),
-  block.number(-1),
-  block.number(0),
-]);
+}) {
+  if (pages.mapNew case final map? when at == null) {
+    return block.call(map, [bytes]);
+  }
+  return block.call(pages.map, [
+    at ?? block.number(0),
+    bytes,
+    // PROT_READ | PROT_WRITE
+    block.number(pages.commit == null ? 3 : 0),
+    // MAP_PRIVATE and MAP_FIXED
+    block.number((at == null ? 2 : 0x12) | pages.anonymous),
+    block.number(-1),
+    block.number(0),
+  ]);
+}
 
 /// The language leaves running out of memory to the implementation.
 void _abort(WordBlock block) {

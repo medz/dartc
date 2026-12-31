@@ -335,7 +335,10 @@ extension on _Codegen {
             globals: bindings.roots,
           ),
           release: _releaseSymbol,
-          space: _libraryUse(isPerThread: plan.isPerThread).space,
+          space: _libraryUse(
+            isPerThread: plan.isPerThread,
+            isShared: plan.isShared,
+          ).space,
         );
 
   NativeObject _libraryObject(
@@ -369,7 +372,7 @@ extension on _Codegen {
     );
     final initial = isolates == null
         ? (bindings.length > 0 ? bindings.storage() : null)
-        : bindings.template;
+        : bindings.template(isolates);
     called.addAll(initial?.references.values ?? const []);
     final (plain, pointers) = _constantData(target, called, _pool, {
       ...image.constants,
@@ -386,7 +389,7 @@ extension on _Codegen {
       tables: _tables,
       zeroFill: {...image.zeroFill, ...places, ..._runtimeStorage(called)},
       objects: {
-        isolates == null ? bindingData : bindingTemplate: ?initial,
+        isolates == null ? bindingData : isolateTemplate: ?initial,
         ...pointers,
         if (entries.plan.serialized)
           _exportMutex: DataFragment(

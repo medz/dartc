@@ -50,7 +50,6 @@ final workerStackCalls = {
 // One inaccessible guard and one writable stack, each a multiple of every
 // supported page size. The top 32 bytes are the worker's join record. The
 // driver only sends a helper tasks that fit in a small part of the stack.
-const workerGuardBytes = 64 * 1024;
 
 /// A fatal command error and a failed print can both bypass threadMain's
 /// return. The owner has joined the current batch before either effect.

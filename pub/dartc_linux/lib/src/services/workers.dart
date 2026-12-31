@@ -1,7 +1,7 @@
 part of '../../services.dart';
 
 const _signalMask = Declaration(library: 'linux', name: 'signalMask');
-const _workerBytes = 2 * workerGuardBytes;
+const _workerBytes = 2 * stackGuardBytes;
 const _recordAt = _workerBytes - workerNodeBytes;
 
 LirFunction _reserveWorker() {
@@ -21,8 +21,8 @@ LirFunction _reserveWorker() {
   ]);
   start.end = Branch(start.offset(base, 1), protect.edge(), fail.edge());
   final status = protect.call(protectPages, [
-    protect.offset(base, workerGuardBytes),
-    protect.number(_workerBytes - workerGuardBytes),
+    protect.offset(base, stackGuardBytes),
+    protect.number(_workerBytes - stackGuardBytes),
     protect.number(3),
   ]);
   protect.end = Branch(status, release.edge(), done.edge());

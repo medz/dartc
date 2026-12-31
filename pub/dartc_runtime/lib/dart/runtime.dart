@@ -11,9 +11,14 @@ import 'package:dartc_ir/tags.dart';
 import 'package:dartc_libraries/primitives.dart';
 
 import '../src/heap_words.dart';
+import '../src/isolate_words.dart';
 import '../src/pool_words.dart';
 
+part 'isolates.dart';
 part 'threads.dart';
+
+/// Whether this asks the kernel, or the C library for the threads of that.
+bool get _isLinux => !isDarwin && !isWindows;
 
 /// The address of the first element of [array].
 external int payloadOf(HeapObject array);
@@ -41,6 +46,8 @@ external int heapLayouts();
 
 extension type const _Heap(int _at) {
   int get start => loadInt64(_at + heapStart);
+  int get end => loadInt64(_at + heapEnd);
+  int get largest => loadInt64(_at + heapLargest);
   int get cursor => loadInt64(_at + heapCursor);
   set cursor(int to) => store64(_at + heapCursor, to);
   int get limit => loadInt64(_at + heapLimit);
