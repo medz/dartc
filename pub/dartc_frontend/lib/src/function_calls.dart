@@ -129,6 +129,7 @@ extension on _Builder {
           isOpen: isOpen,
           checks: (checks ?? dynamicCall) || target.inherited != null,
           isOwn: isOwn,
+          given: slots[i] != null ? target.resolve(p.type) : null,
         ),
     ];
   }
@@ -138,7 +139,8 @@ extension on _Builder {
   /// can reach many functions, it becomes what [type] tells, or each of them
   /// would need code for each kind of value. A static type can only promise too little
   /// for a covariant parameter, or if the call [checks] all of them. Only a
-  /// declaration makes one covariant if the receiver [isOwn].
+  /// declaration makes one covariant if the receiver [isOwn]. An argument that
+  /// is [given] as that type cannot be the null of one that is left out.
   _Typed _argumentFor(
     FormalParameterElement p,
     DartType type,
@@ -146,9 +148,10 @@ extension on _Builder {
     required bool isOpen,
     required bool checks,
     required bool isOwn,
+    DartType? given,
   }) {
     final taken = checks || _isCovariant(p, byClass: !isOwn)
-        ? _parameter(type, value)
+        ? _passedAs(type, _checked(given ?? type, value))
         : _passedAs(type, value);
     if (!isOpen) _showAs(type, taken);
     return switch ((taken.kind, _declared(type))) {

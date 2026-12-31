@@ -10,6 +10,13 @@ Symbol("same") [6] {} [int]
 6
 true
 no bool
+no value
+no value
+no value
+no value
+no value
+Symbol("move") [null] {} []
+Symbol("draw") [] {Symbol("filled"): null} []
 false
 true
 false

@@ -62,6 +62,22 @@ Future<void> main() async {
   } on TypeError {
     print('no bool');
   }
+  // Null is only what it gets if nobody gives it a value.
+  for (final Function() call in [
+    () => (shape as dynamic).draw(filled: null),
+    () => (draw as dynamic)(filled: null),
+    () => Function.apply(draw, const [], {#filled: null}),
+    () => (shape as dynamic).move(null),
+    () => (move as dynamic)(null),
+    () => (shape as dynamic).move(),
+    () => (draw as dynamic)(),
+  ]) {
+    try {
+      call();
+    } on TypeError {
+      print('no value');
+    }
+  }
 
   final animal = Picky(), eat = animal.eat;
   print(animal.eat(''));

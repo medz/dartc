@@ -113,7 +113,11 @@ extension on _Builder {
             value: switch (slots[i]) {
               // Its default can be null whatever its type is.
               null => _default(p),
-              final slot => _checked(target.typeOf(p), args[slot].value),
+              // Nor can the function of a forwarder tell a default from null.
+              final slot => _checked(
+                handler == null ? target.typeOf(p) : target.resolve(p.type),
+                args[slot].value,
+              ),
             },
           ),
       ],
