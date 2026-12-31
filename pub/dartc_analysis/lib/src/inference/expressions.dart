@@ -118,9 +118,8 @@ extension _Expressions on Inference {
     final known = _program.lookup.interfaceOf(own);
     if (!isFunction || _types.kind(known) != .interface) return TypeId.none;
     final member = _program.lookup.find(own, .call, .get, _file);
-    return member.kind == .instance && _types.kind(member.type) == .function
-        ? member.type
-        : TypeId.none;
+    final isMethod = member.id != .none && _declarations.isMethod(member.id);
+    return isMethod ? member.type : TypeId.none;
   }
 
   /// [type] without null and without a future around.

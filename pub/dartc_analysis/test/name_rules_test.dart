@@ -125,6 +125,8 @@ class Called {
   int Function() get call => () => 1;
 }
 int called() => Called()(); //! 'call' is not a method
+final int Function() torn = Called(); //! expected int Function(), found Called
+final Function held = Called().call;
 ''');
 
 void _testFinal() => expectRules('''
