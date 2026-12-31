@@ -386,7 +386,7 @@ final class ObjectPlan({
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,
-      runtime: await _code._libraryRuntime(plan, heap),
+      runtime: await _code._libraryRuntime(plan, code, heap),
     );
   }
 }

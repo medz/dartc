@@ -165,7 +165,7 @@ extension on _Codegen {
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
       tracers: _tracers(hasIsolates: isolates != null),
-      runtime: await _runtimeFor(.command, heap, isolates),
+      runtime: await _runtimeFor(.command, code, heap, isolates),
     );
     final (closed, entry) = _started(object, target, main, arguments);
     return linkNativeExecutable(

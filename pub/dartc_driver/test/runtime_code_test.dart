@@ -64,7 +64,9 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
   final directory = Directory.fromUri(_source.resolve('.')).createTempSync();
   addTearDown(() => directory.deleteSync(recursive: true));
   final changed = File('${directory.path}/runtime.dart')
-    ..writeAsStringSync(text.replaceFirst('../src/', '../../src/'));
+    ..writeAsStringSync(text.replaceAll("'../src/", "'../../src/"));
+  File.fromUri(_source.resolve('threads.dart'))
+      .copySync('${directory.path}/threads.dart');
   await expectLater(
     packRuntime(StandardLibraries(_files, runtimeSource: changed.path)),
     throwsA(
