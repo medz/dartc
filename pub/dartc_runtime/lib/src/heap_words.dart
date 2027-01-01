@@ -35,6 +35,15 @@ const heapScan = 32;
 /// Which rows of the index have a span. Lower rows have higher bits.
 const heapRows = 104;
 
+/// Where the work stack of a collection ends, the color of what it finds, and how
+/// much it marks before other threads help. The objects with weak references
+/// wait from [heapWaiting] on at the other end.
+const heapWorkTop = 56, heapEpoch = 64, heapAlone = 176, heapWaiting = 184;
+
+/// How many places the work stack of a thread that helps uses before it gives
+/// some back.
+const ownPlaces = 256;
+
 /// How often the grant changed, and what is spent of those before it.
 const heapGrant = 0, heapSpent = 48;
 
@@ -86,7 +95,8 @@ const spoiled = 0x0bad0bad0bad0ba8;
 
 /// In an object, the byte that is not zero once a collection found it. In an
 /// array, its count and its first element.
-const markPlace = 5, countPlace = 16, elementsPlace = 24;
+/// The one before it is not zero until the program stores a reference there.
+const armedPlace = 4, markPlace = 5, countPlace = 16, elementsPlace = 24;
 
 /// Marks tell granules apart. A free span this wide covers a word of them.
 const granuleBits = 3, wideBits = 10;

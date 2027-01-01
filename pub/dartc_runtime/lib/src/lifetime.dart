@@ -16,7 +16,7 @@ const _liveReference = Declaration(
 );
 const _releaseDue = Declaration(library: 'dartc:runtime', name: 'release');
 
-const _waiting = 184, _deliveries = 192, _registered = 200;
+const _waiting = heapWaiting, _deliveries = 192, _registered = 200;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
 const _external = heapExternal, _releasing = 216;

@@ -74,7 +74,10 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = heapThreshold;
+const _workTop = heapWorkTop,
+    _epoch = heapEpoch,
+    _old = heapOld,
+    _threshold = heapThreshold;
 // The bytes that this collection read apart from the objects it marked.
 const _scanned = heapScanned;
 // The bytes of the marked objects in which there are no references.
@@ -85,7 +88,7 @@ const _collections = 144;
 // less than zero in a frugal program.
 const _largest = heapLargest, _granted = heapGranted, _needed = heapNeeded;
 // What a collection marks before other threads help.
-const _alone = 176;
+const _alone = heapAlone;
 
 const _heapStateBytes = _nurseryEnd;
 // In an isolate, the memory for its heap, before it uses that too.
@@ -134,7 +137,7 @@ const _minimumWindow = 8 * _chunk;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.
-const _armed = 4, _color = markPlace;
+const _armed = armedPlace, _color = markPlace;
 
 /// The system calls that map pages and that end the process.
 ///
@@ -241,10 +244,7 @@ final class HeapPlan(
     FeatureSpace? modules,
     MarkingThreads? threads,
   }) {
-    if (threads != null &&
-        (!indexed || _tracerPlaces(this) > _mostPlaces(threads.host))) {
-      threads = null;
-    }
+    if (!indexed) threads = null;
     // Where nothing moves, a buffer is an array like others.
     final buffers = {
       for (final MapEntry(key: base, value: id) in _buffers.entries)
@@ -282,7 +282,6 @@ final class HeapPlan(
       if (indexed && moves) ..._nurseryServices(pages, features),
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
-      if (threads != null) ..._sharedTracing(this, features, threads),
       if (pages.commit case final commit?) ...[
         _extend(features, commit),
         if (moves) _emptied(this),

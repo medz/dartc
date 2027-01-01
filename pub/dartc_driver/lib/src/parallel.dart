@@ -23,14 +23,7 @@ extension _NativeThreads on _Codegen {
       );
 
   /// What a collection needs to share its work.
-  MarkingThreads? _tracers({required bool hasIsolates}) => _shares
-      ? MarkingThreads(
-          _host,
-          _serviceSymbol,
-          most: threads,
-          hasRivals: hasIsolates,
-        )
-      : null;
+  MarkingThreads? get _tracers => _shares ? (most: threads) : null;
 
   /// Analyze the exact bodies being emitted, including any loop formation.
   /// It also gives the functions that a helper thread may run, and whether

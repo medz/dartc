@@ -27,6 +27,7 @@ part 'refill.dart';
 part 'settling.dart';
 part 'spans.dart';
 part 'threads.dart';
+part 'tracing.dart';
 
 /// Whether this asks the kernel, or the C library for the threads of that.
 bool get _isLinux => !isDarwin && !isWindows;

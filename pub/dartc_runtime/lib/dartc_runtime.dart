@@ -49,7 +49,6 @@ part 'src/peaks.dart';
 part 'src/pool.dart';
 part 'src/process_end.dart';
 part 'src/settling.dart';
-part 'src/shared_tracer.dart';
 part 'src/sharing.dart';
 part 'src/spans.dart';
 part 'src/stress.dart';
