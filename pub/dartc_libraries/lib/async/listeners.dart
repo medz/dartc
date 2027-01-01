@@ -178,7 +178,7 @@ final class _WhenComplete<T>(
 }
 
 /// Calls back with the result of a future.
-final class _Watcher<T>(
+base class _Watcher<T>(
   final void Function(T value) _onValue,
   final void Function(AsyncError error) _onError,
 ) extends _Listener {
@@ -193,19 +193,6 @@ final class _Watcher<T>(
     return null;
   }
 }
-
-/// Calls back in the current zone when [future] is done.
-void _watch<T>(
-  Future<T> future,
-  void Function(T value) onValue,
-  void Function(AsyncError error) onError,
-) => future is _Future<T>
-    ? future._listen(_Watcher(onValue, onError))
-    : future.then<void>(
-        onValue as FutureOr<void> Function(T),
-        onError: (Object error, StackTrace stackTrace) =>
-            onError(AsyncError(error, stackTrace)),
-      );
 
 /// Like [_watch], but in [zone], which the errors of what a callback of it
 /// returned must be able to reach.

@@ -1,4 +1,4 @@
-/// Where `print` sends its lines.
+/// Where `print` sends its lines, and what the trace of an error has to ask.
 library;
 
 import 'package:dartc_libraries/primitives.dart';
@@ -6,6 +6,11 @@ import 'package:dartc_libraries/primitives.dart';
 /// Writes a line. A zone that handles printing puts its own function here, so
 /// that a program without one holds no zones.
 void Function(String line) printLine = writeLine;
+
+/// Set while an `async` body goes on after a wait, in a program whose traces tell
+/// lines. It gives for each body that waits for this one where that goes on and
+/// the line at which it stopped.
+List<int> Function()? waitingBodies;
 
 /// Text with a unit for each byte of [text] in UTF-8. That is [text] itself if
 /// it is ASCII. A surrogate without its other half becomes U+FFFD.

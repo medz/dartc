@@ -24,7 +24,7 @@ extension on _Builder {
       (f, arguments) =>
           f.sources._recordsThrows ? f._toGeneral(emit(f, arguments)) : f._null,
     );
-    return _define(
+    return _traced(
       StaticCall(
         service,
         words,
@@ -92,7 +92,7 @@ extension on _Builder {
                 .as(_Value.managed)
           : .of(_Value.managed, f._define(constant));
     });
-    return _define(
+    return _traced(
       StaticCall(
         id,
         const [],
@@ -132,6 +132,41 @@ extension on _Builder {
   }
 }
 
+/// The elements that have calls with lines.
+final class _Lined() {
+  final _names = <Element, Declaration>{};
+
+  /// What a trace tells of each, by what names it in a [SourceLine]. That is the
+  /// same whatever types a function is built for.
+  final frames = <Declaration, String>{};
+
+  Declaration nameOf(Element element, Source source) {
+    if (_names[element] case final name?) return name;
+    final name = Declaration(library: 'dartc:read', name: '${_names.length}');
+    frames[name] = _frame(element, source);
+    return _names[element] = name;
+  }
+}
+
+/// What a trace with lines tells of a call in [element]: its name and its
+/// [source], which lack the line and a parenthesis, or nothing where it leaves
+/// the call out.
+String _frame(Element element, Source source) {
+  if ('${element.library.uri}' == 'dart:async') {
+    switch (element.name) {
+      // What only starts an `async` body.
+      case '_begin':
+        return '';
+      case '_resumed':
+        return goesOn;
+    }
+  }
+  final name = _label(element);
+  if (name.isEmpty) return name;
+  // A part is a source of its own.
+  return '$name (${source.file.uri}';
+}
+
 /// How a stack trace names [element], or nothing for what records the trace.
 String _label(Element element) {
   final owner = element.enclosingElement;
@@ -140,7 +175,8 @@ String _label(Element element) {
       '${_label(element.owner)}.${name.isEmpty ? '<anonymous closure>' : name}',
     ConstructorElement() => element.displayName,
     ExecutableElement(:final displayName) when owner is InstanceElement =>
-      owner.name == '_CallTrace' && owner.library.isDartCore
+      (owner.name == '_CallTrace' || owner.name == '_LineTrace') &&
+              owner.library.isDartCore
           ? ''
           : '${owner.name}.$displayName',
     // A closure in what a field starts with.

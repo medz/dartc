@@ -140,11 +140,12 @@ extension on _Builder {
 
   /// Reads source of [inner] while [run] does.
   T _within<T>(_Scope inner, T Function() run) {
-    final outer = (routine, scope, declaring, _source, _tested);
+    final outer = (routine, scope, declaring, _source, _tested, _around);
     scope = inner;
     _source = null;
     _tested = null;
     if (inner is _Routine) {
+      if (inner.element != declaring) _around = _here;
       routine = inner;
       declaring = inner.element;
     }
@@ -156,6 +157,7 @@ extension on _Builder {
       declaring = outer.$3;
       _source = outer.$4;
       _tested = outer.$5;
+      _around = outer.$6;
     }
   }
 
@@ -180,7 +182,7 @@ extension on _Builder {
         _within(next, () => _initializeWith(next, bound, parts));
       });
     }
-    _initializeFields(c.enclosingElement, 0, parts);
+    _initializeFields(c.enclosingElement, 0, parts, c);
     for (final p in c.formalParameters) {
       if (p.field case final field?) {
         _setField(parts, _own(field), _readVariable(p));
@@ -202,9 +204,13 @@ extension on _Builder {
       final words = [
         for (final p in sources._bodyParameters(target)) _locals[p]!,
       ];
-      parts.bodies.add(
-        (object) => _staticCall(target.body, [object, ...words]),
-      );
+      // A function that only makes the object hands it on to its own body.
+      final line = _around ?? const SourceLine(-1);
+      parts.bodies.add((object) {
+        _told = line;
+        _staticCall(target.body, [object, ...words]);
+        _told = null;
+      });
     }
   }
 
@@ -245,7 +251,7 @@ extension on _Builder {
           _ClassScope(
             withArguments(mixin, cls._given(mixin, type.typeArguments)),
           ),
-          () => _initializeFields(mixin.element, nth, parts),
+          () => _initializeFields(mixin.element, nth, parts, c),
         );
       }
     }
@@ -254,16 +260,27 @@ extension on _Builder {
     if (base.isDartCoreObject) return;
     final next = _Routine(parent, base.typeArguments);
     final bound = _bindArguments(next, args);
-    _within(next, () => _initializeWith(next, bound, parts));
+    final above = _above(c.source, c.superOffset);
+    _within(next, () {
+      _around = above;
+      _initializeWith(next, bound, parts);
+    });
   }
 
-  /// The initializing expressions of the fields that [e] itself declares.
-  void _initializeFields(InterfaceElement e, int nth, _Construction parts) {
+  /// The initializing expressions of the fields that [e] itself declares, which
+  /// [c] evaluates.
+  void _initializeFields(
+    InterfaceElement e,
+    int nth,
+    _Construction parts,
+    ConstructorElement c,
+  ) {
     for (final field in e.fields) {
       final init = field.initializer;
       if (field.isStatic || field.isLate || init.isNone) continue;
       closures.plan(field);
-      final outer = (declaring, _source, _tested);
+      final outer = (declaring, _source, _tested, _around);
+      _around = _above(c.source, c.offset);
       declaring = field;
       _source = field.source;
       _tested = null;
@@ -271,6 +288,7 @@ extension on _Builder {
       declaring = outer.$1;
       _source = outer.$2;
       _tested = outer.$3;
+      _around = outer.$4;
     }
   }
 

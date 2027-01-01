@@ -240,13 +240,15 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       StaticCall() when texts.containsKey(id) => StringLiteral(
         'Unhandled exception:\n${texts[id]}\n',
       ),
-      StaticCall(target: throwObject, :final arguments) => StaticCall(
-        texts.containsKey(arguments.single) ? commandError : uncaughtObject,
-        arguments,
-        signature: texts.containsKey(arguments.single)
-            ? const CallSignature()
-            : op.signature,
-      ),
+      StaticCall(target: throwObject, :final arguments, :final line) =>
+        StaticCall(
+          texts.containsKey(arguments.single) ? commandError : uncaughtObject,
+          arguments,
+          signature: texts.containsKey(arguments.single)
+              ? const CallSignature()
+              : op.signature,
+          line: line,
+        ),
       _ => op,
     };
   }

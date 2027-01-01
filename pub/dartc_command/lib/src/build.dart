@@ -43,6 +43,7 @@ Future<CommandImage> buildExecutable(
       libraries,
       packages: packages,
       declared: options.define,
+      tracesLines: tracesErrors,
     );
     sources?.addAll(program.imported);
     files?.addAll(program.paths);

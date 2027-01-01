@@ -4,7 +4,7 @@ abstract interface class StackTrace {
   static const StackTrace empty = _StringStackTrace('');
   StackTrace();
   factory StackTrace.fromString(String stackTraceString) = _StringStackTrace;
-  static StackTrace get current => _CallTrace(frameRecord());
+  static StackTrace get current => _traceAt(frameRecord());
   String toString();
 }
 
@@ -17,7 +17,7 @@ final class _StringStackTrace implements StackTrace {
 }
 
 StackTrace _traceFrom(StackTrace? given, int record) =>
-    given ?? _CallTrace(record);
+    given ?? _traceAt(record);
 
 /// The trace of the throw that is on its way to a handler.
 StackTrace? _onItsWay;

@@ -372,6 +372,9 @@ int frameRecord() => 0;
 int functionNames() => 0;
 int namesBase() => 0;
 bool keepsTraces() => true;
+int resumeAddress<A, R>(Suspended<A, R> body) => 0;
+int stateWord<A, R>(Suspended<A, R> body) => 0;
+
 Never throwAgain(Object error, Object trace) =>
     Error.throwWithStackTrace(error, trace as StackTrace);
 

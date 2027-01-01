@@ -359,8 +359,13 @@ final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
 
 /// A call with the platform's C convention. One that [collects] can run the
 /// collector before it returns.
-sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
-    extends WordOp {
+sealed class CallOp(
+  Iterable<ValueId> arguments, {
+  final bool collects = false,
+
+  /// Where the call stands, in a program that records traces.
+  final SourceLine? line,
+}) extends WordOp {
   final List<ValueId> arguments = lasting(arguments);
 }
 
@@ -379,6 +384,7 @@ final class CallAddress(
   final bool variadic = false,
   final Declaration? through,
   super.collects,
+  super.line,
 }) extends CallOp;
 
 /// [ifTrue] where [condition] is not zero, and otherwise [ifFalse].
@@ -398,4 +404,5 @@ final class CallDirect(
   // Preserved word registers a stack walk needs in memory, by ABI
   // index. Null requests the complete bank.
   final Set<int>? capture = const {},
+  super.line,
 }) extends CallOp;

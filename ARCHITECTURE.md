@@ -311,8 +311,25 @@ addresses of the frames in a [table](pub/dartc_runtime/lib/src/unwinding.dart), 
 the innermost outwards. An exception never crosses a frame of C. A stack trace is
 recorded only in a program that reads one, or that `dartc run` or `dartc test`
 builds. Such a program also reports an uncaught error with its trace, though from
-`dartc build` a failed cast or null check may only have its text. An exhausted stack
-ends the isolate, and
+`dartc build` a failed cast or null check may only have its text. A frame names its
+function.
+
+Programs that `dartc run` and `dartc test` build also tell the source and line of
+each call. Each call keeps the line that it was written on, also where its function becomes part of another one, and a
+[table](pub/dartc_driver/lib/src/call_lines.dart) has them by the address that a
+call returns to. So code that differs only in its lines is not shared, and a call
+that never returns keeps the frame of its caller. All of this is known before the
+first function is translated, so any other program carries no lines at all.
+
+What made an `async` body go on after a wait is the event loop, so there a trace
+with lines goes on with the bodies that wait for it instead. They are
+[found from its future](pub/dartc_libraries/lib/async/callers.dart), by the newest
+that listens to each one, and each keeps the line where it stopped in the word
+that says where that was. A wait only notes which body goes on. The source that
+does all this is [not even read](pub/dartc_sources/lib/src/standard.dart) for any
+other program.
+
+An exhausted stack ends the isolate, and
 [no handler runs](https://github.com/medz/dartc/issues/424).
 
 ## Arithmetic with an instruction of its own

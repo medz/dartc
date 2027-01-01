@@ -104,6 +104,8 @@ void main() {
       [
         for (final path in [
           'lib/core/**',
+          // No library has it for the analyzer, but most programs do.
+          'lib/async/no_callers.dart',
           'test/support/core.dart',
           'test/vm/core/**',
         ])

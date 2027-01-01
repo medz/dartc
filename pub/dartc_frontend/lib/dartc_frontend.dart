@@ -221,7 +221,7 @@ final class LibraryMir(
   /// The variable of each deferred import, by its prefix.
   final _imports = <_Prefix, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
-  final declarations = <Declaration, ExecutableElement>{};
+  final declarations = <Declaration, ExecutableElement>{}, _lined = _Lined();
 
   /// What [entry] reaches.
   MirProgram command() {
@@ -283,7 +283,7 @@ final class LibraryMir(
   final _tableBodies = <Declaration, BuiltFunction>{};
 
   /// What the bodies are packed with.
-  final _packs = PackedForms();
+  late final _packs = PackedForms(keepsLines: tracesErrors);
 
   /// The answer of the last question for the names of all classes.
   _Names? _names;
