@@ -12,7 +12,7 @@ final class Numbering({required final bool keepsLines}) {
 
   late final _packs = PackedForms(keepsLines: keepsLines);
   final _tags = _LastingTags();
-  final _constants = <(int, String), String>{};
+  final _constants = _Constants();
   final _tables = <TableOp<Object>, Declaration>{};
 
   /// The operations of [_packs] with the numbers of the tags.
@@ -88,8 +88,9 @@ final class _LastingTags() extends _Tags {
   /// The end of the room that each row has.
   final _ends = <int, int>{};
 
-  /// The room that is left for new rows of each kind.
-  final _spare = <_Tagged, (int, int)>{};
+  /// The room that is left for new rows of each kind, from the first tag to the
+  /// second.
+  final _spare = <_Tagged, int>{}, _spareEnds = <_Tagged, int>{};
 
   /// Whether the last [settle] gave other numbers to tags that had some.
   bool moved = false;
@@ -110,10 +111,10 @@ final class _LastingTags() extends _Tags {
 
   @override
   int take(Object name, [Object? family, _Tagged tagged = .generic]) {
-    final row = family == null
+    final Object? text = family == null ? null : _textOf(family);
+    final row = text == null
         ? 0
-        : _families[(tagged, _textOf(family))] ??=
-              tagged.firstRow + _families.length;
+        : _families[(tagged, text)] ??= tagged.firstRow + _families.length;
     return _take('${tagged.index} ${_textOf(name)}', () {
       if (_unused[row] case [..., final last] && final unused) {
         unused.removeLast();
@@ -181,7 +182,8 @@ final class _LastingTags() extends _Tags {
         _starts[row] = at;
         at = _ends[row] = at + _roomFor(_counts[row]!);
       }
-      _spare[kind] = (at, at += 1024);
+      _spare[kind] = at;
+      _spareEnds[kind] = at += 1024;
     }
   }
 
@@ -198,12 +200,11 @@ final class _LastingTags() extends _Tags {
         continue;
       }
       final kind = _kindOf(row);
-      final (first, end) = _spare[kind]!;
-      final next = first + _roomFor(count);
-      if (next > end) return false;
+      final first = _spare[kind]!, next = first + _roomFor(count);
+      if (next > _spareEnds[kind]!) return false;
       _starts[row] = first;
       _ends[row] = next;
-      _spare[kind] = (next, end);
+      _spare[kind] = next;
     }
     return true;
   }

@@ -42,11 +42,10 @@ final class Sharing() {
     final result = Sharing()
       ..keepsRecords = found._keepsRecords
       .._times = found._times;
-    final all = program.declarations,
-        names = {for (final k in found._keys) k.$3};
-    for (var i = 0; names.isNotEmpty && i < all.length; i++) {
+    final all = program.declarations;
+    for (var i = 0; found._keys.isNotEmpty && i < all.length; i++) {
       final id = DeclarationId(i);
-      if (names.contains(all.name(id)) &&
+      if (found._names.contains(all.name(id)) &&
           found._keys.contains(SharedCode._keyOf(all, id))) {
         result._members.add(id);
       }
@@ -144,19 +143,15 @@ final class TooManyShapes() implements Exception;
 final class SharedCode() {
   var _keepsRecords = Sharing().keepsRecords;
   int _times = 0;
-  var _keys = <(Uri, NameId?, NameId, DeclarationKind)>{};
+  var _keys = const <String>{};
 
-  static (Uri, NameId?, NameId, DeclarationKind) _keyOf(
-    Declarations all,
-    DeclarationId id,
-  ) {
+  /// The names in [_keys]. Few others have to be written.
+  var _names = const <NameId>{};
+
+  static String _keyOf(Declarations all, DeclarationId id) {
     final owner = all.ownerOf(id);
-    return (
-      all.libraryOf(id).uri,
-      owner.isNone ? null : all.name(owner),
-      all.name(id),
-      all.kind(id),
-    );
+    final around = owner.isNone ? '' : all.name(owner);
+    return '${all.libraryOf(id).uri} $around ${all.name(id)} ${all.kind(id)}';
   }
 
   void _take(Sharing sharing, Program program) {
@@ -165,6 +160,7 @@ final class SharedCode() {
     _keys = {
       for (final id in sharing._members) _keyOf(program.declarations, id),
     };
+    _names = {for (final id in sharing._members) program.declarations.name(id)};
   }
 }
 

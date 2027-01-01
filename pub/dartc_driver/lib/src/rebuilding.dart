@@ -190,6 +190,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       thread: surroundings.thread,
       hasThreadWord: surroundings.threadWord != null,
       watches: true,
+      lineBytes: _code._lineBytes(const []),
       demands: demands,
       identifier: identifier,
       namesFunctions: namesFunctions,
@@ -470,10 +471,11 @@ final class _Changed(
 /// changes. The traced ones come first, and both have room for more.
 final class _LastingWords(final int _traced, final int _others) {
   final _places = <BindingWord, int>{};
-  late final _free = {
-    true: [for (var i = _traced - 1; i >= 0; i--) i],
-    false: [for (var i = _others - 1; i >= 0; i--) _traced + i],
-  };
+  late final _freeTraced = [for (var i = _traced - 1; i >= 0; i--) i];
+  late final _freeOthers = [for (var i = _others - 1; i >= 0; i--) _traced + i];
+
+  List<int> _freeFor(BindingWord word) =>
+      word.traced ? _freeTraced : _freeOthers;
 
   /// The places of [words].
   static _LastingWords around(Set<BindingWord> words) {
@@ -488,12 +490,12 @@ final class _LastingWords(final int _traced, final int _others) {
   bool take(Set<BindingWord> words) {
     _places.removeWhere((word, place) {
       if (words.contains(word)) return false;
-      _free[word.traced]!.add(place);
+      _freeFor(word).add(place);
       return true;
     });
     for (final word in words) {
       if (_places.containsKey(word)) continue;
-      final free = _free[word.traced]!;
+      final free = _freeFor(word);
       if (free.isEmpty) return false;
       _places[word] = free.removeLast();
     }

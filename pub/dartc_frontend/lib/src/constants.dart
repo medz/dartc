@@ -9,8 +9,19 @@ int _doubleBits(double n) => (ByteData(8)..setFloat64(0, n)).getInt64(0);
 /// Intern immutable data by class and field identity. Children already
 /// have a canonical index, so one lookup never compares a whole subtree.
 /// [Constant objects](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12592-L12608)
-final class _Constants(final Map<(int, String), String> _keys) {
-  final data = <String, ConstantData>{};
+final class _Constants() {
+  final _keys = <(int, String), String>{};
+
+  /// What the program has of them.
+  var data = <String, ConstantData>{};
+
+  /// Forgets the program, so that another one can have them with the same symbols.
+  void leave() {
+    data = {};
+    objects.clear();
+    isData.clear();
+    made.clear();
+  }
 
   // A constant can reach the same evaluated child by many paths.
   // Visit that child once. Distinct expressions still use the structural

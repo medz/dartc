@@ -221,7 +221,10 @@ final class LibraryMir(
   /// Whether C enters the program by its exports.
   bool get isLibrary => entry == null;
 
-  late final _constants = _Constants(numbering?._constants ?? {});
+  late final _Constants _constants = switch (numbering) {
+    Numbering(:final _constants) => _constants..leave(),
+    null => _Constants(),
+  };
 
   /// The variable of each deferred import, by its prefix.
   final _imports = <_Prefix, Declaration>{};
@@ -371,7 +374,9 @@ final class LibraryMir(
       _settleTags();
       if (numbering case final numbering?) {
         final known = numbering._settle(this, bodies);
-        return MirProgram(_facts(known, exports), numbering._settled, known);
+        final facts = _facts(known, exports);
+        _constants.leave();
+        return MirProgram(facts, numbering._settled, known);
       }
       final facts = _facts(bodies, exports);
       _packs.replace(_settled);
