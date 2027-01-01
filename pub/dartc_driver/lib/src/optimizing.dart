@@ -209,7 +209,7 @@ final class _Batch._(
     for (final (i, function) in _functions.indexed) {
       final body = function!.open(_operations), simple = _simplified(body);
       if (identical(simple, body)) continue;
-      next[i] = (forms ??= PackedForms(_operations)).pack(simple);
+      next[i] = (forms ??= PackedForms(known: _operations)).pack(simple);
     }
     return ._(
       first,

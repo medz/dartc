@@ -369,6 +369,7 @@ final class _Codegen(
             ? null
             : (id) => (features?[id], _heapless.contains(id)),
         tags: general,
+        keepsLines: tracesErrors,
       );
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
       bodyOf = inliner.bodyOf;

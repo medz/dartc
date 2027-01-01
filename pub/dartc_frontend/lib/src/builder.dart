@@ -162,17 +162,18 @@ final class _Builder(
   /// stack trace tells that. It is the line of the node's own token, such as the
   /// name of a member or an operator, and not of where its receiver starts.
   ValueId _traced(FunctionOp operation) =>
-      _define(sources.tracesErrors ? operation.atLine(_lineHere()) : operation);
+      _define(sources.tracesErrors ? _withLine(operation) : operation);
 
-  SourceLine? _lineHere() {
-    if (_leftOut) return const SourceLine(-1);
+  MirOp _withLine(FunctionOp operation) {
+    if (_leftOut) return operation.atLine(const SourceLine(-1));
     final at = site;
-    if (at == null) return null;
+    if (at == null) return operation;
     final (line, _) = model.lineOf(
       at.source.file,
       at.source.tree.start(at.node),
     );
-    return _line.line == line ? _line : _line = SourceLine(line);
+    if (_line.line != line) _line = SourceLine(line);
+    return operation.atLine(_line);
   }
 
   MirFunction build(Declaration declaration, List<_Kind> types) {

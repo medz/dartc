@@ -2,7 +2,12 @@ part of '../mir.dart';
 
 /// What packed functions share: each operation once, whatever it reads and
 /// wherever it stands.
-final class PackedForms([Iterable<MirOp> known = const []]) {
+final class PackedForms({
+  Iterable<MirOp> known = const [],
+
+  /// Whether a call or a wait can have a line.
+  final bool keepsLines = true,
+}) {
   /// What the packed functions need to open again. Those known from the
   /// start come first.
   final operations = <MirOp>[];
@@ -144,6 +149,12 @@ final class _Packing(final PackedForms _forms) {
     lines = const [];
     _number(function.blocks.length);
     function.blocks.forEach(_block);
+    if (!_forms.keepsLines) return;
+    for (final block in function.blocks) {
+      for (final (_, op) in block.definitions) {
+        if (op is FunctionOp) _line(op.sourceLine);
+      }
+    }
   }
 
   void _block(BasicBlock<MirOp> block) {
@@ -154,7 +165,6 @@ final class _Packing(final PackedForms _forms) {
       _number(_forms._placeOf(op));
       _value(id);
       _values(op.inputs);
-      if (op is FunctionOp) _line(op.sourceLine);
     }
     switch (block.end) {
       case Return(:final value, :final rest):

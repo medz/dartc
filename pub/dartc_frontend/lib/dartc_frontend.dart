@@ -283,7 +283,7 @@ final class LibraryMir(
   final _tableBodies = <Declaration, BuiltFunction>{};
 
   /// What the bodies are packed with.
-  final _packs = PackedForms();
+  late final _packs = PackedForms(keepsLines: tracesErrors);
 
   /// The answer of the last question for the names of all classes.
   _Names? _names;

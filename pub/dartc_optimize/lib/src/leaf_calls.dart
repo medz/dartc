@@ -30,19 +30,22 @@ final class LeafInliner(
 
   /// Those that a value of any kind has, if the program has such values.
   final GeneralTags? _tags,
+
+  /// Whether a call or a wait can have a line.
+  final bool _keepsLines = true,
 }) {
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
-  /// The first function of each form, and what others of that form became.
+  /// The first function of each form, what others of that form became, and the
+  /// line of the call of each that only passes its call on.
   late final _forms = _FirstOfForm(bodyOf, _home);
   final _equals = <Declaration, Declaration>{};
-
-  /// The line of the call of each function that only passes its call on.
   final _passing = <Declaration, SourceLine>{};
 
   /// Functions that nothing calls any longer. They are most of a large program,
   /// and an equal function can still bring one back.
-  final _unused = <Declaration, PackedFunction>{}, _packed = PackedForms();
+  final _unused = <Declaration, PackedFunction>{};
+  late final _packed = PackedForms(keepsLines: _keepsLines);
 
   /// Functions that the word of an activation names.
   late final Set<Declaration> _activatedOnes;
