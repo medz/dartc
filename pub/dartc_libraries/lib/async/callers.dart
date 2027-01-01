@@ -5,13 +5,13 @@ part of 'async.dart';
 
 /// The callers of a body that completes [future], as [ResumedBody.callers] has
 /// them. They are found from the future that each one completes: by the newest
-/// that listens to it.
+/// that listens to it. Each throw looks for them, so a long way ends early.
 List<int> _awaiting(_Future<Object?>? future) {
   final found = <int>[];
   // Waits that can never end can close a circle, and only at a combinator, the
   // one thing that completes a future from more than one source.
   final combined = <_Future<Object?>>[];
-  while (future != null) {
+  for (var left = 256; future != null && left > 0; left--) {
     switch (future._listeners) {
       case final _Waiting waiting:
         _addStop(found, waiting._body);

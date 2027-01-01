@@ -312,17 +312,17 @@ the innermost outwards. An exception never crosses a frame of C. A stack trace i
 recorded only in a program that reads one, or that `dartc run` or `dartc test`
 builds. Such a program also reports an uncaught error with its trace, though from
 `dartc build` a failed cast or null check may only have its text. A frame names its
-function, source and line, and a file by its name alone, so that the bytes do not
-depend on where the sources lie. Each call keeps the line that it was written on,
-also where its function becomes part of another one, and a table behind the
-[names of the functions](pub/dartc_driver/lib/src/call_lines.dart) has them by the
-address that a call returns to. So code that differs only in its lines is not
-shared, though equal functions on the same line of two files still are and are
-told as the first. A call that never returns keeps the frame of its caller, and
-another call that ends a function can still take its frame.
+function.
 
-What made an `async` body go on after a wait is the event loop, so there the trace
-goes on with the bodies that wait for it instead. They are
+Programs that `dartc run` and `dartc test` build also tell the source and line of
+each call. Each call keeps the line that it was written on, also where its function becomes part of another one, and a
+[table](pub/dartc_driver/lib/src/call_lines.dart) has them by the address that a
+call returns to. So code that differs only in its lines is not shared, and a call
+that never returns keeps the frame of its caller. All of this is known before the
+first function is translated, so any other program carries no lines at all.
+
+What made an `async` body go on after a wait is the event loop, so there a trace
+with lines goes on with the bodies that wait for it instead. They are
 [found from its future](pub/dartc_libraries/lib/async/callers.dart), by the newest
 that listens to each one, and each keeps the line where it stopped in the word
 that says where that was. A wait only notes which body goes on.

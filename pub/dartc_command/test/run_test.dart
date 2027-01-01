@@ -55,14 +55,14 @@ void _expectNothingLeft() =>
 /// What ends a program is told with the calls that led to it.
 void _uncaughtErrors() {
   for (final (name, body, report) in [
-    ('of a call', 'dig(3 + arguments.length);', 'none\n#0 dig (main.dart:'),
+    ('of a call', 'dig(3 + arguments.length);', 'none\n#0 dig (file://'),
     (
       'later',
       "Future(() => dig(3)); Future(() {});",
-      'none\n#0 dig (main.dart:',
+      '/main.dart:2)\n#1 main.<anonymous closure> (file://',
     ),
     ('from a failed check', 'list[3];', 'RangeError'),
-    ('without a text', 'throw Silent();', '\n#0 main (main.dart:'),
+    ('without a text', 'throw Silent();', '\n#0 main (file://'),
     (
       'with a trace of its own',
       "Error.throwWithStackTrace('none', StackTrace.fromString('given'));",

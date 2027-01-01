@@ -132,10 +132,9 @@ extension on _Builder {
   }
 }
 
-/// What a trace tells of a call of [element]: its name and the source that has
-/// it, which lack the line and a parenthesis, or nothing where it leaves the
-/// call out. A file is told by its name
-/// alone, so that the same sources give the same bytes wherever they lie.
+/// What a trace with lines tells of a call of [element]: its name and the source
+/// that has it, which lack the line and a parenthesis, or nothing where it leaves
+/// the call out.
 String _frame(ExecutableElement element) {
   if ('${element.library.uri}' == 'dart:async') {
     switch ((element.enclosingElement?.name, element.name)) {
@@ -148,10 +147,8 @@ String _frame(ExecutableElement element) {
   }
   final name = _label(element);
   if (name.isEmpty) return name;
-  // A part is a source of its own. Both are ASCII.
-  final source = element.source.file.uri;
-  final from = source.isScheme('file') ? source.path.split('/').last : source;
-  return '$name ($from';
+  // A part is a source of its own.
+  return '$name (${element.source.file.uri}';
 }
 
 /// How a stack trace names [element], or nothing for what records the trace.

@@ -1,0 +1,7 @@
+{
+  "why": "Programs of dartc run and dartc test name the source and line of each call in stack traces, and who waits for an async body. The compiler keeps lines through its phases and holds the source of what reads them. What dartc build makes has none of it.",
+  "fixes": "#1065 for dartc run and dartc test, of the 100000 bytes granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 14500
+  }
+}

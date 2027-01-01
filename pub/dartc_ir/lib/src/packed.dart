@@ -64,8 +64,8 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   }
 
   /// Has [change] for each operation in its place. No function is packed later.
-  /// What takes a line stays so and nothing else comes to, which tells whether
-  /// the bytes of a function have a line after it.
+  /// What takes a line stays so and nothing else comes to, since the lines of a
+  /// function are in the order of what takes one.
   void replace(MirOp Function(MirOp op) change) {
     for (var i = 0; i < operations.length; i++) {
       final op = change(operations[i]);
@@ -106,8 +106,8 @@ final class PackedFunction._(
   final CallSignature signature,
   final Uint8List _bytes,
 
-  /// The lines of its calls, in the order in which the bytes name them.
-  final List<SourceLine> _lines,
+  /// The line of each operation that takes one, up to the last that has it.
+  final List<SourceLine?> _lines,
 ) {
   /// About how much there is to do for it.
   int get size => _bytes.length;
@@ -135,12 +135,13 @@ final class _Packing(final PackedForms _forms) {
 
   Uint8List get bytes => _items.sublist(0, _length);
 
-  /// Those of the calls of the last function.
-  var lines = <SourceLine>[];
+  /// As [PackedFunction] has them.
+  List<SourceLine?> lines = const [];
+  int _calls = 0;
 
   void function(MirFunction function) {
-    _length = _last = 0;
-    lines = [];
+    _length = _last = _calls = 0;
+    lines = const [];
     _number(function.blocks.length);
     function.blocks.forEach(_block);
   }
@@ -178,11 +179,14 @@ final class _Packing(final PackedForms _forms) {
     }
   }
 
-  /// Zero for none, and else one more than the place in [lines].
   void _line(SourceLine? line) {
-    if (line == null) return _number(0);
+    final place = _calls++;
+    if (line == null) return;
+    if (lines.isEmpty) lines = [];
+    while (lines.length < place) {
+      lines.add(null);
+    }
     lines.add(line);
-    _number(lines.length);
   }
 
   void _end(_PackedEnd end, [ValueId? value]) {
@@ -234,7 +238,7 @@ final class _Opening(
   final MirFunction? _origin,
 ) {
   late final _bytes = _function._bytes;
-  int _at = 0, _last = 0;
+  int _at = 0, _last = 0, _calls = 0;
 
   late final body = MirFunction(
     _origin?.declaration ?? _function.declaration,
@@ -267,9 +271,10 @@ final class _Opening(
   (ValueId, MirOp) _definition() {
     final op = _operations[_number()];
     final value = _value(), read = op._on(_values());
-    if (!op.takesLine) return (value, read);
-    final line = _number(), lines = _function._lines;
-    return (value, line == 0 ? read : read.atLine(lines[line - 1]));
+    final lines = _function._lines;
+    if (_calls >= lines.length || !op.takesLine) return (value, read);
+    final line = lines[_calls++];
+    return (value, line == null ? read : read.atLine(line));
   }
 
   Transfer _end() => switch (_PackedEnd.values[_number()]) {

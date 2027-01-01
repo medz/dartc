@@ -172,6 +172,10 @@ if it records traces anyway, as one with `async` functions or `catch (error, tra
 does. A failed cast or null check may still print only its text there. Any other
 program prints only the text, which keeps it small.
 
+With `dartc run` and `dartc test`, a stack trace names the file and line of each
+call. After an `await` it goes on with the bodies that wait. That of a program from
+`dartc build` only names functions, and not those that became part of others.
+
 `dartc test` compiles the tests of a package, which use `package:test`, and runs
 each file in a process of its own:
 
