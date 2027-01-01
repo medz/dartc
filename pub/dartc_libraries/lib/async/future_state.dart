@@ -32,7 +32,7 @@ final class _Future<T> extends Task implements Future<T> {
       _state = _hasValue;
 
   /// For who has nothing to wait for. No zone can hold that up.
-  new ended() : _zone = Zone.root, _state = _hasValue;
+  new ended([this._value]) : _zone = Zone.root, _state = _hasValue;
 
   final Zone _zone;
   var _state = _pending;
