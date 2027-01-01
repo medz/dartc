@@ -2,10 +2,20 @@ part of '../dartc_driver.dart';
 
 extension on _Codegen {
   _FunctionLabels? get _functionLabels => switch (labels) {
-    (:final base, :final names) => _FunctionLabels(symbols[base], {
-      for (final MapEntry(key: id, value: symbol) in symbols.entries)
-        symbol: names[id] ?? '',
-    }, tracesErrors ? names : null),
+    (:final base, :final names) => _FunctionLabels(
+      symbols[base],
+      {
+        for (final MapEntry(key: id, value: symbol) in symbols.entries)
+          symbol: names[id] ?? '',
+      },
+      switch (linesRoot) {
+        final root? => names.map(
+          (id, name) => MapEntry(id, name.replaceFirst('($root', '(')),
+        ),
+        _ => tracesErrors ? names : null,
+      },
+      notesLines: linesRoot != null,
+    ),
     null => null,
   };
 }
@@ -18,20 +28,36 @@ final class _FunctionLabels(
   final Map<String, String> names,
 
   /// The names of all functions, also of those that are only part of others, if
-  /// traces tell lines. Each goes with its source then.
-  final Map<Declaration, String>? _declared,
-) {
-  Map<String, Uint8List> data(Set<String> called, TextSection text) => {
-    if (called.contains(functionNames)) functionNames: _table(text),
+  /// calls have lines. Each goes with its source then.
+  final Map<Declaration, String>? _declared, {
+
+  /// Whether the program only tells names, and a file tells the lines.
+  final bool notesLines = false,
+}) {
+  _CallLines? _noted;
+
+  /// The file with the lines of a program for [target], if they are noted. The
+  /// program is laid out before.
+  Uint8List? fileFor(Target target) => switch (_noted) {
+    final lines? => _debugFile(lines, target),
+    null => null,
   };
+
+  Map<String, Uint8List> data(Set<String> called, TextSection text) {
+    if (notesLines) _noted = _linesIn(text, _declared!);
+    return {if (called.contains(functionNames)) functionNames: _table(text)};
+  }
 
   /// The names in a module that starts with the symbol [start].
   Uint8List of(TextSection text, String start) =>
       _FunctionLabels(start, names, _declared)._table(text);
 
-  Uint8List _table(TextSection text) => _declared == null
+  Uint8List _table(TextSection text) => _declared == null || notesLines
       ? _encode(text.symbols, text.bytes.length)
-      : _encodeLines(text, _declared);
+      : _linesIn(
+          text,
+          _declared,
+        ).table(first: base == null ? 0 : text.symbols[base]!);
 
   /// The functions of the program in the order of their addresses in
   /// [symbols]. A function without a label is not Dart's, and so is what

@@ -147,11 +147,12 @@ final class ProgramModules(
 );
 
 /// A linked command can be streamed to a file or read as a single buffer. A
-/// split one has [modules].
+/// split one has [modules]. If its lines are noted, [debugFile] has them.
 final class CommandImage._(
   final ByteImage _file,
-  final ProgramModules? modules,
-) {
+  final ProgramModules? modules, [
+  final Uint8List? debugFile,
+]) {
   Stream<Uint8List> get stream => _file.stream;
   Uint8List get bytes => _file.bytes;
 }
@@ -169,6 +170,7 @@ CommandImage linkNativeExecutable(
   bool hasThreadWord = false,
   AssetDemands? assets,
   ProgramModules Function(NativeObject, List<LinkedOverlay>)? modules,
+  Uint8List? debugFile,
 }) {
   ProgramModules? files;
   final output = modules == null
@@ -191,7 +193,7 @@ CommandImage linkNativeExecutable(
     hasThreadWord: hasThreadWord,
     overlays: output,
   );
-  return ._(image, files);
+  return ._(image, files, debugFile);
 }
 
 /// Every backend opens the libraries itself, so the check belongs to the

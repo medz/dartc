@@ -108,7 +108,6 @@ extension on _Codegen {
     required Features? features,
   }) => () async {
     await _prepare([root], bodies, features: features);
-    _foreignCode?.select(bodies.values);
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);
@@ -136,7 +135,7 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
-    final split = _split(features);
+    final split = _split(features), labels = _functionLabels;
     final (object, main) = _commandObject(
       target,
       code,
@@ -149,7 +148,7 @@ extension on _Codegen {
       lineBytes: lineBytes,
       pool: _pool,
       general: general,
-      labels: _functionLabels,
+      labels: labels,
       bindings: bindings,
       watches: watches,
       split: split,
@@ -173,6 +172,7 @@ extension on _Codegen {
       hasThreadWord: threadWord != null,
       assets: demands,
       modules: split?.files,
+      debugFile: labels?.fileFor(target),
     );
   };
 }

@@ -28,7 +28,7 @@ extension on LibraryMir {
       failures: _failures.made,
       layouts: layouts,
       generalTags: _general,
-      labels: _readsNames
+      labels: _readsNames || notesLines
           ? (
               base: _namesBase,
               names: {

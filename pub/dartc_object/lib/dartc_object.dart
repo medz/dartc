@@ -44,8 +44,9 @@ extension type const AddressSite._(
 }
 
 /// A call that returns to `offset` and what a stack trace tells of it, which
-/// only the one that writes its table reads.
-typedef CallLine = ({int offset, Object line});
+/// only the one that writes its table reads. If that is noted for a file, equal
+/// code is shared and has the lines of each, first those of what it is from.
+typedef CallLine = ({int offset, Object line, bool isNoted});
 
 /// The machine code of one function, with calls of others by their symbols.
 final class Fragment._(
@@ -374,6 +375,9 @@ final class TextSection.take(
         null => text.length,
       };
       definitions[fragment.symbol] = at;
+      if (fragment.lines.isNotEmpty) {
+        lines.addAll(_movedLines(fragment.lines, at));
+      }
       if (at < text.length) return;
       text.add(fragment.code);
       for (final r in fragment.relocations) {
@@ -383,9 +387,6 @@ final class TextSection.take(
         record(at + point.offset, point);
       }
       entries.addAll(fragment.frames.map((f) => f.at(at)));
-      if (fragment.lines.isNotEmpty) {
-        lines.addAll(_movedLines(fragment.lines, at));
-      }
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         output.enter(at - definitions[output.anchor]!, exit);
       }
@@ -410,7 +411,8 @@ final class TextSection.take(
 }
 
 Iterable<CallLine> _movedLines(List<CallLine> lines, int by) => [
-  for (final call in lines) (offset: by + call.offset, line: call.line),
+  for (final (:offset, :line, :isNoted) in lines)
+    (offset: by + offset, line: line, isNoted: isNoted),
 ];
 
 /// The functions of an image that cannot share an equal body: those with
@@ -547,9 +549,9 @@ final class _PrivateBody(
     return true;
   }
 
-  /// A trace shows a line, which one of two functions that differ in theirs
-  /// would lose.
+  /// A trace shows a line, which one of two functions would lose.
   static bool _sameLines(List<CallLine> a, List<CallLine> b) {
+    if (a.followedBy(b).firstOrNull?.isNoted ?? false) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

@@ -36,6 +36,10 @@ final class _Codegen(
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
   var tracesErrors = false;
+
+  /// The directory that the paths in a file with the lines of calls count from,
+  /// or null without such a file.
+  String? linesRoot;
   late final Set<Declaration> _scalars;
 
   /// The functions that threads without an isolate can run.
@@ -372,7 +376,7 @@ final class _Codegen(
             ? null
             : (id) => (features?[id], _heapless.contains(id)),
         tags: general,
-        keepsLines: tracesErrors,
+        keepsLines: tracesErrors || linesRoot != null,
       );
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
       bodyOf = inliner.bodyOf;
@@ -399,13 +403,13 @@ final class _Codegen(
           .containsKey(_serviceSymbol(cipherInstructions));
       bodies.updateAll((_, body) => recognizeBits(body, data, asks: asks));
       inliner.trimArguments(levels);
-      if (_signatures != null) {
-        for (final body in bodies.values) {
-          _signatures[body.declaration] = body.parameters.length;
-        }
-      }
+      _signatures?.addAll({
+        for (final b in bodies.values) b.declaration: b.parameters.length,
+      });
     }
     if (tracesErrors) keepFrames(bodies);
+    // Only what is left of the program needs code of C.
+    _foreignCode?.select(bodies.values);
   }
 
   ConstantField? _constantField(String symbol, int field) {
