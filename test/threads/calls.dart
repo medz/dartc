@@ -5,7 +5,11 @@ import 'dartc:memory';
 import 'dartc:thread';
 
 /// Keeps an error in memory that each thread of C has for itself.
-@Native<Double Function(IntPtr, IntPtr)>(symbol: 'strtod', isLeaf: true)
+@Native<Double Function(IntPtr, IntPtr)>(
+  assetId: 'system',
+  symbol: 'strtod',
+  isLeaf: true,
+)
 external double _parse(int text, int end);
 
 /// The text has 400 digits, which are more than a double takes.
