@@ -116,7 +116,7 @@ int _traceWith(_Heap heap, int half, int top, int width, int bytes) {
   if (_isLinux
       ? places < 0
       : isWindows
-      ? protectPages(bottom + half, half + all, 3) == 0
+      ? protectPages(bottom + half, half + all, 3) != 0
       : places == 0) {
     return 0;
   }
