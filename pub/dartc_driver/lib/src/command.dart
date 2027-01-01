@@ -155,7 +155,7 @@ extension on _Codegen {
       split: split,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
-      tracers: _tracers(hasIsolates: isolates != null),
+      tracers: _tracers,
       runtime: await _runtimeFor(
         thread == .linuxHost ? .hostedCommand : .command,
         code,

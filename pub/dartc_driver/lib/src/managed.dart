@@ -335,6 +335,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     fillBytes: 3,
     lookupFrame: 2,
     ...nurseryFunctions,
+    ...tracingFunctions,
     Declaration(library: 'libc', name: 'munmap'): 2,
     retirePages: 2,
     ...threadImports(.linux),

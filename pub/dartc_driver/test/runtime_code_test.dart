@@ -78,6 +78,7 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
     'settling.dart',
     'spans.dart',
     'threads.dart',
+    'tracing.dart',
   ]) {
     File.fromUri(_source.resolve(part)).copySync('${directory.path}/$part');
   }

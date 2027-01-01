@@ -3,6 +3,7 @@ part of '../dartc_driver.dart';
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls. The private ones there become parts of these.
 final _writtenFunctions = [
+  ...tracingFunctions.keys,
   ...poolFunctions,
   ...hostFunctions,
   ...isolateFunctions,
@@ -42,6 +43,8 @@ final _writtenAddresses = {
   'hostEnd': _serviceSymbol(leaveHost),
   'imageEnd': _serviceSymbol(closeLibrary),
   'caughtObject': caughtObject,
+  'traceCode': _serviceSymbol(traceShare),
+  'traceOwner': traceOwner,
 };
 
 /// What the runtime calls by the names there, with how many arguments, and which
@@ -51,8 +54,13 @@ final _namedCalls = {
   ...isolateSystem,
   ...threadSystem,
   ...nurseryCalls,
+  ...tracingCalls,
   'strayThrow': (strayThrow, 3),
 };
+
+/// What one instruction does, by the name there.
+const _prefetch = 'prefetch';
+
 const _primitives = [compareExchange, setThreadValue, closeLibrary];
 
 /// What of that a system or the library of C has.
@@ -264,7 +272,12 @@ void _addRuntime(
     used.addAll([closePool, openPool].map(_serviceSymbol));
   }
   for (final (i, packed) in runtime.indexed) {
-    if (!used.contains(_serviceSymbol(_writtenFunctions[i]))) continue;
+    final symbol = _serviceSymbol(_writtenFunctions[i]);
+    // The code can have one already that a service needs too.
+    if (!used.contains(symbol) ||
+        code.fragments.any((f) => f.symbol == symbol)) {
+      continue;
+    }
     final added = Fragment.unpack(packed, named);
     code.fragments.add(added);
     used.addAll(added.relocations.map((r) => r.symbol));
@@ -283,7 +296,11 @@ void _addServices(
   final fragments = code.fragments..addAll(services);
   final stray = _serviceSymbol(strayThrow);
   final used = {
-    for (final id in [lookupFrame, ...nurseryFunctions.keys])
+    for (final id in [
+      lookupFrame,
+      ...nurseryFunctions.keys,
+      ...tracingFunctions.keys,
+    ])
       if (_enters(services, id)) _serviceSymbol(id),
     if (unwinding != null) _serviceSymbol(unwinding.layout.search),
   };
@@ -335,6 +352,7 @@ Future<List<Uint8List>> _compileRuntime(
   code._signatures?.addAll({
     for (final name in _writtenAddresses.keys) _runtimeFunction(name): 0,
     for (final id in _allocating) id: 2,
+    _runtimeFunction(_prefetch): 1,
     for (final MapEntry(key: name, value: (_, count)) in _namedCalls.entries)
       _runtimeFunction(name): count,
   });
@@ -371,6 +389,7 @@ Future<List<Uint8List>> _compileRuntime(
     for (final (i, id) in _writtenFunctions.indexed)
       if (id == isEnding && (use.isCommand || target.kernel != .windows) ||
           !isolated && isolateFunctions.contains(id) ||
+          !use.isCommand && tracingFunctions.containsKey(id) ||
           (!isolated || use.isCommand) &&
               (hostFunctions.contains(id) || workerFunctions.contains(id)))
         Uint8List(0)
@@ -399,13 +418,22 @@ List<LirFunction> _lowerRuntime(
   String Function(Declaration) symbol,
 ) {
   final collecting = {..._allocating};
+  WordOp direct(ValueId _, WordOp op) => switch (op) {
+    CallDirect(target: Declaration(name: _prefetch), :final arguments) =>
+      Prefetch(arguments.single),
+    _ => op,
+  };
   while (true) {
     final functions = [
       for (final body in bodies)
-        body.lower(
-          symbol: symbol,
-          heapCalls: (collecting: collecting, retainingNothing: const {}),
-        ),
+        if (body.lower(
+              symbol: symbol,
+              heapCalls: (collecting: collecting, retainingNothing: const {}),
+            )
+            case final function)
+          function.withBlocks([
+            for (final block in function.blocks) block.replacing(direct),
+          ]),
     ];
     final known = collecting.length;
     for (final function in functions) {

@@ -38,7 +38,9 @@ extension on _Builder {
       'libraryLock' ||
       'libraryEnd' ||
       'hostEnd' ||
-      'imageEnd' => _integer(_define(FunctionReference(id))),
+      'imageEnd' ||
+      'traceCode' ||
+      'traceOwner' => _integer(_define(FunctionReference(id))),
       _ => _calling(id, args, _declared(target.returnType)!),
     };
   }
