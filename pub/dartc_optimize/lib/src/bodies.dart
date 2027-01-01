@@ -48,7 +48,7 @@ MirFunction _moveBodies(
         final copy = BasicBlock<MirOp>(
           label(b.id),
           b == body.blocks.first ? const [] : b.parameters.map(value),
-          [..._moved(b.definitions, value, body.declaration, call), ...given],
+          _moved(b.definitions, value, body.declaration, call)..addAll(given),
           switch (b.end) {
             Return(value: final v) => Jump(
               Edge(

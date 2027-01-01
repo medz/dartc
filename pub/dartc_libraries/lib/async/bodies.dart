@@ -37,11 +37,7 @@ void _threw(_Future<Object?> result, Object error, StackTrace stackTrace) =>
 /// Goes on with a body when a future is done. One is enough for all that a
 /// body waits for, since it waits for one at a time.
 final class _Waiting(final _Future<Object?> _result, final _Body _body)
-    extends _Listener
-    implements ResumedBody {
-  @override
-  List<int> callers() => _awaiting(_result);
-
+    extends _Listener {
   @override
   Zone get _zone => _result._zone;
 
@@ -49,15 +45,15 @@ final class _Waiting(final _Future<Object?> _result, final _Body _body)
   _Future<Object?>? _take(_Future<Object?> source) {
     final outer = Zone._current;
     Zone._current = _zone;
-    final before = tracesLines() ? resumedBody : null;
-    if (tracesLines()) resumedBody = this;
+    final before = tracesLines() ? waitingBodies : null;
+    if (tracesLines()) waitingBodies = () => _awaiting(_result);
     _Future<Object?>? waited;
     try {
       waited = _body.resume(source);
     } catch (error, stackTrace) {
       _threw(_result, error, stackTrace);
     }
-    if (tracesLines()) resumedBody = before;
+    if (tracesLines()) waitingBodies = before;
     Zone._current = outer;
     if (waited == null) return _result;
     _waitFor(waited);
@@ -128,10 +124,7 @@ final class _Generator<T>(
   super.onError,
   super.onDone,
   super._cancelsOnError,
-) extends _Subscription<T> implements ResumedBody {
-  @override
-  List<int> callers() => _awaiting(_awaited);
-
+) extends _Subscription<T> {
   /// Whether the body stands before its start or after a value. Then only this
   /// makes it go on.
   var _isIdle = true;
@@ -191,8 +184,8 @@ final class _Generator<T>(
   /// Goes on with the body, which gets [passed]. Returns whether it stands
   /// after a value.
   bool _step(Object passed) {
-    final before = tracesLines() ? resumedBody : null;
-    if (tracesLines()) resumedBody = this;
+    final before = tracesLines() ? waitingBodies : null;
+    if (tracesLines()) waitingBodies = () => _awaiting(_awaited);
     _Future<Object?>? waited;
     try {
       do {
@@ -202,11 +195,11 @@ final class _Generator<T>(
         // The body goes on by itself after a cancellation.
       } while (_isIdle && _isOver);
     } catch (error, stackTrace) {
-      if (tracesLines()) resumedBody = before;
+      if (tracesLines()) waitingBodies = before;
       _failed(AsyncError(error, stackTrace));
       return false;
     }
-    if (tracesLines()) resumedBody = before;
+    if (tracesLines()) waitingBodies = before;
     if (waited != null) {
       waited._listen(_wait);
       return false;

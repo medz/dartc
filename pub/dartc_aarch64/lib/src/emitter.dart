@@ -86,7 +86,7 @@ final class FunctionEmitter(
   final _doubles = <int, Object>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
-  final _lines = <CallLine>[];
+  List<CallLine> _lines = const [];
   final _addresses = <AddressSite>[];
   final _safepoints = <Safepoint>[];
 

@@ -3,7 +3,7 @@ part of 'async.dart';
 // Who waits for a body, for a stack trace. Only a program that records traces
 // runs any of this.
 
-/// The callers of a body that completes [future], as [ResumedBody.callers] has
+/// The callers of a body that completes [future], as [waitingBodies] gives
 /// them. They are found from the future that each one completes: by the newest
 /// that listens to it. Each throw looks for them, so a long way ends early.
 List<int> _awaiting(_Future<Object?>? future) {

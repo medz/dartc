@@ -191,7 +191,9 @@ final class Fragment._(
       ],
       exit: rest.exit,
       frames: [...first.frames, for (final f in rest.frames) f.at(at)],
-      lines: [...first.lines, ..._movedLines(rest.lines, at)],
+      lines: rest.lines.isEmpty
+          ? first.lines
+          : [...first.lines, ..._movedLines(rest.lines, at)],
     );
   }
 
@@ -379,7 +381,9 @@ final class TextSection.take(
         record(at + point.offset, point);
       }
       entries.addAll(fragment.frames.map((f) => f.at(at)));
-      lines.addAll(_movedLines(fragment.lines, at));
+      if (fragment.lines.isNotEmpty) {
+        lines.addAll(_movedLines(fragment.lines, at));
+      }
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         output.enter(at - definitions[output.anchor]!, exit);
       }

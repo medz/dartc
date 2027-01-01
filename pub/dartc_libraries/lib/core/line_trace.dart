@@ -14,7 +14,7 @@ final class _LineTrace implements StackTrace {
 
   _LineTrace(int record)
     : _addresses = _CallTrace._around(record),
-      _waiting = resumedBody?.callers();
+      _waiting = waitingBodies?.call();
 
   String toString() {
     final text = StringBuffer();

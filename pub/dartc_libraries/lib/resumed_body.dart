@@ -3,12 +3,7 @@
 /// takes traces must not.
 library;
 
-/// What makes an `async` body go on after a wait, which knows who waits for it.
-abstract interface class ResumedBody() {
-  /// For each body that waits for this one, where that goes on and the line at
-  /// which it stopped.
-  List<int> callers();
-}
-
-/// Set while a body goes on like that, in a program that records traces.
-ResumedBody? resumedBody;
+/// Set while an `async` body goes on after a wait, in a program whose traces tell
+/// lines. It gives for each body that waits for this one where that goes on and
+/// the line at which it stopped.
+List<int> Function()? waitingBodies;

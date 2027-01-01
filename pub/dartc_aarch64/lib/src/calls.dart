@@ -34,7 +34,9 @@ extension on FunctionEmitter {
 
   /// The call that was emitted last, which returns to here, has [line].
   void _called(SourceLine? line) {
-    if (line != null) _lines.add((offset: _words.length * 4, line: line));
+    if (line == null) return;
+    if (_lines.isEmpty) _lines = [];
+    _lines.add((offset: _words.length * 4, line: line));
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
