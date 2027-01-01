@@ -8,7 +8,6 @@ part 'src/dominators.dart';
 part 'src/heap_services.dart';
 part 'src/names.dart';
 part 'src/operation.dart';
-part 'src/source_line.dart';
 part 'src/tables.dart';
 part 'src/thread_services.dart';
 part 'src/throws.dart';

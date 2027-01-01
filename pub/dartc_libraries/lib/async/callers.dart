@@ -1,7 +1,57 @@
 part of 'async.dart';
 
-// Who waits for a body, for a stack trace. Only a program that records traces
-// runs any of this.
+// Who waits for a body, for a stack trace. A program whose traces only name
+// functions has `no_callers.dart` instead.
+
+/// Lets [body] go on with [passed]. The compiler calls it instead of `resume`
+/// in [waiter], a [_Waiting] or a [_Generator].
+// ignore: unused_element
+R _resumed<A, R>(Object waiter, Suspended<A, R> body, A passed) {
+  final before = waitingBodies;
+  waitingBodies = () => _awaiting(
+    waiter is _Waiting
+        ? waiter._result
+        : _readerOf(waiter as _Generator<Object?>),
+  );
+  try {
+    return body.resume(passed);
+  } finally {
+    waitingBodies = before;
+  }
+}
+
+/// What the listener of [generator] waits for, if it does with `await for`.
+_Future<Object?>? _readerOf(_Generator<Object?> generator) =>
+    switch (generator._reader) {
+      final _LoopEvents<Object?> events => events._future,
+      _ => null,
+    };
+
+/// A [_Watcher] whose callbacks complete [_leadsTo], where a trace goes on.
+final class _LeadingWatcher<T>(
+  super._onValue,
+  super._onError,
+  final _Future<Object?> _leadsTo,
+) extends _Watcher<T>;
+
+/// Calls back in the current zone when [future] is done. If the callbacks
+/// complete another one, that is [leadsTo].
+void _watch<T>(
+  Future<T> future,
+  void Function(T value) onValue,
+  void Function(AsyncError error) onError, [
+  _Future<Object?>? leadsTo,
+]) => future is _Future<T>
+    ? future._listen(
+        leadsTo == null
+            ? _Watcher(onValue, onError)
+            : _LeadingWatcher(onValue, onError, leadsTo),
+      )
+    : future.then<void>(
+        onValue as FutureOr<void> Function(T),
+        onError: (Object error, StackTrace stackTrace) =>
+            onError(AsyncError(error, stackTrace)),
+      );
 
 /// The callers of a body that completes [future], as [waitingBodies] gives
 /// them. They are found from the future that each one completes: by the newest
@@ -26,7 +76,7 @@ List<int> _awaiting(_Future<Object?>? future) {
         combined.add(future = to);
       case final _GeneratorWait wait:
         _addStop(found, wait._generator._source!._body);
-        future = wait._generator._awaited;
+        future = _readerOf(wait._generator);
       default:
         future = null;
     }

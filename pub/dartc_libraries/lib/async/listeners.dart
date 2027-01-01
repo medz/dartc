@@ -194,40 +194,6 @@ base class _Watcher<T>(
   }
 }
 
-/// Calls back in the current zone when [future] is done.
-void _watch<T>(
-  Future<T> future,
-  void Function(T value) onValue,
-  void Function(AsyncError error) onError,
-) => future is _Future<T>
-    ? future._listen(_Watcher(onValue, onError))
-    : future.then<void>(
-        onValue as FutureOr<void> Function(T),
-        onError: (Object error, StackTrace stackTrace) =>
-            onError(AsyncError(error, stackTrace)),
-      );
-
-/// A [_Watcher] in a program that records traces, whose callbacks complete
-/// [_leadsTo]. A trace goes on there.
-final class _LeadingWatcher<T>(
-  super._onValue,
-  super._onError,
-  final _Future<Object?> _leadsTo,
-) extends _Watcher<T>;
-
-/// Like [_watch], where the callbacks complete [leadsTo].
-void _watchFor<T>(
-  _Future<Object?> leadsTo,
-  Future<T> future,
-  void Function(T value) onValue,
-  void Function(AsyncError error) onError,
-) {
-  if (tracesLines() && future is _Future<T>) {
-    return future._listen(_LeadingWatcher(onValue, onError, leadsTo));
-  }
-  _watch(future, onValue, onError);
-}
-
 /// Like [_watch], but in [zone], which the errors of what a callback of it
 /// returned must be able to reach.
 void _watchWithin(

@@ -29,10 +29,10 @@ final class _Form(
         ..add(b.parameters.length)
         ..add(b.definitions.length);
       for (final (_, op) in b.definitions) {
+        // A trace shows the line, which one of the two would lose.
+        if (op.sourceLine case final line?) _parts.add(line);
         _parts
           ..add(_formOf(op))
-          // A trace shows the line, which one of the two would lose.
-          ..add(op.sourceLine)
           ..add(op.inputs.length)
           ..addAll(op.inputs.map(value));
       }

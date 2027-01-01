@@ -7,7 +7,6 @@
 /// Dart VM, so a library can run before the compiler builds it.
 library;
 
-part 'trace_primitives.dart';
 part 'memory_primitives.dart';
 
 /// An array of [length] values, each in the representation of [E]. A slot
@@ -546,6 +545,14 @@ external int namesBase();
 /// Tells the compiler that the code from here to where another path joins it
 /// runs rarely. It then takes no register and no place from the rest.
 external void rare();
+
+/// Tells the compiler that throws have to record traces. Always true.
+external bool keepsTraces();
+
+/// Where [body] goes on, and the word that says where it stopped. In a program
+/// whose traces tell lines the lower half of that is the line.
+external int resumeAddress<A, R>(Suspended<A, R> body);
+external int stateWord<A, R>(Suspended<A, R> body);
 
 /// Throws [error] with [trace] as its trace.
 external Never throwAgain(Object error, Object trace);

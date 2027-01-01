@@ -60,8 +60,7 @@ Future<V> _allOf<V, P, E>(
   }
 
   for (final outcome in outcomes) {
-    _watchFor(
-      result,
+    _watch(
       outcome._future,
       (value) {
         outcome.value = value;
@@ -71,6 +70,7 @@ Future<V> _allOf<V, P, E>(
         outcome.error = error;
         onDone();
       },
+      result,
     );
   }
   return result;

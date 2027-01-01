@@ -158,23 +158,21 @@ final class _Builder(
   /// The line that the last call got, which the next one often has too.
   var _line = const SourceLine(0);
 
-  /// A call and a wait get the line of what is read, for a stack trace to tell.
-  /// That is the line of the node's own token, such as the name of a member or
-  /// an operator, and not of where its receiver starts.
-  @override
-  ValueId add(MirOp operation) {
+  /// Adds [operation], a call or a wait, with the line of what is read if a
+  /// stack trace tells that. It is the line of the node's own token, such as the
+  /// name of a member or an operator, and not of where its receiver starts.
+  ValueId _traced(FunctionOp operation) =>
+      _define(sources.tracesErrors ? operation.atLine(_lineHere()) : operation);
+
+  SourceLine? _lineHere() {
+    if (_leftOut) return const SourceLine(-1);
     final at = site;
-    if (!sources.tracesErrors || !operation.takesLine) {
-      return super.add(operation);
-    }
-    if (_leftOut) return super.add(operation.atLine(const SourceLine(-1)));
-    if (at == null) return super.add(operation);
+    if (at == null) return null;
     final (line, _) = model.lineOf(
       at.source.file,
       at.source.tree.start(at.node),
     );
-    if (_line.line != line) _line = SourceLine(line);
-    return super.add(operation.atLine(_line));
+    return _line.line == line ? _line : _line = SourceLine(line);
   }
 
   MirFunction build(Declaration declaration, List<_Kind> types) {

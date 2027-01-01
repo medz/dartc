@@ -24,7 +24,7 @@ extension on _Builder {
       (f, arguments) =>
           f.sources._recordsThrows ? f._toGeneral(emit(f, arguments)) : f._null,
     );
-    return _define(
+    return _traced(
       StaticCall(
         service,
         words,
@@ -92,7 +92,7 @@ extension on _Builder {
                 .as(_Value.managed)
           : .of(_Value.managed, f._define(constant));
     });
-    return _define(
+    return _traced(
       StaticCall(
         id,
         const [],
@@ -137,11 +137,11 @@ extension on _Builder {
 /// the call out.
 String _frame(ExecutableElement element) {
   if ('${element.library.uri}' == 'dart:async') {
-    switch ((element.enclosingElement?.name, element.name)) {
+    switch (element.name) {
       // What only starts an `async` body.
-      case (_, '_begin'):
+      case '_begin':
         return '';
-      case ('_Waiting', '_take') || ('_Generator', '_step'):
+      case '_resumed':
         return goesOn;
     }
   }

@@ -85,7 +85,7 @@ extension ChosenCalls on LeafInliner {
             given,
             signature: inner.signature,
             line: inner.line,
-          ).movedInto(body.declaration, call) as StaticCall;
+          ).movedInto(body.declaration, call, (v) => v) as StaticCall;
         case Branch(:final condition, :final yes, :final no):
           final word = words[condition];
           if (word == null) return null;

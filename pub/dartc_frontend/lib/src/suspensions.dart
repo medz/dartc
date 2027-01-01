@@ -32,7 +32,15 @@ enum _Part() {
 const _eventLoop = 'runEventLoop';
 
 extension on _Builder {
-  _Typed _resume(_Suspended kind, ValueId activation, _Typed passed) {
+  /// Lets the [body], which has the [types], go on with what is [passed]. A trace
+  /// with lines asks the library who waits for it.
+  _Typed _resume(_Typed body, _Typed passed, List<DartType> types) {
+    if (_this case final waiter?
+        when sources.tracesErrors &&
+            '${routine.element.library.uri}' == 'dart:async') {
+      return _callOwn('_resumed', types, [waiter, body, passed]);
+    }
+    final kind = body.kind as _Suspended, activation = body.word;
     final call = Invoke(_define(ReadField(activation, 0)), [
       activation,
       _as(passed, kind.passed).word,
@@ -143,7 +151,7 @@ extension on _Builder {
       return _boolean(_define(WordEquals(_tagOf(elements), tag)));
     });
     _callOwn('_enterBody', [type], [_iterator!, elements, isGenerated]);
-    _define(Suspend(_literal(0), toOne: true));
+    _traced(Suspend(_literal(0), toOne: true));
     _callOwn('_throwFailure', [type], [_iterator!]);
   }
 
@@ -154,7 +162,7 @@ extension on _Builder {
       _writeField(_iterator!.word, current, _as(value, current.kind));
       return value;
     });
-    _define(Suspend(_literal(1), toOne: true));
+    _traced(Suspend(_literal(1), toOne: true));
   }
 
   /// Runs what the program scheduled, if anything in it can. Gives the exit code
@@ -225,7 +233,7 @@ extension on _Builder {
     final future = model.futureType(type);
     if (_future case final own?
         when _answerOf(_hasType(value, future)) == false) {
-      _define(Suspend(_callOwn('_nextTurn', [_futureType], [own]).word));
+      _traced(Suspend(_callOwn('_nextTurn', [_futureType], [own]).word));
       return value;
     }
     final isFuture = _proves(value, future);
@@ -239,7 +247,7 @@ extension on _Builder {
 
   /// Stops until the library's future [source] is done.
   _Typed _resumed(_Typed source, DartType type) {
-    final done = _define(Suspend(source.word));
+    final done = _traced(Suspend(source.word));
     return _callOwn('_received', [type], [.of(source.kind, done)]);
   }
 

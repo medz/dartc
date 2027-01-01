@@ -66,8 +66,7 @@ abstract interface class Future<T> {
   static Future<T> any<T>(Iterable<Future<T>> futures) {
     final result = _Future<T>();
     for (final future in futures) {
-      _watchFor(
-        result,
+      _watch(
         future,
         (value) {
           if (!result._isSettled) result._finish(value);
@@ -75,6 +74,7 @@ abstract interface class Future<T> {
         (error) {
           if (!result._isSettled) result._fail(error);
         },
+        result,
       );
     }
     return result;
@@ -90,11 +90,11 @@ abstract interface class Future<T> {
       final result = action(iterator.current) as Object?;
       if (result is! Future) return true as FutureOr<bool>;
       final goesOn = _Future<bool>();
-      _watchFor<Object?>(
-        goesOn,
+      _watch<Object?>(
         result,
         (_) => goesOn._finish(true),
         goesOn._fail,
+        goesOn,
       );
       return goesOn as FutureOr<bool>;
     });
@@ -161,7 +161,7 @@ final class _Wait<T>(
       for (final future in futures) {
         final index = _left++ - 1;
         _values?.add(null);
-        _watchFor(_result, future, (value) => _onValue(index, value), _onError);
+        _watch(future, (value) => _onValue(index, value), _onError, _result);
       }
     } catch (error, stackTrace) {
       _error ??= AsyncError(error, stackTrace);
@@ -218,7 +218,7 @@ final class _Loop(final FutureOr<bool> Function() _action) {
     try {
       for (Object? last = goesOn; !identical(last, false); last = _action()) {
         if (last is Future<bool>) {
-          return _watchFor(_done, last, _resume, _done._fail);
+          return _watch(last, _resume, _done._fail, _done);
         }
       }
     } catch (error, stackTrace) {

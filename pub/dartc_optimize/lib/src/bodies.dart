@@ -48,7 +48,11 @@ MirFunction _moveBodies(
         final copy = BasicBlock<MirOp>(
           label(b.id),
           b == body.blocks.first ? const [] : b.parameters.map(value),
-          _moved(b.definitions, value, body.declaration, call)..addAll(given),
+          [
+            for (final (v, op) in b.definitions)
+              (value(v), op.movedInto(body.declaration, call, value)),
+            ...given,
+          ],
           switch (b.end) {
             Return(value: final v) => Jump(
               Edge(
@@ -81,18 +85,6 @@ MirFunction _moveBodies(
   // Nothing follows a call to a body that never returns.
   return function.withBlocks(_numbered(_reachable(blocks)));
 }
-
-/// [definitions] of a body of [callee], with the values that [value] gives,
-/// once that body takes the place of [call].
-List<(ValueId, MirOp)> _moved(
-  Iterable<(ValueId, MirOp)> definitions,
-  ValueId Function(ValueId) value,
-  Declaration callee,
-  MirOp call,
-) => [
-  for (final (id, op) in definitions)
-    (value(id), op.withInputs(value).movedInto(callee, call)),
-];
 
 /// A handler of the caller covers every call not already caught in the
 /// callee. Each needs its own landing place, even for the same handler.

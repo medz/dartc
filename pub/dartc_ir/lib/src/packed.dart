@@ -64,12 +64,12 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   }
 
   /// Has [change] for each operation in its place. No function is packed later.
-  /// What takes a line stays so and nothing else comes to, since the lines of a
-  /// function are in the order of what takes one.
+  /// A [FunctionOp] stays one and nothing else becomes one, since the lines of a
+  /// function are in the order of those.
   void replace(MirOp Function(MirOp op) change) {
     for (var i = 0; i < operations.length; i++) {
       final op = change(operations[i]);
-      assert(op.takesLine == operations[i].takesLine);
+      assert(op is FunctionOp == operations[i] is FunctionOp);
       operations[i] = op;
     }
   }
@@ -106,7 +106,7 @@ final class PackedFunction._(
   final CallSignature signature,
   final Uint8List _bytes,
 
-  /// The line of each operation that takes one, up to the last that has it.
+  /// The line of each [FunctionOp], or null, up to the last that has one.
   final List<SourceLine?> _lines,
 ) {
   /// About how much there is to do for it.
@@ -154,7 +154,7 @@ final class _Packing(final PackedForms _forms) {
       _number(_forms._placeOf(op));
       _value(id);
       _values(op.inputs);
-      if (op.takesLine) _line(op.sourceLine);
+      if (op is FunctionOp) _line(op.sourceLine);
     }
     switch (block.end) {
       case Return(:final value, :final rest):
@@ -238,6 +238,7 @@ final class _Opening(
   final MirFunction? _origin,
 ) {
   late final _bytes = _function._bytes;
+  final _lines = _function._lines, _lineCount = _function._lines.length;
   int _at = 0, _last = 0, _calls = 0;
 
   late final body = MirFunction(
@@ -271,9 +272,8 @@ final class _Opening(
   (ValueId, MirOp) _definition() {
     final op = _operations[_number()];
     final value = _value(), read = op._on(_values());
-    final lines = _function._lines;
-    if (_calls >= lines.length || !op.takesLine) return (value, read);
-    final line = lines[_calls++];
+    if (_calls >= _lineCount || op is! FunctionOp) return (value, read);
+    final line = _lines[_calls++];
     return (value, line == null ? read : read.atLine(line));
   }
 

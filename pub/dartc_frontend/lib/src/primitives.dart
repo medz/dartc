@@ -438,7 +438,6 @@ extension on _Builder {
       ),
       'rare' => _rare(),
       'keepsTraces' => _keepsTraces(),
-      'tracesLines' => _flag(sources.tracesErrors),
       'resumeAddress' => _integer(_define(ReadField(args.single.word, 0))),
       'stateWord' => _integer(_define(ReadField(args.single.word, 1))),
       'throwAgain' => _throwAgain(args),

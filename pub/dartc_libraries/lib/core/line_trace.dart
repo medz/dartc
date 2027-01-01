@@ -1,5 +1,9 @@
 part of 'core.dart';
 
+// A program whose traces only name functions has `no_lines.dart` instead.
+
+StackTrace _traceAt(int record) => _LineTrace(record);
+
 /// A [_CallTrace] that tells the source and line of each call, also of one in a
 /// function that became part of its caller, and who waits for an `async` body.
 /// Only a program whose traces tell lines has it, and there [functionNames]

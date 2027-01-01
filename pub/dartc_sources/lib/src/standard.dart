@@ -34,6 +34,13 @@ final class StandardLibraries(
 
   static const _runtimeSource = 'pub/dartc_runtime/lib/dart/runtime.dart';
 
+  /// What a program has whose traces only name functions, instead of the files
+  /// that find the lines and who waits.
+  static const namesOnly = {
+    'core/line_trace.dart': 'core/no_lines.dart',
+    'async/callers.dart': 'async/no_callers.dart',
+  };
+
   static Map<String, Uint8List Function()> _filesBelow(Uri directory) => {
     for (final path in [
       for (final file in Directory.fromUri(directory).listSync(recursive: true))

@@ -4,7 +4,6 @@ library dart.async;
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/printing.dart';
-import 'package:dartc_libraries/resumed_body.dart';
 import 'package:dartc_libraries/system/system.dart' show loadFeature;
 
 part 'async_error.dart';

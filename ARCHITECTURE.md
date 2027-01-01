@@ -325,7 +325,9 @@ What made an `async` body go on after a wait is the event loop, so there a trace
 with lines goes on with the bodies that wait for it instead. They are
 [found from its future](pub/dartc_libraries/lib/async/callers.dart), by the newest
 that listens to each one, and each keeps the line where it stopped in the word
-that says where that was. A wait only notes which body goes on.
+that says where that was. A wait only notes which body goes on. The source that
+does all this is [not even read](pub/dartc_sources/lib/src/standard.dart) for any
+other program.
 
 An exhausted stack ends the isolate, and
 [no handler runs](https://github.com/medz/dartc/issues/424).

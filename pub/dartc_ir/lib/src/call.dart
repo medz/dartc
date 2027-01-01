@@ -156,6 +156,10 @@ final class Invoke(
   final SourceLine? line,
 }) extends FunctionOp {
   final List<ValueId> arguments = lasting(arguments);
+
+  /// The same call where [function] is always [target].
+  StaticCall calling(Declaration target) =>
+      StaticCall(target, arguments, signature: signature, line: line);
 }
 
 /// A call of [target] that has not begun: an object of [classTag] whose
@@ -225,9 +229,6 @@ final class StaticCall(
 /// The lines of calls and of waits, which only a program that records traces
 /// has.
 extension CallLines on MirOp {
-  /// Whether this is an operation that can have a line.
-  bool get takesLine => this is StaticCall || this is Invoke || this is Suspend;
-
   SourceLine? get sourceLine => switch (this) {
     StaticCall(:final line) ||
     Invoke(:final line) ||
@@ -235,7 +236,7 @@ extension CallLines on MirOp {
     _ => null,
   };
 
-  /// This operation with [line], if it [takesLine].
+  /// This operation with [line], if it is a call or a wait.
   MirOp atLine(SourceLine? line) => switch (this) {
     StaticCall call => call._withArguments(call.arguments, line),
     Invoke call => Invoke(
@@ -249,12 +250,17 @@ extension CallLines on MirOp {
   };
 
   /// This operation, of the body of [callee], once that body takes the place
-  /// of [call].
-  MirOp movedInto(Declaration callee, MirOp call) {
-    if (this is! StaticCall && this is! Invoke) return this;
-    final own = sourceLine, around = call.sourceLine;
-    if (own == null && around == null) return this;
-    return atLine((own ?? const SourceLine(0)).movedInto(callee, around));
+  /// of [call] and [use] gives its values.
+  MirOp movedInto(
+    Declaration callee,
+    StaticCall call,
+    ValueId Function(ValueId) use,
+  ) {
+    final moved = withInputs(use);
+    if (moved is! StaticCall && moved is! Invoke) return moved;
+    final own = moved.sourceLine, around = call.line;
+    if (own == null && around == null) return moved;
+    return moved.atLine((own ?? const SourceLine(0)).movedInto(callee, around));
   }
 }
 

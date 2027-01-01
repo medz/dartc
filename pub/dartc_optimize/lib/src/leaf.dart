@@ -13,7 +13,10 @@ final class _Leaf(final MirFunction body) {
     final inputs = _given(body, call.arguments);
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
-      _moved(block.definitions, value, body.declaration, call),
+      [
+        for (final (id, op) in block.definitions)
+          (value(id), op.movedInto(body.declaration, call, value)),
+      ],
       value((block.end as Return).value),
     );
   }

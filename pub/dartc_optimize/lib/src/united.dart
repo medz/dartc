@@ -26,8 +26,9 @@ Map<Declaration, MirFunction> uniteEqual(
     return last;
   }
 
-  SourceLine? through(StaticCall call) =>
-      _through(call.target, name(call.target), call.line, equals, passing);
+  SourceLine? through(StaticCall call) => passing.isEmpty
+      ? call.line
+      : _through(call.target, name(call.target), call.line, equals, passing);
 
   for (final id in order) {
     final body = united[id] = _calling(united[id]!, name, through);
