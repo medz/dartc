@@ -380,11 +380,9 @@ final class _Codegen(
     }
     final live = <Declaration, MirFunction>{};
     _references((id) {
-      if (bodyOf(id) case final body?) {
-        // A cycle can lead from a body to what makes a call of it.
-        return live[id] = suspensions.expand(body);
-      }
-      return null;
+      final body = bodyOf(id);
+      // A cycle can lead from a body to what makes a call of it.
+      return body == null ? null : live[id] = suspensions.expand(body);
     }, roots);
     bodies
       ..removeWhere((id, _) => !live.containsKey(id))
