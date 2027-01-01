@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
 /// What a thread needs to visit the objects that others lead to. A collection
-/// does it alone in [_Collector], and with other threads in [_SharedTracer].
+/// does it alone in [_Collector]. With other threads `lib/dart/tracing.dart` does.
 abstract base class _Tracer(final _Features features, Declaration id) {
   final f = WordBuilder(id);
 

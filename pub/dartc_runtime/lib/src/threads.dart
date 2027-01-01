@@ -85,6 +85,7 @@ const poolFunctions = [
   Declaration(library: 'dartc:runtime', name: 'nanoseconds'),
   processors,
   _online,
+  permitted,
 ];
 
 /// What those call by the names there, with how many arguments.

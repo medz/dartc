@@ -259,7 +259,11 @@ final class _Collector(
     share.write(top, 0, object);
     final above = share.offset(top, 8);
     share.fork(
-      share.call(_shareTrace, [above]),
+      share.call(_shareTrace, [
+        above,
+        share.number(min(threads!.most ?? _mostTracers, _mostTracers)),
+        share.number(_tracerBytes(features.plan)),
+      ]),
       empty.edge(),
       drain.edge([above]),
     );

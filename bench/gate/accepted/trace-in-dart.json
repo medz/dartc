@@ -1,0 +1,6 @@
+{
+  "why": "The threads that mark a large heap together run a function in Dart now. Its call in the collector of dart_style passes two arguments more, and the next function starts 16 bytes later. dartc is 5,880 bytes smaller.",
+  "bytes": {
+    "dart_style": 16
+  }
+}

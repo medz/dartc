@@ -12,38 +12,13 @@ const capacity = Declaration(library: 'dartc:runtime', name: 'capacity');
 
 const processors = Declaration(library: 'dartc:runtime', name: 'processors');
 
+/// How many processors a process of Linux may use.
+const permitted = Declaration(library: 'dartc:runtime', name: 'permitted');
+
 LirFunction _limitCapacity(int maximum) {
   final f = WordBuilder(capacity), b = f.block();
   b.end = Return(minimum(b, b.call(processors, []), b.number(maximum)));
   return f.finish();
-}
-
-/// What a collection asks before it shares its work.
-///
-/// The kernel returns the number of bytes it actually initialized. Count
-/// exactly those words, including sparse sets. Every inner iteration clears
-/// one set bit and each outer iteration advances by one native mask word.
-WordBlock _permittedCpus(WordBuilder f, WordBlock start, WordBlock serial) {
-  const bytes = 1024;
-  final next = f.block(2), bits = f.block(2), clear = f.block();
-  final advance = f.block(), load = f.block(1);
-  final mask = start.add(StackSpace(bytes)), zero = start.number(0);
-  final size = start.call(_affinity, [zero, start.number(bytes), mask]);
-  final end = start.sum(mask, size);
-  start.fork(start.less(zero, size), next.edge([mask, zero]), serial.edge());
-  final [at, total] = next.parameters;
-  next.jump(bits, [next.read(at, 0), total]);
-  final [word, count] = bits.parameters;
-  bits.branch(word, clear, advance);
-  final rest = clear.both(word, clear.offset(word, -1));
-  clear.jump(bits, [rest, clear.offset(count, 1)]);
-  final after = advance.offset(at, 8);
-  advance.fork(
-    advance.less(after, end),
-    next.edge([after, count]),
-    load.edge([count]),
-  );
-  return load;
 }
 
 const _openAt = Declaration(library: 'linux', name: 'openAt');

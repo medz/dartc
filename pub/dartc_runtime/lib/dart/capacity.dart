@@ -26,7 +26,7 @@ external int onlineFile();
 /// the load.
 int processors() {
   if (isWindows) return _allProcessors;
-  final allowed = _isLinux ? _permitted() : _allProcessors;
+  final allowed = _isLinux ? permitted() : _allProcessors;
   if (allowed <= 0) return 0;
   final int average, scale;
   if (_isLinux) {
@@ -59,7 +59,7 @@ int get _allProcessors => systemSetting(58);
 
 /// How many processors this process may use. The kernel gives the number of
 /// bytes that it wrote.
-int _permitted() {
+int permitted() {
   final mask = stackWords(128), size = affinityOf(0, 1024, mask);
   if (size <= 0) return 0;
   final end = mask + size;
