@@ -298,10 +298,8 @@ void traceOwn(int shared, int counts, int base, int size) {
     final limit = layout + 8 + loadUint32(layout + 4) * 4;
     final stride = loadUint32(limit);
     final count = loadInt64(object + (stride != 0 ? countPlace : 0));
-    final bytes =
-        loadUint32(layout) +
-        stride * count +
-        (loadUint8(object + hashPlace) != 0 ? 8 : 0);
+    var bytes = loadUint32(layout) + stride * count;
+    if (loadUint8(object + hashPlace) != 0) bytes += 8;
     if (header == marked - 1) {
       // The program wrote to this. It has its marks and waits only once, but
       // others can lead to it too.

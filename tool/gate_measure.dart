@@ -25,6 +25,7 @@ const _ofHeap = {
   'keepNooks',
   'keepSpan',
   'lockTrace',
+  'markAll',
   'move',
   'refill',
   'refillOld',

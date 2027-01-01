@@ -165,7 +165,23 @@ extension _Observations on _Collector {
         value.edge(),
         next,
       );
-      _visit(value, value.weakSlot(object, descriptor, 1), next, young: true);
+      final slot = value.weakSlot(object, descriptor, 1);
+      if (!features.plan.moves) {
+        _visit(value, slot, next);
+        return;
+      }
+      // What is new gets another place, as the one element of a list does.
+      final live = value.alive(slot);
+      final told = f.block(), found = f.block();
+      value.branch(live, told, found);
+      told.write(slot, 0, live);
+      told.end = Jump(next);
+      final above = found.read(heap, _workTop);
+      found
+        ..write(above, 0, found.offset(slot, 8))
+        ..write(above, 8, found.offset(slot, 1))
+        ..write(heap, _workTop, found.offset(above, 16))
+        ..end = Jump(next);
     });
   }
 

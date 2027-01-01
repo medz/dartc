@@ -301,12 +301,7 @@ final class _Collector(
           ? fields.offset(object, features.width! - 8)
           : fields.sum(object, fields.load(layout!, .word32, 8));
       // The last reference needs no pending work. Go on at the child.
-      final (child, reference) = _mark(
-        fields,
-        address,
-        drain.edge([top]),
-        young: true,
-      );
+      final (child, reference) = _mark(fields, address, drain.edge([top]));
       child.jump(scan, [reference, top]);
       return;
     }
@@ -327,7 +322,6 @@ final class _Collector(
       each,
       address,
       field.edge([following, above]),
-      young: true,
     );
     final wait = f.block();
     child.fork(
@@ -383,72 +377,37 @@ final class _Collector(
     final p = item.parameters.single;
     item.fork(item.less(p, end), read.edge(), drain.edge([top]));
     final following = read.offset(p, 8);
-    final (child, reference) = _mark(
-      read,
-      p,
-      item.edge([following]),
-      young: true,
-    );
+    final (child, reference) = _mark(read, p, item.edge([following]));
     child.write(popped, 0, child.offset(following, 1));
     child.jump(scan, [reference, child.offset(popped, 8)]);
     return resume;
   }
 
   /// Marks an unmarked object in the heap the first time, which leads to the
-  /// block that this gives. If it is in a chunk it gets another place, unless a
-  /// root names it.
-  (WordBlock, ValueId) _mark(
-    WordBlock at,
-    ValueId address,
-    Edge next, {
-    required bool young,
-  }) {
+  /// block that this gives. In a chunk it stays where it is, as a root names it.
+  (WordBlock, ValueId) _mark(WordBlock at, ValueId address, Edge next) {
     final check = f.block(), marked = f.block();
     final reference = at.read(address, 0);
     final index = at.wordIndex(start, reference);
-    final inside = at.below(index, low);
-    if (moves && young) {
-      // The marks lie closer together than the headers, and most are set.
-      final bits = f.block();
-      at.fork(inside, bits.edge(), next);
-      final word = bits.read(
-        bits.minusProduct(bottom, bits.shiftedRight(index, 6), bits.number(8)),
-        -8,
-      );
-      bits.fork(
-        bits.less(bits.shiftedLeft(word, index), bits.number(0)),
-        next,
-        check.edge(),
-      );
-    } else {
-      at.fork(inside, check.edge(), next);
-    }
+    at.fork(at.below(index, low), check.edge(), next);
     final prior = check.load(reference, .byte, _color);
     check.fork(check.equal(prior, color), next, marked.edge());
-    if (!moves) {
-      marked.store(reference, markedHeader, .word32, _armed);
-      return (marked, reference);
-    }
-    final place = marked.advance(bottom, marked.shiftedRight(index, 12), 4);
-    final pins = marked.load(place, .word32, space._nookPlace);
-    if (!young) {
+    if (moves) {
+      final place = marked.offset(
+        marked.advance(bottom, marked.shiftedRight(index, 12), 4),
+        space._nookPlace,
+      );
+      final pins = marked.load(place, .word32);
       final more = marked.sum(pins, marked.smaller(pins, marked.number(1)));
-      marked.store(place, more, .word32, space._nookPlace);
-      marked.store(reference, markedHeader, .half, _armed);
-      return (marked, reference);
+      marked.store(place, more, .word32);
     }
-    final move = f.block(), settled = f.block(1);
-    marked.fork(pins, move.edge(), settled.edge([reference]));
-    final now = move.call(moveObject, [address, reference]);
-    move.fork(now, settled.edge([now]), next);
-    final result = settled.parameters.single;
-    settled.store(result, markedHeader, .half, _armed);
-    return (settled, result);
+    marked.store(reference, markedHeader, moves ? .half : .word32, _armed);
+    return (marked, reference);
   }
 
   /// Leaves an object that a root names on the work stack.
-  void _visit(WordBlock at, ValueId address, Edge next, {bool young = false}) {
-    final (push, reference) = _mark(at, address, next, young: young);
+  void _visit(WordBlock at, ValueId address, Edge next) {
+    final (push, reference) = _mark(at, address, next);
     _push(push.add, heap, reference);
     push.end = Jump(next);
   }
