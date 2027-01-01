@@ -148,8 +148,7 @@ final class _Objects(final LibraryMir sources) {
 
   /// Whether only the end tells which classes instances of [type] can have,
   /// since the libraries declare more of them than most programs use.
-  bool isOpen(InterfaceElement type) =>
-      _outline
+  bool isOpen(InterfaceElement type) => _outline
       ? _closed(type)?.any((e) => e.typeParameters.isNotEmpty) ?? true
       : isOpenOld(type);
 
@@ -274,7 +273,7 @@ final class _Objects(final LibraryMir sources) {
   List<InterfaceElement>? _closed(InterfaceElement e) =>
       _closedUnder.putIfAbsent(e, () {
         if (e is EnumElement) return [e];
-        if (!e.isPrivate && !e.isClosed) return null;
+        if (!_isHidden(e)) return null;
         final found = [if (!_isAbstract(e)) e];
         for (final c in [
           ...e.library.classes,
@@ -282,11 +281,25 @@ final class _Objects(final LibraryMir sources) {
           ...e.library.mixins,
         ]) {
           if (c == e || !c.allSupertypes.any((t) => t.element == e)) continue;
-          if (c is! EnumElement && !c.isPrivate && !c.isClosed) return null;
+          if (c is! EnumElement && !_isHidden(c)) return null;
           if (!_isAbstract(c)) found.add(c);
         }
         return found;
       });
+
+  /// Whether only the library of [e] can have classes right below it. Others
+  /// can name a private one by an alias.
+  bool _isHidden(InterfaceElement e) =>
+      e.isClosed ||
+      e.isPrivate &&
+          !e.library.declarations.whereType<TypeAliasElement>().any(
+            (a) => switch (a.aliasedType) {
+              InterfaceType(:final element) =>
+                element == e && !a.name.startsWith('_'),
+              _ => false,
+            },
+          );
+
   final _closedUnder = <InterfaceElement, List<InterfaceElement>?>{};
 
   _Instances _declareOld(InterfaceType type) {

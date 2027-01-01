@@ -379,6 +379,14 @@ final class LibraryMir(
         throw StateError('An object has a class without members.');
       }
       if (_dumpPath != null) _Dump(this).write();
+      if (Platform.environment['DARTC_PARTS'] != null) {
+        stderr.writeln(
+          'PARTS late $_lateCount ${_lateTime ~/ 1000} ms, system '
+          '$_systemCount ${_systemTime ~/ 1000} ms, rest $_bodyCount '
+          '${_bodyTime ~/ 1000} ms, all ${_clock.elapsedMilliseconds} ms, '
+          'left ${bodies.length}',
+        );
+      }
       // Whoever gets them decides how long they last.
       _instances.clear();
       _copies.clear();
@@ -432,7 +440,10 @@ final class LibraryMir(
         }
         if (deferred.isEmpty) return;
         for (final call in deferred) {
+          final at = _clock.elapsedMicroseconds;
           call.body = _packed(_complete(call));
+          _lateTime += _clock.elapsedMicroseconds - at;
+          _lateCount++;
           next.addAll(call.body?.callees ?? const []);
         }
         deferred.clear();
@@ -453,7 +464,16 @@ final class LibraryMir(
         }
         _refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
+        final at = _clock.elapsedMicroseconds;
         instance.body = _packed(_build(instance, isExported));
+        final took = _clock.elapsedMicroseconds - at;
+        if (id.library.startsWith('dart:')) {
+          _systemTime += took;
+          _systemCount++;
+        } else {
+          _bodyTime += took;
+          _bodyCount++;
+        }
         next.addAll(_widenedAmong(reached));
       } else if (!isNew) {
         continue;

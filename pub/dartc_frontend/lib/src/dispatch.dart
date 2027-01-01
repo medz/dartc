@@ -221,6 +221,12 @@ extension on _Builder {
       final from = _define(IntSubtract(tag, _tagNumber(first)));
       return _define(IntBelow(from, _tagNumber(last + 1, first)));
     }
+    if (_outline && sources._asked == null) {
+      // Only the end tells which range comes first.
+      return [
+        for (final range in ranges) _isWithin(tag, [range]),
+      ].reduce((a, b) => _define(IntOr(a, b)));
+    }
     return _selectByTag(
       [
         (0, 0),

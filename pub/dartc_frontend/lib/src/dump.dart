@@ -17,6 +17,8 @@ String _wordsOf(Object name) => switch (name) {
 
 /// Only this library has bodies.
 final _clock = Stopwatch();
+int _lateTime = 0, _lateCount = 0, _systemTime = 0, _systemCount = 0;
+int _bodyTime = 0, _bodyCount = 0;
 final _only = Platform.environment['DARTC_ONLY'];
 final _external = <Declaration>{};
 final _closuresSeen = <_Target>{};

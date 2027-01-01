@@ -285,7 +285,10 @@ extension on _Builder {
     final parameters = _parametersFor(args, type.formalParameters);
     return args.indexed.every((a) {
       final own = parameters[a.$1]!.type;
-      return own is TypeParameterType || _proves(a.$2.value, own);
+      // The call gives those of the function itself.
+      return own is TypeParameterType &&
+              type.typeParameters.contains(own.element) ||
+          _proves(a.$2.value, own);
     });
   }
 
@@ -511,7 +514,10 @@ extension on _Builder {
       args = [
         for (final (i, a) in args.indexed)
           switch (limits[i]) {
-            final limit? when a.kind is! _Box && a.kind != limit => _as(a, limit),
+            final limit? when a.kind is! _Box && a.kind != limit => _as(
+              a,
+              limit,
+            ),
             _ => a,
           },
       ];
