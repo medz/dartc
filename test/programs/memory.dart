@@ -1,8 +1,4 @@
-import 'package:dartc/memory.dart';
-
-/// Whether threads can share a word. `test/programs_test.dart` runs this
-/// without dartc as well.
-const _shares = bool.fromEnvironment('dartc.library.memory');
+import 'dartc:memory';
 
 /// A block that nothing here can know to be one.
 final _block = Address.allocate(256);
@@ -109,29 +105,11 @@ void _places() {
 
 void _shared() {
   final at = _block + 8;
-  final tries = [
-    () => at.storeReleaseInt64(-3),
-    () {
-      assert(at.loadAcquireInt64() == -3 && at.int64 == -3);
-    },
-    () {
-      assert(at.compareExchangeInt64(4, 5) == -3 && at.int64 == -3);
-    },
-    () {
-      assert(at.compareExchangeInt64(-3, 5) == -3 && at.int64 == 5);
-    },
-    () {
-      assert(at.fetchAddInt64(-7) == 5 && at.int64 == -2);
-    },
-  ];
-  for (final attempt in tries) {
-    try {
-      attempt();
-      assert(_shares);
-    } on UnsupportedError {
-      assert(!_shares);
-    }
-  }
+  at.storeReleaseInt64(-3);
+  assert(at.loadAcquireInt64() == -3 && at.int64 == -3);
+  assert(at.compareExchangeInt64(4, 5) == -3 && at.int64 == -3);
+  assert(at.compareExchangeInt64(-3, 5) == -3 && at.int64 == 5);
+  assert(at.fetchAddInt64(-7) == 5 && at.int64 == -2);
 }
 
 void _arenas() {

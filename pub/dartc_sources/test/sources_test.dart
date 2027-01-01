@@ -41,6 +41,7 @@ void main() {
   });
   group('programs', _programs);
   group('dart: libraries', _libraries);
+  group('releases', _releases);
   group('errors', _errors);
   group('places', _places);
 }
@@ -160,7 +161,7 @@ void main() => SecureSocket.connect('', 0);
 
   test('packed libraries keep their code and its places', () {
     final packed = unpackLibraries(
-      packLibraries(_checkout, Uint8List(0)),
+      packLibraries(_checkout, Uint8List(0), forTests: true),
       environment: const {},
     );
     expect(packed.files.keys, unorderedEquals(_standard.files.keys));
@@ -174,6 +175,40 @@ void main() => SecureSocket.connect('', 0);
     }
     final path = _write('main.dart', 'void main() => print(1);');
     expect(Program.load(path, packed).paths, [path]);
+  });
+}
+
+void _releases() {
+  test('a release leaves out what is not ready', () {
+    final released = unpackLibraries(
+      packLibraries(_checkout, Uint8List(0), forTests: false),
+      environment: const {},
+    );
+    for (final name in ['memory', 'thread']) {
+      final asked = _write(
+        'asked.dart',
+        "const has = bool.fromEnvironment('dartc.library.$name');",
+      );
+      expect(constantsOf(Program.load(asked, _standard)), {'has': true});
+      expect(constantsOf(Program.load(asked, released)), {'has': false});
+      for (final uri in [
+        'dartc:$name',
+        'package:dartc_libraries/dartc/$name.dart',
+      ]) {
+        final path = _write('main.dart', "import '$uri'; void main() {}");
+        Program.load(path, _standard);
+        expect(
+          () => Program.load(path, released),
+          throwsA(
+            isA<CompileFailure>().having(
+              (failure) => failure.problems.single.message,
+              'message',
+              "no library 'dartc:$name'",
+            ),
+          ),
+        );
+      }
+    }
   });
 }
 
