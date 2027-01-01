@@ -295,8 +295,9 @@ class can come.
 
 ### The runtime in Dart
 
-Most functions of the runtime are written in LIR, instruction by instruction. The
-[others](pub/dartc_runtime/lib/dart/runtime.dart) are in Dart, which works on
+What is made for each program, as the collector of a small one, is written in LIR,
+instruction by instruction. Most [other functions](pub/dartc_runtime/lib/dart/runtime.dart)
+of the runtime are in Dart, which works on
 addresses with the primitives of the libraries. The build of dartc
 [compiles](pub/dartc_driver/lib/src/runtime_code.dart) those for every target and
 packs the machine code into the compiler, which has only to choose places for it

@@ -46,3 +46,6 @@ const isolateStackBytes = 8 << 20;
 
 /// At the low end of each stack that the program maps for a thread.
 const stackGuardBytes = 64 * 1024;
+
+/// Enough for a kernel frame with every vector register on all targets.
+const signalStackBytes = 64 * 1024;

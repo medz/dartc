@@ -9,6 +9,8 @@ final _writtenFunctions = [
   ...tracingFunctions.keys,
   ...poolFunctions,
   ...hostFunctions,
+  ...overflowFunctions,
+  ...exhaustedIsolateFunctions,
   ...isolateFunctions,
   ...workerFunctions,
   ...threadFunctions.keys,
@@ -47,6 +49,10 @@ final _writtenAddresses = {
   'caughtObject': caughtObject,
   'traceCode': _serviceSymbol(traceShare),
   'traceOwner': traceOwner,
+  'signalStack': signalStack,
+  'exhaustedText': stackExhaustedText,
+  'exhaustedCode': _serviceSymbol(stackExhausted),
+  'isolateExhaustedCode': _serviceSymbol(isolateExhausted),
 };
 
 /// What the runtime calls by the names there, with how many arguments, and which
@@ -57,6 +63,7 @@ final _namedCalls = {
   ...threadSystem,
   ...nurseryCalls,
   ...tracingCalls,
+  ...overflowCalls,
   'strayThrow': (strayThrow, 3),
 };
 
@@ -200,17 +207,20 @@ extension on _Codegen {
 
   /// The packed code of each function in [_writtenFunctions] for a program that
   /// has [isolates] if its [heap] is for one of them. One without layouts has
-  /// no heap, and needs nothing if its [code] starts no threads.
+  /// no heap, and needs nothing if its [code] starts no threads and nothing
+  /// [watches] its stack.
   Future<List<Uint8List>> _runtimeFor(
     _RuntimeUse use,
     _CompiledCode code,
     Map<int, HeapLayout> heap,
-    IsolateLayout? isolates,
-  ) async {
+    IsolateLayout? isolates, {
+    bool watches = false,
+  }) async {
     final pool = _serviceSymbol(runRanges), thread = _serviceSymbol(openThread);
     if (heap.isEmpty &&
         !_throws(code.fragments) &&
         isolates == null &&
+        !watches &&
         !code.fragments.any(
           (f) =>
               f.relocations.any((r) => r.symbol == pool || r.symbol == thread),
@@ -399,11 +409,7 @@ Future<List<Uint8List>> _compileRuntime(
   final named = {for (final id in bodies.keys) id: _runtimeFunction(id.name)};
   return [
     for (final (i, id) in _writtenFunctions.indexed)
-      if (id == isEnding && (use.isCommand || target.kernel != .windows) ||
-          !isolated && isolateFunctions.contains(id) ||
-          !use.isCommand && tracingFunctions.containsKey(id) ||
-          (!isolated || use.isCommand) &&
-              (hostFunctions.contains(id) || workerFunctions.contains(id)))
+      if (_lacks(wanted, id))
         Uint8List(0)
       else
         isaOf(target)
@@ -422,6 +428,22 @@ Future<List<Uint8List>> _compileRuntime(
             )
             .packed,
   ];
+}
+
+/// Whether no program of the [wanted] case can use [id].
+bool _lacks(_RuntimeCase wanted, Declaration id) {
+  final (:target, :isolated, use: _RuntimeUse(:isCommand)) = wanted;
+  final isWindows = target.kernel == .windows;
+  if (overflowFunctions.contains(id)) return !isCommand || isWindows;
+  if (exhaustedIsolateFunctions.contains(id)) {
+    return !isCommand || !isolated || isWindows && id != isolateExhausted;
+  }
+  if (hostFunctions.contains(id) || workerFunctions.contains(id)) {
+    return !isolated || isCommand;
+  }
+  if (isolateFunctions.contains(id)) return !isolated;
+  if (tracingFunctions.containsKey(id)) return !isCommand;
+  return id == isEnding && (isCommand || !isWindows);
 }
 
 /// Lowers [bodies], in which a call collects if what it calls can.

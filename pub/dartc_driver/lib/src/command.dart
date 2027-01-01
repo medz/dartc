@@ -22,7 +22,6 @@ Map<String, int> _runtimeStorage(Set<String> called) => {
   if (called.contains(suspendedFrames)) suspendedFrames: 8,
   if (called.contains(callbackOwner)) callbackOwner: 8,
   if (called.contains(isolateKey)) isolateKey: 8,
-  if (called.contains(signalStack)) signalStack: signalStackBytes,
 };
 
 /// Consumes the selected bodies once, without retaining source units.
@@ -135,6 +134,7 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
+    final _RuntimeUse use = thread == .linuxHost ? .hostedCommand : .command;
     final split = _split(features), labels = _functionLabels;
     final (object, main) = _commandObject(
       target,
@@ -155,12 +155,7 @@ extension on _Codegen {
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
       tracers: _tracers,
-      runtime: await _runtimeFor(
-        thread == .linuxHost ? .hostedCommand : .command,
-        code,
-        heap,
-        isolates,
-      ),
+      runtime: await _runtimeFor(use, code, heap, isolates, watches: watches),
     );
     final (closed, entry) = _started(object, target, main, arguments, thread);
     return linkNativeExecutable(

@@ -22,6 +22,7 @@ export 'src/isolate_words.dart'
         isolateMailbox,
         isolateStackBase,
         libraryHosts,
+        signalStackBytes,
         stackGuardBytes,
         workersLeaving;
 
