@@ -127,6 +127,18 @@ void main() {
     }
   });
 
+  test('an access adds a far distance to the index itself', () {
+    const id = Declaration(library: 'test', name: 'far');
+    final f = WordBuilder(id);
+    final b = f.block(2);
+    final [base, index] = b.parameters;
+    final place = b.offset(b.advance(base, index, 4), 1 << 20);
+    b.end = Return(b.load(place, .word32));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // MOV EAX, [RDI + RSI * 4 + 1048576]
+    expect(code.take(7), [0x8b, 0x84, 0xb7, 0, 0, 16, 0]);
+  });
+
   test('a branch that returns the loaded byte must retain its value', () {
     const id = Declaration(library: 'test', name: 'flag');
     final f = WordBuilder(id);

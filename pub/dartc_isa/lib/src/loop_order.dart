@@ -260,11 +260,18 @@ extension LeafLayout on RegisterAllocation {
           Jump(edge),
           cold: cold,
         );
+        // Without anything else that one only leads on, also from before it.
+        final only =
+            falls != null &&
+            blocks[at].end is Jump &&
+            !blocks[at].definitions.any((d) => needed(d.$1, d.$2));
         for (final (from, e) in group) {
           if (falls != null ||
               from == at ||
               blocks[from].end is Branch && blocks[from].cold == cold) {
-            led[(from, e)] = Edge(once);
+            led[(from, e)] = Edge(
+              only && from == at - 1 ? blocks[at].id : once,
+            );
           }
         }
       }

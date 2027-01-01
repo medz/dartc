@@ -127,7 +127,12 @@ extension on _Emitter {
     if (i + 1 >= ops.length) return null;
     final (id, op) = ops[i];
     final next = ops[i + 1];
-    if (op is SubProductI64) return _indexed(id, op, next);
+    if (op is SubProductI64) {
+      if (_farther(ops, i) case final bytes?) {
+        return _indexed(next.$1, op, ops[i + 2], bytes);
+      }
+      return _indexed(id, op, next);
+    }
     return switch (alloc.indexedAccess(ops[i], next)) {
       (:final base, :final index, bytes: _, :final offset) => Memory(
         base,
@@ -138,7 +143,21 @@ extension on _Emitter {
     };
   }
 
-  Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
+  /// How many bytes the operation after [i] adds to what that one computes, if
+  /// nothing else reads either.
+  int? _farther(List<(ValueId, WordOp)> ops, int i) => switch (ops[i + 1].$2) {
+    AddI64(:final left, :final right)
+        when left == ops[i].$1 && alloc.uses(left) == 1 && i + 2 < ops.length =>
+      _immediate(right),
+    _ => null,
+  };
+
+  Memory? _indexed(
+    ValueId id,
+    SubProductI64 op,
+    (ValueId, WordOp) next, [
+    int more = 0,
+  ]) {
     final (out, access) = next;
     final (address, offset) = switch (access) {
       LoadWord(:final address, :final offset) ||
@@ -152,6 +171,7 @@ extension on _Emitter {
     if (address == id && alloc.uses(id) == 1) {
       final store = access is StoreWord;
       if (!store && alloc.uses(out) == 0) return null;
+      if (!X64Assembler.isImmediate(offset + more)) return null;
       final factor = alloc.constants[op.right];
       if (store && factor != null && factor > 0) return null;
       final shift = _shift(factor?.abs());
@@ -168,7 +188,7 @@ extension on _Emitter {
         }
         a.neg(index);
       }
-      return Memory(base, index: index, shift: shift, offset: offset);
+      return Memory(base, index: index, shift: shift, offset: offset + more);
     }
     return null;
   }

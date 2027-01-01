@@ -34,8 +34,8 @@ void markAll(int state, int most, int bytes) {
     scan:
     while (true) {
       // Marking arms what is new. Only a remembered owner can lack that.
-      final old = loadUint8(object + armedPlace) != 0;
-      if (old && heap[heapAlone] < heap.old - heap.untraced) {
+      if (loadUint8(object + armedPlace) != 0 &&
+          heap[heapAlone] < heap.old - heap.untraced) {
         store64(top, object);
         if (shareTrace(top + 8, most, bytes) != 0) {
           top = bottom;
@@ -55,11 +55,11 @@ void markAll(int state, int most, int bytes) {
           store64(top, first + elements);
           store64(top + 8, first + 1);
           top += 16;
-        } else if (old) {
+        } else if (loadUint8(object + armedPlace) != 0) {
           heap.untraced += elements;
         }
       }
-      if (old) {
+      if (loadUint8(object + armedPlace) != 0) {
         heap.old += size;
         _cover(bottom, object - start, size);
       } else {
