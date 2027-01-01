@@ -71,9 +71,17 @@ final class StandardLibraries(
     'typed_data',
   ];
 
-  /// What a program can import with `dartc:`. The collector is for the compiler
-  /// itself, which steers its own.
+  /// What a program can import with `dartc:`, if the files are there. The
+  /// collector is for the compiler itself, which steers its own.
   static const _own = ['collector', 'ffi', 'memory', 'thread'];
+
+  /// The libraries that no release has yet, and what only they use.
+  static const unreleased = {
+    'dartc/memory.dart',
+    'dartc/thread.dart',
+    'system/threads.dart',
+    'system/word_waits.dart',
+  };
 
   /// The version of the language that dartc compiles, which is also that of a
   /// library that names none.
@@ -81,9 +89,10 @@ final class StandardLibraries(
 
   /// What `fromEnvironment` and configurable imports know, with [declared].
   /// [Configurable URIs](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21049-L21064)
-  static Map<String, String> environment(Map<String, String> declared) => {
+  Map<String, String> environment(Map<String, String> declared) => {
     for (final name in public) 'dart.library.$name': 'true',
-    for (final name in _own) 'dartc.library.$name': 'true',
+    for (final name in _own)
+      if (files.containsKey('dartc/$name.dart')) 'dartc.library.$name': 'true',
     // Tools expect the version of a release here.
     ...const {'dart.vm.product': 'true', 'dart.version': '$language.0'},
     ...declared,

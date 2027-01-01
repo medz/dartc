@@ -20,9 +20,7 @@ final class Disk(
   /// Whether traces tell lines and who waits.
   final bool tracesLines = false,
 }) implements Sources {
-  final Map<String, String> _environment = StandardLibraries.environment(
-    declared,
-  );
+  final Map<String, String> _environment = standard.environment(declared);
 
   @override
   final Uri core = Uri.parse('dart:core');

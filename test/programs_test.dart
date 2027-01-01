@@ -40,20 +40,4 @@ void main() {
       await (check(true), check(false)).wait;
     });
   }
-
-  // Its package goes through `dart:ffi` there.
-  for (final name in ['heapless', 'memory']) {
-    test('$name works alike without dartc', () async {
-      final output = File('test/programs/$name.out');
-      final run = await Process.run(Platform.resolvedExecutable, [
-        '--enable-asserts',
-        'test/programs/$name.dart',
-      ]);
-      final printed = (run.stdout as String).replaceAll('\r\n', '\n');
-      expect(
-        (run.exitCode, printed, run.stderr),
-        (0, output.existsSync() ? output.readAsStringSync() : '', ''),
-      );
-    });
-  }
 }

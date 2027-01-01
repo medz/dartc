@@ -19,12 +19,19 @@ import 'standard.dart';
 /// use `dart:io` or whose traces tell lines, so that the others need not wait
 /// until it is decompressed. Between them is the code of the runtime, for
 /// programs that have a heap.
-String packLibraries(Uri checkout, Uint8List runtime) {
+///
+/// A compiler [forTests] has the libraries too that no release has.
+String packLibraries(
+  Uri checkout,
+  Uint8List runtime, {
+  required bool forTests,
+}) {
   final files = {
     for (final MapEntry(:key, :value) in StandardLibraries.read(
       checkout,
     ).files.entries)
-      key: _withoutLineComments(value()),
+      if (forTests || !StandardLibraries.unreleased.contains(key))
+        key: _withoutLineComments(value()),
   };
   final parts = [
     for (final isLater in [false, true])

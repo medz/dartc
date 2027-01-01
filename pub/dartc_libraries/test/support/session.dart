@@ -6,11 +6,13 @@ import 'package:dartc_analysis/dartc_analysis.dart' as analysis;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:dartc_syntax/dartc_syntax.dart' show LanguageVersion;
 
+final _standard = StandardLibraries.read(
+  Directory.current.uri.resolve('../../'),
+);
+
 /// What our `dart:` libraries declare, as programs see them.
-analysis.Program openLibraries() => Program.load(
-  'test/support/libraries.dart',
-  StandardLibraries.read(Directory.current.uri.resolve('../../')),
-).tables;
+analysis.Program openLibraries() =>
+    Program.load('test/support/libraries.dart', _standard).tables;
 
 /// What the libraries of the Dart SDK at [path] declare.
 analysis.Program openSdk(String path) {
@@ -85,6 +87,5 @@ final class _Sdk(final Uri _root) implements analysis.Sources {
   bool isSystem(Uri source) => source.isScheme('dart');
 
   @override
-  String? environment(String name) =>
-      StandardLibraries.environment(const {})[name];
+  String? environment(String name) => _standard.environment(const {})[name];
 }

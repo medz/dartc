@@ -60,24 +60,18 @@ void main() {
     );
   });
 
-  for (final (name, first, path) in [
-    ('ffi', '/// Exports', 'interop/annotation'),
-    ('memory', '/// The address', 'memory/address'),
-    ('thread', '/// How threads', 'thread/waiting'),
-  ]) {
-    test('dartc:$name and package:dartc/$name.dart declare the same', () {
-      // Everything but the comments and imports at the start of the file.
-      String declared(String path) {
-        final text = File(path).readAsStringSync();
-        return text.substring(text.indexOf(first));
-      }
+  test('dartc:ffi and package:dartc/ffi.dart declare the same', () {
+    // Everything but the comments and imports at the start of the file.
+    String declared(String path) {
+      final text = File(path).readAsStringSync();
+      return text.substring(text.indexOf('/// Exports'));
+    }
 
-      expect(
-        declared('pub/dartc_libraries/lib/dartc/$name.dart'),
-        declared('pub/dartc/lib/src/$path.dart'),
-      );
-    });
-  }
+    expect(
+      declared('pub/dartc_libraries/lib/dartc/ffi.dart'),
+      declared('pub/dartc/lib/src/interop/annotation.dart'),
+    );
+  });
 
   test('the front end names what only one library declares', () {
     expect(

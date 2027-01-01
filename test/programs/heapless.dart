@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/memory.dart';
+import 'dartc:memory';
 
 /// What `@heapless` lets through does what it does elsewhere.
 @heapless
