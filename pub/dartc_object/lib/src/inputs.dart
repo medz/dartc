@@ -244,6 +244,7 @@ final class InputLink(
           _take(library, object, to.section);
           continue;
         }
+        if (_isImage(to.name)) continue;
         switch (_find(library, to.name)) {
           case (_, (final InputImport import, _))?:
             usesSystem = true;
@@ -259,6 +260,9 @@ final class InputLink(
       }
     }
   }
+
+  /// Whether code of Microsoft's compiler means the start of the image.
+  bool _isImage(String name) => _placeOf != null && name == '__ImageBase';
 
   String _importOf(String name) =>
       '$_imported${_placeOf == null ? name : _placeOf(name)}';
@@ -344,6 +348,7 @@ final class InputLink(
   /// The address of [to] as a symbol with a distance from it.
   (String, int) _target(_Taken from, InputPlace to) {
     if (to.name.isEmpty) return (_named(from.object, to.section), to.offset);
+    if (_isImage(to.name)) return (imageStart, 0);
     final found = _find(from.library, to.name);
     if (found == null) {
       final import = _importOf(to.name);

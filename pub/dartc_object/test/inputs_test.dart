@@ -93,26 +93,16 @@ void _reads({required bool isArm64}) {
     ),
   ]) {
     test('$format of $processor gives its functions', () {
-      final found = defining();
-      expect(found.keys, ['value']);
-      expect(found['value']!().name, name);
-      final link = InputLink(
-        [InputLibrary('lib.a', () => found)],
-        const {},
-        isArm64: isArm64,
-      );
-      link.need(link.libraries.single, 'value', 'here');
-      expect(link.imports.map(importedName), ['next']);
-      final linked = link.link();
+      final linked = _linked(defining(), name, isArm64: isArm64);
       expect(linked.text.symbols['here'], 0);
       expect(linked.text.bytes.sublist(0, text.length), text);
+      // COFF for x64 has one relocation for calls and for data.
+      final same = format.startsWith('a COFF') && !isArm64
+          ? RelocationKind.relative32
+          : kind;
       final references = linked.text.relocations;
       expect(references.map((r) => r.offset), unorderedEquals(offsets));
       for (final r in references) {
-        // COFF for x64 has one relocation for calls and for data.
-        final same = format.startsWith('a COFF') && !isArm64
-            ? RelocationKind.relative32
-            : kind;
         expect((r.kind, importedName(r.symbol), r.addend), (same, 'next', 0));
       }
     });
@@ -128,6 +118,24 @@ void _reads({required bool isArm64}) {
       throwsA(isA<ImageError>()),
     );
   });
+}
+
+/// What a program gets of an object called [name] with the function `value`.
+NativeObject _linked(
+  Map<String, InputObject Function()> found,
+  String name, {
+  required bool isArm64,
+}) {
+  expect(found.keys, ['value']);
+  expect(found['value']!().name, name);
+  final link = InputLink(
+    [InputLibrary('lib.a', () => found)],
+    const {},
+    isArm64: isArm64,
+  );
+  link.need(link.libraries.single, 'value', 'here');
+  expect(link.imports.map(importedName), ['next']);
+  return link.link();
 }
 
 /// A file with [object] after one for a processor of 32 bits.
