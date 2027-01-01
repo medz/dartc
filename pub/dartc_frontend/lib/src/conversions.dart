@@ -178,6 +178,8 @@ extension on _Builder {
           _Functions(isOpen: true) ||
           _Instances():
         return .of(to, value);
+      case _Memory(:final type) when type.lanes.length == 1:
+        return .of(to, value);
       case final _Numbers numbers:
         _Typed number(_Kind kind) => _as(_fromGeneral(value, kind), numbers);
         _Typed present() => switch (numbers.present) {
