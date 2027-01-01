@@ -3,6 +3,8 @@ part of '../dartc_driver.dart';
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls. The private ones there become parts of these.
 final _writtenFunctions = [
+  rememberElement,
+  rememberStore,
   ...nurseryFunctions.keys,
   ...tracingFunctions.keys,
   ...poolFunctions,
@@ -428,9 +430,13 @@ List<LirFunction> _lowerRuntime(
   String Function(Declaration) symbol,
 ) {
   final collecting = {..._allocating};
+  CallSignature? signed(Declaration id) =>
+      barrierSignatures[_runtimeFunction(id.name)];
   WordOp direct(ValueId _, WordOp op) => switch (op) {
     CallDirect(target: Declaration(name: _prefetch), :final arguments) =>
       Prefetch(arguments.single),
+    CallDirect(:final target, :final arguments) when signed(target) != null =>
+      CallDirect(target, arguments, signature: signed(target)!),
     _ => op,
   };
   while (true) {
@@ -441,9 +447,9 @@ List<LirFunction> _lowerRuntime(
               heapCalls: (collecting: collecting, retainingNothing: const {}),
             )
             case final function)
-          function.withBlocks([
+          LirFunction(function.declaration, [
             for (final block in function.blocks) block.replacing(direct),
-          ]),
+          ], signature: signed(function.declaration) ?? function.signature),
     ];
     final known = collecting.length;
     for (final function in functions) {

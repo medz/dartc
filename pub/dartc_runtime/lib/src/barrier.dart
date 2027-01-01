@@ -11,95 +11,15 @@ const _rememberingPart = CallSignature(changes: 5);
 CallDirect remember(ValueId object) =>
     CallDirect(rememberStore, [object], signature: _remembering);
 
-/// Adds a marked object, which a young collection does not visit, to the
-/// remembered list once after a reference is stored into it.
-LirFunction _remember() {
-  final f = WordBuilder(rememberStore);
-  final start = f.block(1), push = f.block(), done = f.block();
-  _afterStore(start, start.parameters.single, push, done.edge());
-  done.end = Return(done.number(0));
-  return f.finish(signature: _remembering);
-}
-
-/// The bytes of an array that are remembered together, and the least that an
-/// array takes whose parts are.
-const _part = 1 << 10, _parted = 4 * _part;
-
-/// Tells the address of a word that has an end from an end.
-const _ends = 2;
-
-/// Adds the part of a marked array in which an element was stored to the
-/// remembered list, once. A short array is remembered as a whole.
-///
-/// The marks of a wide object use the words for its two ends and the second
-/// one. Of those between, one tells for each part where it ends if it is
-/// remembered. The list then has two words for it, as if a trace had left its
-/// elements: the address of that word, with the bit [_ends] set, in the place of
-/// the end, and where the part begins with the lowest bit set.
-LirFunction _rememberPart(HeapPlan plan, {required bool whole}) {
-  final f = WordBuilder(rememberElement);
-  final start = f.block(2), old = f.block(), done = f.block();
-  final all = f.block();
-  final [array, index] = start.parameters;
-  final heap = start.data(heapState);
-  final barrier = writeBarrier(start.add, heap, array);
-  start.branch(barrier.needed, old, done);
-  if (whole) {
-    all.end = Return(all.add(remember(array)));
-  } else {
-    barrier.record(all.add);
-    all.jump(done);
-  }
-  done.end = Return(done.number(0));
-  if (!plan.indexed) {
-    old.jump(all);
-    return f.finish(signature: _rememberingPart);
-  }
-  final wide = f.block(), add = f.block();
-  old.branch(
-    old.less(old.read(array, heapFormat.count), old.number(_parted ~/ 8)),
-    all,
-    wide,
-  );
-  final base = wide.read(heap, _start);
-  final part = wide.shiftedRight(index, 7);
-  final word = wide.sum(wide.shiftedRight(wide.distance(base, array), 9), part);
-  // Past the words for the first end and for what lies between.
-  final mark = wide.minusProduct(
-    wide.offset(base, plan.space.workStart - 8 * 3),
-    word,
-    wide.number(8),
-  );
-  wide.branch(wide.read(mark, 0), done, add);
-  final from = add.advance(array, part, _part);
-  // Read again, since no register is left to keep it in.
-  final last = add.advance(array, add.read(array, heapFormat.count), 8);
-  final end = add.smaller(add.offset(from, _part), last);
-  add.write(mark, 0, add.offset(end, heapFormat.payload));
-  final top = add.read(heap, _workTop);
-  add.write(top, 0, add.offset(mark, _ends));
-  add.write(top, 8, add.offset(from, heapFormat.payload + 1));
-  add.write(heap, _workTop, add.offset(top, 16));
-  add.jump(done);
-  return f.finish(signature: _rememberingPart);
-}
+/// What a call of `lib/dart/barrier.dart` leaves as it is.
+final barrierSignatures = {
+  rememberStore: _remembering,
+  rememberElement: _rememberingPart,
+};
 
 /// Tells the collector that a reference was stored into [array] at [index].
 CallDirect rememberPart(ValueId array, ValueId index) =>
     CallDirect(rememberElement, [array, index], signature: _rememberingPart);
-
-/// Only stores to managed objects can create a remembered edge.
-void _afterStore(WordBlock store, ValueId object, WordBlock? push, Edge next) {
-  if (push == null) {
-    store.end = Jump(next);
-    return;
-  }
-  final heap = store.data(heapState);
-  final barrier = writeBarrier(store.add, heap, object);
-  store.fork(barrier.needed, push.edge(), next);
-  barrier.record(push.add);
-  push.end = Jump(next);
-}
 
 /// The mark check and the cold edge of a reference store. Small leaf
 /// functions can keep the store and its barrier in the same frame.
