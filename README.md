@@ -574,6 +574,8 @@ dartc build [source.dart] [-o <output>] [options]
 dartc run [options] [source.dart or package] [arguments]
 dartc test [options] [files or directories]
 dartc check [source.dart] [options]
+dartc init [directory]
+dartc create [options] <template> [directory]
 dartc install [--locked]
 dartc add [-d] <package> ...
 dartc remove <package> ...
@@ -589,8 +591,9 @@ file is named, `build` and `run` take `bin/<project>.dart`, or the only program
 in `bin/`. `test` compiles the tests below
 `test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
 for each file and checks assertions. `check` reports the errors of a program or
-a library and its packages, or of all files of a project, and takes `--define` and `--diagnostics`. `install`
-gets the packages that a project depends on, `add` and `remove` change which,
+a library and its packages, or of all files of a project, and takes `--define` and
+`--diagnostics`. `init` starts a project, and `create` starts one from a template.
+`install` gets the packages that a project depends on, `add` and `remove` change which,
 and `update` goes to newer versions of all or of those that are named. A package
 to add is a name, with versions behind an `@` or without, a directory, or the
 address of a Git repository, with a branch, tag or commit behind a `#` or without.
