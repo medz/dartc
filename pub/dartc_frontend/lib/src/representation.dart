@@ -184,7 +184,7 @@ extension on LibraryMir {
       return null;
     }
     final body = e.body;
-    if (body.isNone) return null;
+    if (body.isNone || _outline && !e.library.file.isSystem) return null;
     final source = e.source;
     return source.kind(body) == .expressionBody
         ? _creationBy(source, source.left(body), routine, depth)

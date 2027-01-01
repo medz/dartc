@@ -100,11 +100,12 @@ extension on _Builder {
       final type = types[i];
       if (type is! TypeParameterType || !type.isAny) continue;
       if (routine.parameters[i].isShared) continue;
-      return _perType(
-        type.element,
+      return _perTypeOf(
+        'fn ${routine.declaration}',
         types,
         closures._typeOf(routine),
-        (types) => _code(routine.of(types)),
+        const [],
+        (f, _, types) => f._code(routine.of(types)),
       );
     }
     return _functionObject(target, types, const []);

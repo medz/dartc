@@ -512,6 +512,27 @@ extension on _Builder {
       cases.length,
     ];
     ValueId? tag;
+    if (_outline && sources._asked == null && starts.length > 2) {
+      // Only the end tells the order of the tags.
+      final order = [for (var i = 0; i < cases.length; i++) i]
+        ..sort(
+          (a, b) => (_tagNames[cases[a].$1] ?? '').compareTo(
+            _tagNames[cases[b].$1] ?? '',
+          ),
+        );
+      _Typed among(int at) {
+        final i = order[at];
+        _Typed own() => arm(cases[i].$2, i, i + 1);
+        if (at == order.length - 1) return own();
+        return _choose(
+          _define(WordEquals(tag ??= readTag(), _tagNumber(cases[i].$1))),
+          own,
+          () => among(at + 1),
+        );
+      }
+
+      return among(0);
+    }
     _Typed select(int lo, int hi) {
       final from = starts[lo];
       if (hi == lo + 1) return arm(cases[from].$2, from, starts[hi]);

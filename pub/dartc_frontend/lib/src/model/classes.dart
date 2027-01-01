@@ -82,6 +82,10 @@ sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
 
   bool get isPrivate => name.startsWith('_');
 
+  /// Whether only its own library can have classes right below this.
+  bool get isClosed =>
+      model.declarations.modifiers(id).has(Modifiers.sealed | .isFinal);
+
   /// Whether this belongs to what C has.
   bool get isForeign => library.isForeign;
 
@@ -125,6 +129,7 @@ sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
     return found == .none ? null : model.memberOf(found, slot);
   }
 
+  Iterable<ConstructorElement> get constructors => _constructors.values;
   late final Map<String, ConstructorElement> _constructors = {
     for (final e in members)
       if (e is ConstructorElement) e.name: e,

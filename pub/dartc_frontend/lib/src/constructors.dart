@@ -82,12 +82,18 @@ extension on _Builder {
         const {},
       );
     }
-    if (_unknownAmong(target.types) case final v?
-        when c.enclosingElement is! ExtensionTypeElement) {
-      return _perType(v, target.types, target.returnType, (types) {
-        final own = target.of(types);
-        return _instantiate(own, _argumentsFor(own, args));
-      });
+    if (_unknownAmong(target.types) != null &&
+        c.enclosingElement is! ExtensionTypeElement) {
+      return _perTypeOf(
+        'new ${declarationOf(c)}',
+        target.types,
+        target.returnType,
+        args,
+        (f, args, types) {
+          final own = target.of(types);
+          return f._instantiate(own, f._argumentsFor(own, args));
+        },
+      );
     }
     // What uses the object is built before its constructor is.
     if (target.returnType case final InterfaceType type
@@ -413,7 +419,8 @@ Set<Element> _names(Source source, Node node) {
 bool _hasStatements(ConstructorElement c) {
   if (c.body.isNone) return false;
   final tree = c.source.tree;
-  return tree.kind(c.body) == .block && tree.count(tree.leftPlace(c.body)) > 0;
+  return tree.kind(c.body) == .block &&
+      (_outline || tree.count(tree.leftPlace(c.body)) > 0);
 }
 
 extension on LibraryMir {
@@ -433,6 +440,7 @@ extension on LibraryMir {
 
   /// The parameters that the body names. A shared one stays shared.
   List<FormalParameterElement> _bodyParameters(_Routine target) {
+    if (_outline) return target.element.formalParameters;
     final named = _names(target.element.source, target.element.body);
     return [
       for (final p in target.element.formalParameters)

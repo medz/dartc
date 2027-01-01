@@ -144,12 +144,12 @@ extension on _Builder {
   /// that ends. Only an object of the same class has one that writes elements
   /// as this one does.
   void _yieldAll(_Typed elements, DartType type) {
-    final isGenerated = _withOwn('GeneratedIterable', type, model.boolType, (
-      cls,
-    ) {
-      final tag = _tagNumber(cls.tag);
-      return _boolean(_define(WordEquals(_tagOf(elements), tag)));
-    });
+    final isGenerated = _withOwn('GeneratedIterable', type, model.boolType, [
+      elements,
+    ], (f, args, cls) {
+      final tag = f._tagNumber(cls.tag);
+      return f._boolean(f._define(WordEquals(f._tagOf(args.single), tag)));
+    }, what: 'isGenerated');
     _callOwn('_enterBody', [type], [_iterator!, elements, isGenerated]);
     _traced(Suspend(_literal(0), toOne: true));
     _callOwn('_throwFailure', [type], [_iterator!]);
@@ -157,11 +157,15 @@ extension on _Builder {
 
   /// Gives the iterator the next element, a [value] of [type].
   void _suspendWith(_Typed value, DartType type) {
-    _withOwn('GeneratedIterator', type, type, (cls) {
-      final current = _fieldNamed(cls, '_current');
-      _writeField(_iterator!.word, current, _as(value, current.kind));
-      return value;
-    });
+    _withOwn('GeneratedIterator', type, type, [_iterator!, value], (
+      f,
+      args,
+      cls,
+    ) {
+      final current = f._fieldNamed(cls, '_current');
+      f._writeField(args.first.word, current, f._as(args.last, current.kind));
+      return args.last;
+    }, what: 'setCurrent');
     _traced(Suspend(_literal(1), toOne: true));
   }
 

@@ -10,8 +10,11 @@ final class _Demand(final List<TypeParameterElement> variables) {
   /// That of the functions that no type parameter is around.
   static final none = _Demand(const []);
 
-  static _Demand of(List<TypeParameterElement> variables) =>
-      variables.isEmpty ? none : _Demand(variables);
+  static _Demand of(List<TypeParameterElement> variables, [List<int>? places]) =>
+      variables.isEmpty
+      ? none
+      : (_Demand(variables)
+          ..places.addAll(!_outline ? const [] : places ?? [for (final (i, _) in variables.indexed) i]));
 
   final places = <int>[];
   final _users = <_Unit>{};
@@ -46,7 +49,10 @@ abstract class _Reified() {
   List<DartType>? _heldNow, _enteredNow;
 
   /// The arguments that instances hold, by their places, since code asks.
-  final _held = <int>[];
+  late final _held = [
+    for (final (i, t) in arguments.indexed)
+      if (_outline && t.isOpen) i,
+  ];
 
   /// The bodies that rely on what is known, and those that make instances or
   /// read what these hold.
@@ -118,6 +124,7 @@ extension on LibraryMir {
     if (r is _Target && model.sharing.isAsked) {
       _meet(r.parameters, r.routine.shape, types);
     }
+    if (_outline) return;
     final given = knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;

@@ -13,7 +13,8 @@ extension on _Builder {
 
   /// The number of the class tag [tag], less that of [from].
   ValueId _tagNumber(int tag, [int from = 0]) => _define(
-    _Tags.isNumber(tag) ? IntLiteral(tag - from) : _TagNumber(tag, from),
+    (_outline ? tag < _Objects.firstTag : _Tags.isNumber(tag))
+        ? IntLiteral(tag - from) : _TagNumber(tag, from),
   );
 
   /// Any value of [kind], for a path that never uses it.

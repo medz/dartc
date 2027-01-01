@@ -42,11 +42,15 @@ base class _Tags(var int _free) {
   int take(Object name, [Object? family, _Tagged tagged = .generic]) {
     assert(_starts.isEmpty);
     assert(_families.length < _Tagged.map.firstRow - 1);
-    if (family == null) return _free++;
+    if (family == null) {
+      _tagNames[_free] = _wordsOf(name);
+      return _free++;
+    }
     final row = _families[(tagged, family)] ??=
         tagged.firstRow + _families.length;
     final count = _counts[row] ?? 0;
     _counts[row] = count + 1;
+    _tagNames[(row << _row) + count] = _wordsOf(name);
     return (row << _row) + count;
   }
 

@@ -17,12 +17,30 @@ final class _Instance(
     : super(
         _Demand.of([
           for (final p in routine.parameters.take(routine.types.length)) p.own,
-        ]),
+        ], _placesOf(routine)),
       );
 
   /// The one closed type that each type argument is in all calls so far, or
   /// null for another one.
-  late final List<DartType?> known = knownOf(routine.types);
+  late final List<DartType?> known = _outline
+      ? List.filled(routine.types.length, null)
+      : knownOf(routine.types);
+
+  /// The type arguments that come with each call, which all callers pass.
+  static List<int> _placesOf(_Routine routine) {
+    final e = routine.element, owner = e.enclosingElement;
+    final first = e is LocalFunctionElement
+        ? _Routine._parametersOf(e).length - e.typeParameters.length
+        : routine.hasReceiver &&
+              owner is InterfaceElement &&
+              owner is! ExtensionTypeElement
+        ? owner.typeParameters.length
+        : 0;
+    return [
+      for (final (i, t) in routine.canonical.types.indexed)
+        if (i >= first && t.isOpen) i,
+    ];
+  }
 
   /// The function with what is known of its types.
   _Routine get view => routine.of([
@@ -96,7 +114,7 @@ extension on LibraryMir {
       known.kinds = wider;
       _wait(known);
     }
-    for (final (i, type) in knownOf(routine.types).indexed) {
+    for (final (i, type) in (_outline ? const <DartType?>[] : knownOf(routine.types)).indexed) {
       if (known.known[i] != null && known.known[i] != type) {
         known.known[i] = null;
         _wait(known);
@@ -109,6 +127,7 @@ extension on LibraryMir {
   /// [instance], if that is a member of a class. Other receivers than objects
   /// come from operations, and those of an extension are of any type.
   bool _isEntered(_Instance instance) {
+    if (_outline) return true;
     final _Instance(:routine, :kinds) = instance;
     final owner = routine.element.enclosingElement;
     if (!routine.hasReceiver ||
@@ -227,6 +246,7 @@ extension on LibraryMir {
   /// Sharing an inherited forwarder across subclasses would make its one
   /// call dispatch on the class that the caller already knows.
   bool _forwards(ExecutableElement method) {
+    if (_outline) return false;
     if (method is! MethodElement || method.isStatic || method.body.isNone) {
       return false;
     }

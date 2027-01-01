@@ -138,6 +138,53 @@ extension on _Builder {
     return null;
   }
 
+  /// As [_perType] of the first of [types] that only running code knows. Which
+  /// types a program has is only known once all of it is, so this is a function
+  /// of its own, which is made then. It takes [args].
+  _Typed _perTypeOf(
+    String name,
+    List<DartType> types,
+    DartType result,
+    List<_Typed> args,
+    _Typed Function(_Builder f, List<_Typed> args, List<DartType> types) each,
+  ) {
+    final v = _unknownAmong(types);
+    if (v == null) return each(this, args, types);
+    if (!_outline || sources._asked != null) {
+      return _perType(v, types, result, (types) => each(this, args, types));
+    }
+    final free = {
+      for (final t in types) ...t.variables,
+    }.map((p) => p.some ?? p).toSet().toList();
+    final place = scope is _Routine ? (scope as _Routine).declaration : '';
+    return _defer(
+      Declaration(
+        library: 'dartc:types',
+        name:
+            '$name[${types.map((t) => t.key).join(',')}]'
+            '(${args.map((a) => a.kind.key).join(',')}) in $place, '
+            '${routine.declaration}',
+      ),
+      [
+        ...args,
+        for (final p in free) _typeOfWord(_variableWord(p)),
+      ],
+      _declared(result)!,
+      (f, words) => f._naming([
+        for (final (i, p) in free.indexed)
+          (p, () => words[args.length + i].word),
+      ], () => f._perType(
+        v,
+        types,
+        result,
+        (types) => each(f, [
+          for (final (i, a) in args.indexed)
+            _Typed(words[i].kind, words[i].lanes, a.type, a.made),
+        ], types),
+      )),
+    );
+  }
+
   /// What [each] gives for [types] with each type for [v] that has code of its
   /// own, or with one that has none. It has the type [result]. Without [v] the
   /// types are known.
@@ -196,12 +243,15 @@ extension on _Builder {
     String name,
     DartType type,
     DartType result,
-    _Typed Function(_Class cls) use,
-  ) => _perType(
-    _unknownAmong([type]),
+    List<_Typed> args,
+    _Typed Function(_Builder f, List<_Typed> args, _Class cls) use, {
+    required String what,
+  }) => _perTypeOf(
+    '$what $name',
     [type],
     result,
-    (types) => use(objects.own(name, types)),
+    args,
+    (f, args, types) => use(f, args, f.objects.own(name, types)),
   );
 
   /// [args] as the parameters of [target] take them. A receiver comes first.

@@ -66,7 +66,10 @@ final class _Objects(final LibraryMir sources) {
         ],
       ]))
         if (e.typeParameters.isEmpty && !_isAbstract(e))
-          e: lasting?.ofClass(e) ?? tag++,
+          e: () {
+            _tagNames[tag] = _wordsOf(e);
+            return lasting?.ofClass(e) ?? tag++;
+          }(),
     };
   }();
 
@@ -146,6 +149,11 @@ final class _Objects(final LibraryMir sources) {
   /// Whether only the end tells which classes instances of [type] can have,
   /// since the libraries declare more of them than most programs use.
   bool isOpen(InterfaceElement type) =>
+      _outline
+      ? _closed(type)?.any((e) => e.typeParameters.isNotEmpty) ?? true
+      : isOpenOld(type);
+
+  bool isOpenOld(InterfaceElement type) =>
       isGeneric(type) ||
       sources.numbering != null &&
           (_implementations[type]?.length ?? 0) > _several ||
@@ -246,6 +254,42 @@ final class _Objects(final LibraryMir sources) {
   final _declared = <DartType, _Instances>{};
 
   _Instances _declare(InterfaceType type) {
+    final nullable = type.isNullable;
+    if (!_outline) return _declareOld(type);
+    final plain = type.element.instantiate(type.typeArguments);
+    final closed = _closed(type.element);
+    if (closed == null || closed.any((e) => e.typeParameters.isNotEmpty)) {
+      return _Instances(const [], types: [plain], nullable: nullable);
+    }
+    return _Instances(
+      [
+        for (final e in closed)
+          if (hasShape(plainAt(e).shape, plain)) plainAt(e),
+      ]..sort((a, b) => a.tag.compareTo(b.tag)),
+      nullable: nullable,
+    );
+  }
+
+  /// The concrete classes under [e] if its own library has them all.
+  List<InterfaceElement>? _closed(InterfaceElement e) =>
+      _closedUnder.putIfAbsent(e, () {
+        if (e is EnumElement) return [e];
+        if (!e.isPrivate && !e.isClosed) return null;
+        final found = [if (!_isAbstract(e)) e];
+        for (final c in [
+          ...e.library.classes,
+          ...e.library.enums,
+          ...e.library.mixins,
+        ]) {
+          if (c == e || !c.allSupertypes.any((t) => t.element == e)) continue;
+          if (c is! EnumElement && !c.isPrivate && !c.isClosed) return null;
+          if (!_isAbstract(c)) found.add(c);
+        }
+        return found;
+      });
+  final _closedUnder = <InterfaceElement, List<InterfaceElement>?>{};
+
+  _Instances _declareOld(InterfaceType type) {
     final nullable = type.isNullable;
     final plain = type.element.instantiate(type.typeArguments);
     // A lone class is known at once.

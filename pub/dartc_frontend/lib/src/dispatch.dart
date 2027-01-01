@@ -27,6 +27,11 @@ const _instanceGeneral = Declaration(
 
 /// A name for [tags] that no others have, with the two ends of each range.
 String _tagsKey(Iterable<int> tags) {
+  if (_dumpPath != null) {
+    final names = [for (final t in tags) _tagNames[t] ?? '?$t']..sort();
+    final text = names.join('+');
+    return names.length <= 3 ? text : '${names.length}#${_digest(text)}';
+  }
   final ranges = <(int, int)>[];
   for (final tag in tags.toList()..sort()) {
     if (ranges.lastOrNull case (final first, final last) when tag <= last + 1) {

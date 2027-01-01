@@ -59,7 +59,7 @@ final class _Instances(
   @override
   late final String key = [
     [
-      if (classes.firstOrNull case final c?) '${c.element.name}@$_tags',
+      if (classes.isNotEmpty) '@$_tags',
       for (final t in types) '*${t.key}',
     ].join('|'),
     if (isOwn) '=',
@@ -372,7 +372,7 @@ final class _Class(
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
       for (final (f, kind) in fields) {
-        final content = kind is! _Late && _canBeNull(kind)
+        final content = !_outline && kind is! _Late && _canBeNull(kind)
             ? objects.contents[f] ??= _Content()
             : null;
         result[_FieldOf(f, nth)] = _Field(

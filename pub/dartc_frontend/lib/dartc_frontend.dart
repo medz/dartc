@@ -3,6 +3,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:io' show File, Platform, exit, stderr;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
@@ -55,6 +56,7 @@ part 'src/storages.dart';
 part 'src/tables.dart';
 part 'src/tags.dart';
 part 'src/numbering.dart';
+part 'src/dump.dart';
 part 'src/text.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
@@ -177,6 +179,11 @@ final class LibraryMir(
   /// How errors name the place at an offset of a source.
   required final Position Function(SourceFile source, int offset) positionAt,
 }) {
+  this {
+    _outline = !isRuntime && !_full;
+    _clock.start();
+  }
+
   final _DeferredParts? _features = splits
       ? _DeferredParts(entry!.library)
       : null;
@@ -353,6 +360,11 @@ final class LibraryMir(
       _idle.clear();
       _classesSeen = 0;
       _reach(roots, reached, exports);
+      if (_only != null) {
+        stderr.writeln('ONLY ${_clock.elapsedMicroseconds} us ${reached.length}');
+        if (_dumpPath == null) exit(0);
+        _Dump(this).write();
+      }
       if (_renew(reached, exports)) continue;
       if (exports.isNotEmpty && _entersMore(roots, exports)) continue;
       _finishConstants();
@@ -366,6 +378,7 @@ final class LibraryMir(
       if (numbering == null && !_objects.knowsAll(_packs.operations)) {
         throw StateError('An object has a class without members.');
       }
+      if (_dumpPath != null) _Dump(this).write();
       // Whoever gets them decides how long they last.
       _instances.clear();
       _copies.clear();
@@ -398,6 +411,10 @@ final class LibraryMir(
     Set<ExecutableElement> exports,
   ) {
     final next = Queue.of(roots), deferred = <_Deferred>[];
+    if (_only != null) {
+      next.clear();
+      next.addAll(_allOf(_only!));
+    }
     while (true) {
       if (next.isEmpty) {
         // Only a new class can be the receiver of more.
@@ -406,6 +423,11 @@ final class LibraryMir(
           final entered = _idle.where(_nowEntered).toList();
           _idle.removeAll(entered);
           next.addAll(entered);
+          continue;
+        }
+        if (_only != null) {
+          next.addAll(_closuresOf(_only!));
+          if (next.isEmpty) return;
           continue;
         }
         if (deferred.isEmpty) return;
@@ -425,6 +447,10 @@ final class LibraryMir(
           continue;
         }
         instance.waits = false;
+        if (_only != null && id.library != _only) {
+          _external.add(id);
+          continue;
+        }
         _refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
         instance.body = _packed(_build(instance, isExported));

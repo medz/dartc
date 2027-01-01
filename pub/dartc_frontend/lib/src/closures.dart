@@ -234,7 +234,7 @@ final class _Closures(final LibraryMir sources) {
     );
     final canonical = routine.canonical, type = _typeOf(canonical);
     final tag = sources._tags.take((canonical.element, type), type, .function);
-    return _Target(
+    final made = _Target(
       canonical,
       bound,
       sources._traced(edges, borrowed: borrowed, tag: tag),
@@ -243,6 +243,8 @@ final class _Closures(final LibraryMir sources) {
       borrowed,
       type: type,
     );
+    if (_outline) sources._layOut(made);
+    return made;
   }
 
   /// The type of a function object made from [routine].
