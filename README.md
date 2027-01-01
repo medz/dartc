@@ -11,7 +11,7 @@ Build standalone programs and C-compatible libraries.
 [![pub package](https://img.shields.io/pub/v/dartc)](https://pub.dev/packages/dartc)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Install](#get-started) · [First program](#your-first-program) · [Platforms](#supported-platforms) · [Documentation](#documentation)
+[Install](#get-started) · [First program](#-your-first-program) · [Platforms](#-supported-platforms) · [Documentation](#-documentation)
 
 </div>
 
