@@ -4,7 +4,7 @@ part of '../dartc_driver.dart';
 /// its constants with addresses.
 final _roomSymbol = _serviceSymbol(featureSpace);
 const _objectRoomSymbol = 'dartc.room.objects';
-const _room = 1 << 20, _objectRoom = 1 << 16;
+const _room = 1 << 22, _objectRoom = 1 << 16;
 
 /// What a program that can change has among its constants: what tells the code
 /// that looks an address up where the room is.

@@ -122,7 +122,13 @@ final class _Recall(
     if (found.tag != tag) {
       // Another function has its place in the source.
       if (canBeGone) return null;
-      throw NeedsWhole('another function for ${recipe.name}');
+      final names = {
+        for (final e in (sources._tags as _LastingTags)._named.entries)
+          e.value: e.key,
+      };
+      throw NeedsWhole(
+        'another function for ${recipe.name}: ${names[tag]} now ${names[found.tag]}',
+      );
     }
     if (stored.isOpened) closures.open(found);
     return found;

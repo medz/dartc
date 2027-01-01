@@ -300,8 +300,11 @@ extension LibraryMirStored on LibraryMir {
       return result;
     }();
 
-    /// Has [ids] be made again, and what calls them if only that tells how.
-    /// Gives those of them that are in the program.
+    bool isLate(Declaration id) =>
+        id.library.startsWith('dartc:') && !id.library.startsWith('dartc:_');
+
+    /// Has [ids] be made again, and for each that only code tells how to make
+    /// one function that has such code. Gives those that are in the program.
     List<Declaration> renew(Iterable<Declaration> ids) {
       final next = [...ids], result = <Declaration>[];
       while (next.isNotEmpty) {
@@ -309,9 +312,12 @@ extension LibraryMirStored on LibraryMir {
         if (!kept.containsKey(id) || !stale.add(id)) continue;
         if (changes.touched.contains(id.library)) continue;
         if (reached.remove(id)) result.add(id);
-        if (id.library.startsWith('dartc:') &&
-            !id.library.startsWith('dartc:_')) {
-          next.addAll(callers[id] ?? const []);
+        if (isLate(id)) {
+          final all = callers[id] ?? const <Declaration>[];
+          if (all.any((c) => stale.contains(c) && !isLate(c))) continue;
+          next.addAll([
+            ?all.where((c) => !isLate(c)).firstOrNull ?? all.firstOrNull,
+          ]);
         } else if (declared.add(id.library)) {
           _allOf(id.library);
         }
@@ -545,6 +551,8 @@ extension LibraryMirStored on LibraryMir {
         }
       }
     }
+    // Their ranges go over the tags of classes that had no objects.
+    if (!(_tags as _LastingTags).isKnown(c.tag)) return;
     for (final q in old.questions[''] ?? const <_Question>[]) {
       yield* q.functions;
     }

@@ -216,6 +216,13 @@ final class _LastingTags() extends _Tags {
     );
   }
 
+  /// Whether there was [tag] at the last [mark].
+  bool isKnown(int tag) {
+    final row = tag >> _Tags._row, old = _marked!;
+    return tag - (row << _Tags._row) <
+        (row == 0 ? old.free : old.counts[row] ?? 0);
+  }
+
   void reset() {
     final old = _marked!;
     _free = old.free;

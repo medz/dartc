@@ -132,8 +132,14 @@ final class _TypeWriter(final Model model) {
   }
 
   void add(DartType type) {
-    if (type == model.someType) return words.add('some');
-    if (type == model.otherType) return words.add('other');
+    for (final (name, own) in [
+      ('some', model.someType),
+      ('other', model.otherType),
+    ]) {
+      if (type == own || type.plain == own) {
+        return words.add(type == own ? name : '$name?');
+      }
+    }
     if (type.plain == model.anyType) {
       return words.add(type.isNullable ? 'any?' : 'any');
     }
