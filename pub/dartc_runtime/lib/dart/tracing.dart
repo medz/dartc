@@ -259,7 +259,7 @@ void traceOwn(int shared, int counts, int base, int size) {
       var found = loadInt64(top);
       // The elements of an array, one at a time.
       if (found & 1 != 0) {
-        final end = _endOfElements(top - 8, tally);
+        final end = _endOfElements(top - 8, counts + 16);
         var at = found - 1;
         if (end - at > _longArray) {
           // Another thread can take the far half.
@@ -353,13 +353,13 @@ int _turned(int from) => from >>> 3 | from << 61;
 
 /// Where the elements end that wait on the work stack at [top]. The first time
 /// that a part is looked through which the program wrote to, it is no longer
-/// remembered.
-int _endOfElements(int top, _Tally tally) {
+/// remembered, and counts in the word at [scanned].
+int _endOfElements(int top, int scanned) {
   final end = loadInt64(top);
   if (end & 2 == 0) return end;
   final own = loadInt64(end - 2);
   store64(end - 2, 0);
-  tally.addScanned(1 << 10);
+  store64(scanned, loadInt64(scanned) + (1 << 10));
   store64(top, own);
   return own;
 }

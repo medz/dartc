@@ -3,6 +3,7 @@ part of '../dartc_driver.dart';
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls. The private ones there become parts of these.
 final _writtenFunctions = [
+  ...nurseryFunctions.keys,
   ...tracingFunctions.keys,
   ...poolFunctions,
   ...hostFunctions,
@@ -18,7 +19,6 @@ final _writtenFunctions = [
   releaseStorage,
   joinStrings,
   copyString,
-  ...nurseryFunctions.keys,
   // Any name can stand for it in a program that lacks what others have.
   doNothing,
 ];
@@ -291,8 +291,9 @@ void _addServices(
   List<Uint8List> runtime,
   String Function(Declaration) symbolOf,
   UnwindTable? unwinding,
-  List<Fragment> services,
-) {
+  List<Fragment> services, {
+  required bool shares,
+}) {
   final fragments = code.fragments..addAll(services);
   final stray = _serviceSymbol(strayThrow);
   final used = {
@@ -308,6 +309,7 @@ void _addServices(
     // Where nothing reports what nobody catches, all throws are caught.
     if (!fragments.any((f) => f.symbol == stray))
       stray: _serviceSymbol(_reports(fragments) ? uncaughtObject : doNothing),
+    if (!shares) _serviceSymbol(shareTrace): _serviceSymbol(doNothing),
   });
 }
 

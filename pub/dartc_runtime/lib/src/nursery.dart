@@ -32,12 +32,16 @@ const walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
 const gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
 const armNooks = Declaration(library: 'dartc:runtime', name: 'armNooks');
 
+/// What `lib/dart/marking.dart` has.
+const _markAll = Declaration(library: 'dartc:runtime', name: 'markAll');
+
 /// What `lib/dart/settling.dart` has.
 const _settleHeap = Declaration(library: 'dartc:runtime', name: 'settle');
 
 /// Those in the order in which each comes before what it calls, with how many
 /// arguments they take.
 final nurseryFunctions = {
+  _markAll: 2,
   _settleHeap: 4,
   armNooks: 0,
   renewGrant: 1,

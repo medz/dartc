@@ -97,8 +97,12 @@ final class _Collector(
     final drained = f.block();
     lines = setup.offset(bottom, -8);
     if (!features.constantPlan) layouts = setup.data(heapLayouts);
-    if (threads != null) _allowAlone(setup);
-    setup.end = Jump(_drain(drained).edge());
+    if (threads != null) {
+      _allowAlone(setup);
+    } else if (moves) {
+      setup.write(heap, _alone, setup.number(-1 >>> 1));
+    }
+    setup.end = Jump((moves ? _call(drained) : _drain(drained)).edge());
     if (moves) {
       _settleMoved(drained, old, youngOnly!);
     } else {
@@ -160,6 +164,17 @@ final class _Collector(
     final chunk = mapped.number(_chunk);
     mapped.write(heap, heapBudget, chunk);
     mapped.end = Return(mapped.number(0));
+  }
+
+  /// Has `lib/dart/marking.dart` visit what the work stack leads to.
+  WordBlock _call(WordBlock done) {
+    final begin = f.block();
+    begin.call(_markAll, [
+      begin.number(min(threads?.most ?? _mostTracers, _mostTracers)),
+      begin.number(_tracerBytes(features.plan)),
+    ]);
+    begin.jump(features.weak ? _resolve(begin, done) : done);
+    return begin;
   }
 
   /// Pops objects off the work stack and visits their reference fields
@@ -259,7 +274,7 @@ final class _Collector(
     share.write(top, 0, object);
     final above = share.offset(top, 8);
     share.fork(
-      share.call(_shareTrace, [
+      share.call(shareTrace, [
         above,
         share.number(min(threads!.most ?? _mostTracers, _mostTracers)),
         share.number(_tracerBytes(features.plan)),
