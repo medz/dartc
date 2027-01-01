@@ -116,8 +116,7 @@ Future<Uint8List> packRuntime(
   required int testedChunks,
 }) async {
   final each = _writtenFunctions.length, uses = _RuntimeUse.values;
-  final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
-  final numbers = <String, int>{}, codes = BytesBuilder();
+  final made = <int, List<Uint8List>>{};
   final programs = {
     for (final use in uses)
       for (final isolated in [false, true])
@@ -139,19 +138,28 @@ Future<Uint8List> packRuntime(
       if (!isPossible) continue;
       for (final isolated in [false, true]) {
         final wanted = (target: target, isolated: isolated, use: use);
-        final made = await _compileRuntime(programs[(use, isolated)]!, wanted);
-        for (final (i, code) in made.indexed) {
-          cases[_placeOfCase(wanted) * each + i] = numbers.putIfAbsent(
-            String.fromCharCodes(code),
-            () {
-              codes
-                ..add(_twoBytes(code.length))
-                ..add(code);
-              return numbers.length;
-            },
-          );
-        }
+        made[_placeOfCase(wanted)] = await _compileRuntime(
+          programs[(use, isolated)]!,
+          wanted,
+        );
       }
+    }
+  }
+  final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
+  final numbers = <String, int>{}, codes = BytesBuilder();
+  // Compression finds only what is near, so all codes of a function lie together.
+  for (var i = 0; i < each; i++) {
+    for (final MapEntry(key: place, value: functions) in made.entries) {
+      final code = functions[i];
+      cases[place * each + i] = numbers.putIfAbsent(
+        String.fromCharCodes(code),
+        () {
+          codes
+            ..add(_twoBytes(code.length))
+            ..add(code);
+          return numbers.length;
+        },
+      );
     }
   }
   return Uint8List.fromList([
