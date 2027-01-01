@@ -30,6 +30,10 @@ final class DataSection._(
   Map<int, String> pointers = const {},
   List<SymbolDifference> differences = const [],
   final int zeroBytes = 0,
+
+  /// The constants that were there when the tables got their places, of which
+  /// the small ones lie between these.
+  final Map<String, Uint8List> parts = const {},
   int next = 0,
 }) {
   final int _next = next;
@@ -65,8 +69,8 @@ final class DataSection._(
   }
 
   /// Holds [data] and [tables]. The word at each place of a table has the
-  /// distance from the table to a symbol. Other tables lie in what is left
-  /// between them, or begin at the same address.
+  /// distance from the table to a symbol. Other tables and small [data] lie in
+  /// what is left between them, or tables begin at the same address.
   factory _constants(
     Map<String, Uint8List> data,
     Map<String, Map<int, String>> tables,
@@ -76,29 +80,34 @@ final class DataSection._(
     DataSection? prefix,
   }) {
     _checkAlignment(alignment);
-    final out = BytesBuilder(copy: false);
-    if (prefix != null) out.add(prefix.bytes);
     final offsets = <String, int>{...?prefix?.offsets};
     final differences = <SymbolDifference>[...?prefix?.differences];
+    final parts = {...data, ?id: Uint8List(16)};
     var boundary = prefix?.alignment ?? alignment;
-    void start(String name) {
+    var end = prefix?.bytes.length ?? 0, room = end;
+    for (final part in parts.values) {
+      room += part.length;
+    }
+    final joined = _joined(tables);
+    final places = _Places();
+    for (final table in joined) {
+      table.base = places.take(table.indices, from: -(room ~/ 4));
+    }
+    final between = places.between(data, alignments, alignment);
+    parts.forEach((name, part) {
+      if (between.containsKey(name)) return;
       final required = max(alignment, alignments[name] ?? 1);
       boundary = max(boundary, required);
-      out.add(Uint8List(-out.length % required));
-      offsets[name] = out.length;
-    }
-
-    data.forEach((name, bytes) {
-      start(name);
-      out.add(bytes);
+      offsets[name] = end = aligned(end, required);
+      end += part.length;
     });
-    if (id != null) {
-      start(id);
-      out.add(Uint8List(16));
+    for (final table in joined) {
+      end = max(end, table.base * -4);
     }
-    out.add(Uint8List(-out.length % 4));
-    final origin = out.length, joined = _joined(tables);
-    final size = _placeTables(joined, origin);
+    final origin = aligned(end, joined.isEmpty ? 4 : alignment);
+    for (final name in between.keys) {
+      offsets[name] = origin + between[name]!;
+    }
     for (final _JoinedTable(:names, :targets, :indices, :base) in joined) {
       final start = origin + base * 4;
       for (final name in names) {
@@ -112,12 +121,15 @@ final class DataSection._(
         ));
       }
     }
-    out.add(Uint8List(size * 4));
+    final bytes = Uint8List(origin + places.end * 4);
+    if (prefix != null) bytes.setAll(0, prefix.bytes);
+    parts.forEach((name, part) => bytes.setAll(offsets[name]!, part));
     return DataSection._(
-      out.toBytes(),
+      bytes,
       offsets,
       boundary,
       differences: differences,
+      parts: prefix?.parts ?? data,
     );
   }
 
@@ -171,7 +183,7 @@ final class _JoinedTable(
   var base = 0;
 
   /// More targets rule out more starts. A wide span leaves fewer starts
-  /// that do not extend the section. Place the tables with both first.
+  /// that do not extend the section. The tables with both come first.
   late final weight = indices.length * (indices.last - indices.first + 1);
 }
 
@@ -183,7 +195,7 @@ List<_JoinedTable> _joined(Map<String, Map<int, String>> tables) {
   final sorted = [
     for (final MapEntry(:key, :value) in tables.entries)
       _JoinedTable([key], value),
-  ]..sort(_byLength);
+  ]..sort(_byWeight);
   for (final table in sorted) {
     final shared = <int, int>{};
     for (final MapEntry(key: i, value: target) in table.targets.entries) {
@@ -209,43 +221,16 @@ List<_JoinedTable> _joined(Map<String, Map<int, String>> tables) {
       (having[(i, target)] ??= []).add(into);
     });
   }
-  return joined..sort(_byLength);
+  return joined..sort(_byWeight);
 }
 
 bool _agree(Map<int, String> a, Map<int, String> b) =>
     a.entries.every((e) => (b[e.key] ?? e.value) == e.value);
 
-/// A sort may put equals in any order, so names tell those of one length apart.
-int _byLength(_JoinedTable a, _JoinedTable b) {
-  final byLength = b.targets.length.compareTo(a.targets.length);
-  return byLength != 0 ? byLength : a.names.first.compareTo(b.names.first);
-}
-
-/// Try the most targets first and, if it left gaps, give wide tables
-/// precedence too. The base at index zero must stay in the section.
-int _placeTables(List<_JoinedTable> tables, int origin) {
-  final from = -(origin ~/ 4), first = _Places();
-  var used = 0, ordered = true;
-  for (final (i, table) in tables.indexed) {
-    table.base = first.take(table.indices, from: from);
-    used += table.indices.length;
-    if (i > 0 && table.weight > tables[i - 1].weight) ordered = false;
-  }
-  if (ordered || used == first.end) return first.end;
-  final wide = [...tables]
-    ..sort((a, b) {
-      final order = b.weight.compareTo(a.weight);
-      return order != 0 ? order : _byLength(a, b);
-    });
-  final next = _Places(), bases = <int>[];
-  for (final table in wide) {
-    bases.add(next.take(table.indices, from: from));
-    if (next.end >= first.end) return first.end;
-  }
-  for (final (i, table) in wide.indexed) {
-    table.base = bases[i];
-  }
-  return next.end;
+/// A sort may put equals in any order, so names tell those of one weight apart.
+int _byWeight(_JoinedTable a, _JoinedTable b) {
+  final order = b.weight.compareTo(a.weight);
+  return order != 0 ? order : a.names.first.compareTo(b.names.first);
 }
 
 /// The places in a row that something takes, a bit for each.
@@ -279,6 +264,38 @@ final class _Places() {
       _taken[start + i >> 5] |= 1 << (start + i & 31);
     }
     return start;
+  }
+
+  /// Where the parts of [data] lie that fit in what is free before [end], in
+  /// bytes. The longest that fits comes first.
+  Map<String, int> between(
+    Map<String, Uint8List> data,
+    Map<String, int> alignments,
+    int alignment,
+  ) {
+    final result = <String, int>{};
+    if (end == 0) return result;
+    final byLength = <int, List<String>>{};
+    for (final MapEntry(key: name, value: part) in data.entries) {
+      if ((alignments[name] ?? 1) <= alignment) {
+        (byLength[part.length] ??= []).add(name);
+      }
+    }
+    final lengths = byLength.keys.toList()..sort();
+    for (var i = 0; i < end; i++) {
+      var at = aligned(i * 4, alignment);
+      while (i < end && _from(i) & 1 == 0) {
+        i++;
+      }
+      for (final length in lengths.reversed) {
+        final names = byLength[length]!;
+        while (names.isNotEmpty && at + length <= i * 4) {
+          result[names.removeLast()] = at;
+          at = aligned(at + length, alignment);
+        }
+      }
+    }
+    return result;
   }
 
   static const _all = 0xffffffff;

@@ -181,7 +181,8 @@ final class _ByteMap(
     }
   }
 
-  /// The places of tables lie between each other, after the other constants.
+  /// The places of tables and small constants lie between each other, after the
+  /// other constants.
   /// Tables that begin at one address are one.
   void _claimConstants() {
     final constants = code.constants, differences = constants.differences;
@@ -190,9 +191,12 @@ final class _ByteMap(
       (first, d) => d.offset < first ? d.offset : first,
     );
     final others = <String, int>{}, tables = <int, List<String>>{};
+    final between = <(int, int, String, String?)>[];
     constants.offsets.forEach((symbol, at) {
       if (declared[symbol]?.$1 == 'dartc:tables') {
         (tables[at] ??= []).add(symbol);
+      } else if (constants.parts[symbol] case final part? when at > first) {
+        between.add((at, at + part.length, symbol, null));
       } else {
         others[symbol] = at;
       }
@@ -212,17 +216,19 @@ final class _ByteMap(
     }
     final MapEntry(key: symbol, value: at) = constants.offsets.entries.first;
     final start = addresses[symbol]! - at;
-    var taken = first;
-    for (final (:offset, :base, :target)
-        in differences.toList()..sort((a, b) => a.offset - b.offset)) {
-      // Tables lie where their places fit, which leaves some empty.
-      if (offset > taken) {
-        _spans.add((start + taken, start + offset, _empty));
-      }
-      taken = offset + 4;
+    for (final (:offset, :base, :target) in differences) {
       final table = tables[constants.offsets[base]]!.first;
-      _spans.add((start + offset, start + taken, table));
-      (_targets[table] ??= []).add(target);
+      between.add((offset, offset + 4, table, target));
+    }
+    var taken = first;
+    for (final (at, end, symbol, target)
+        in between..sort((a, b) => a.$1 - b.$1)) {
+      // They lie where they fit, which leaves some places empty.
+      if (at > taken) _spans.add((start + taken, start + at, _empty));
+      taken = end;
+      _spans.add((start + at, start + end, symbol));
+      _names[symbol] ??= _name(symbol);
+      if (target != null) (_targets[symbol] ??= []).add(target);
     }
     _names[_empty] = _empty;
   }
