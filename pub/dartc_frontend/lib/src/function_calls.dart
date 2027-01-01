@@ -460,6 +460,9 @@ extension on _Builder {
     if (target.isExternal && _isForeign(target)) {
       return _foreignCall(target, given, node);
     }
+    if (target.isExternal && _isOfThreads(target)) {
+      return _startThread(target, node);
+    }
     if (_isNative(target)) {
       return _lent(
         () =>

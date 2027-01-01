@@ -1,8 +1,9 @@
-/// Waiting for other threads. This is an experiment: a later version may change
-/// it.
+/// Threads, and how they wait for each other. This is an experiment: a later
+/// version may change it.
 library;
 
 import 'package:dartc_libraries/dartc/memory.dart';
+import 'package:dartc_libraries/system/threads.dart' as machine;
 import 'package:dartc_libraries/system/word_waits.dart' as machine;
 
 /// How threads sleep until another one has changed a word that they share.
@@ -80,4 +81,45 @@ extension type const Mutex(Address place) {
       }
     }
   }
+}
+
+/// A thread that works on memory outside of the heap, beside the isolates.
+///
+/// ```dart
+/// void square(int at) {
+///   Address(at).int64 *= Address(at).int64;
+/// }
+///
+/// final number = Address.allocate(8)..int64 = 12;
+/// final thread = Thread.start(square, number.value);
+/// thread.join();
+/// print(number.int64); // 144
+/// ```
+///
+/// It has no isolate and no heap. So what it runs has to do without objects and
+/// variables, as if `@heapless` marked it, and must be a function that the
+/// compiler knows: one of a library, a static one, or one inside of another that
+/// uses nothing of that. It may start threads too, with [tryStart].
+///
+/// Nothing in a thread can catch. An error there writes what is wrong and ends
+/// the process, so a thread need not think of its locks in a `finally`. So does
+/// a stack of more than eight megabytes, which only Windows tells of.
+///
+/// A process ends when `main` is done, whatever its threads are at. A library
+/// has to [join] its threads before the program closes it.
+extension type const Thread._(Address _record) {
+  /// No thread.
+  static const zero = Thread._(.zero);
+
+  /// Runs [body] with [argument] in a new thread, which sees all that this one
+  /// wrote before. Throws an [OutOfMemoryError] if the system has no more.
+  external static Thread start(void Function(int) body, int argument);
+
+  /// Like [start], but gives [zero] instead of throwing.
+  external static Thread tryStart(void Function(int) body, int argument);
+
+  /// Waits until the thread is done. All that it wrote is visible then. Each
+  /// thread needs this once, from any other thread, for it keeps its stack until
+  /// then. Meanwhile an isolate takes no messages, and `Isolate.kill` waits.
+  void join() => machine.joinThread(_record.value);
 }

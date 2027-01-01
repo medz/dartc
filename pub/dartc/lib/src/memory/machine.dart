@@ -49,6 +49,7 @@ void storeShared(int at, int to) => _onlyDartc();
 int compareExchange(int at, int expected, int to) => _onlyDartc();
 void waitForWord(int at, int expected) => _onlyDartc();
 void wakeWord(int at, int count) => _onlyDartc();
+void joinThread(int thread) => _onlyDartc();
 
 Never _onlyDartc() =>
     throw UnsupportedError('Only dartc has memory that threads share.');
