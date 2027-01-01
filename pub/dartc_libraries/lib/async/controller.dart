@@ -342,9 +342,11 @@ base class _Controller<T>(
     _subscription = null;
     final added = _added?._cancel();
     final own = _runOnCancel();
-    final all = added == null || own == null
-        ? added ?? own
-        : added.whenComplete(() => own as FutureOr<void>);
+    final all = added == null || own != null && _isDone(added)
+        ? own
+        : own == null || _isDone(own)
+        ? added
+        : added.whenComplete(() => own);
     if (all != null) return _finishing(all, _finishDone);
     _finishDone();
     return null;
