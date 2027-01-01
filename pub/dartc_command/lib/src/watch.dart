@@ -31,11 +31,12 @@ final class Watch(
   required final StringSink _tells,
 }) {
   late final _builds = BuildIsolate(
-    Rebuilds(
+    (place) => Rebuilds(
       _options.source,
       _libraries,
       _options.compile,
       packages: _options.entry.configuration,
+      place: place,
     ),
   );
 
@@ -74,7 +75,7 @@ final class Watch(
       return 128 + (code?.abs() ?? _stop!.signalNumber);
     } finally {
       _running?.process.kill();
-      _builds.close();
+      await _builds.close();
       if (_directory case final made?) await deleteSoon(made);
       for (final signal in _signals) {
         await signal.cancel();

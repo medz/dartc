@@ -65,6 +65,93 @@ const _layoutStart = 16;
 const _noteStart = 24;
 final _knownClasses = Bytes(_classCount * _classBytes);
 
+/// The classes of objects and where each object has its copy.
+abstract base class _PlaceTable() {
+  final _classes = _knownClasses;
+  final _layouts = objectLayouts();
+
+  /// The address of each object and one more than its place, in the [_size]
+  /// bytes from [_start] on. That is a power of two, with entries for at least
+  /// twice the number of objects.
+  var _places = _leftPlaces ?? Bytes.unset(1024);
+  var _start = 0, _size = 0;
+  var _count = 0;
+
+  final _notes = <int>[];
+
+  /// Finds the class of the object at [address].
+  int _classOf(int address) {
+    final tag = loadUint32(address), at = tag % _classCount * _classBytes;
+    if (_classes.getInt64(at) != tag + 1) _learn(at, tag, valueOf(address));
+    return at;
+  }
+
+  void _learn(int at, int tag, Object? object) {
+    _classes
+      ..set64(at, tag + 1)
+      ..set64(at + _shapeStart, messageShape(tag))
+      ..set64(at + _layoutStart, loadUint32(_layouts + 4 * tag))
+      ..set64(at + _noteStart, switch (object) {
+        Rehashed() => _isTable,
+        _Transferable() => _isTransferable,
+        Alarm() => _isAlarm,
+        TypedData() => _isView,
+        _ => 0,
+      });
+  }
+
+  /// The free entry at [at] for [address], or another if there have to be more.
+  int _entryFor(int at, int address) {
+    if (++_count * 32 <= _size) return at;
+    _makeRoom(0);
+    return _entryOf(address);
+  }
+
+  /// The entry of [address], or a free one for it.
+  int _entryOf(int address) {
+    final last = _size - 16;
+    for (
+      var at = (address * 0x9e3779b97f4a7c15 >>> 32) * 16 & last;
+      ;
+      at = at + 16 & last
+    ) {
+      final other = _places.getInt64(_start + at);
+      if (other == address || other == 0) return _start + at;
+    }
+  }
+
+  /// Lets [more] objects have entries.
+  void _makeRoom(int more) {
+    final least = (_count + more) * 32;
+    if (least <= _size) return;
+    final old = _places, first = _start, past = _start + _size;
+    var size = _size;
+    while (size < least) {
+      size *= 2;
+    }
+    _start = past;
+    _takePlaces(size);
+    for (var i = first; i < past; i += 16) {
+      final address = old.getInt64(i);
+      if (address == 0) continue;
+      final at = _entryOf(address);
+      _places
+        ..set64(at, address)
+        ..set64(at + 8, old.getInt64(i + 8));
+    }
+  }
+
+  /// Makes [size] bytes for entries, after those that are in use if they fit.
+  void _takePlaces(int size) {
+    _size = size;
+    if (_start + size > _places.length) {
+      _start = 0;
+      _places = Bytes.unset(2 * size);
+    }
+    _places.fill(_start, _start + size, 0);
+  }
+}
+
 /// What a [_Copier] leaves to the next. The collector would run far more often
 /// if each large message made these anew.
 Bytes? _leftCopies, _leftPlaces;
@@ -75,9 +162,8 @@ const _mostLeft = 1 << 20;
 /// Copies the objects that [_root] leads to, one after the other, for a heap
 /// that does not have them. After the [_isLast] this isolate ends. No object
 /// moves meanwhile, so an address tells them apart.
-final class _Copier(final Object? _root, final bool _isLast) {
-  final _classes = _knownClasses;
-  final _layouts = objectLayouts();
+final class _Copier(final Object? _root, final bool _isLast)
+    extends _PlaceTable {
   var _copies = _leftCopies ?? Bytes.unset(0);
   var _end = 0;
 
@@ -87,15 +173,6 @@ final class _Copier(final Object? _root, final bool _isLast) {
 
   /// The place of the last reference in words.
   var _chain = 0;
-
-  /// The address of each object and one more than its place, in the [_size]
-  /// bytes from [_start] on. That is a power of two, with entries for at least
-  /// twice the number of objects.
-  var _places = _leftPlaces ?? Bytes.unset(1024);
-  var _start = 0, _size = 0;
-  var _count = 0;
-
-  final _notes = <int>[];
 
   /// The objects that lose their bytes to the copies.
   final _givers = <_Transferable>[];
@@ -161,27 +238,6 @@ final class _Copier(final Object? _root, final bool _isLast) {
     // The objects had to live until here.
     wordOf(object);
     return root;
-  }
-
-  /// Finds the class of the object at [address].
-  int _classOf(int address) {
-    final tag = loadUint32(address), at = tag % _classCount * _classBytes;
-    if (_classes.getInt64(at) != tag + 1) _learn(at, tag, valueOf(address));
-    return at;
-  }
-
-  void _learn(int at, int tag, Object? object) {
-    _classes
-      ..set64(at, tag + 1)
-      ..set64(at + _shapeStart, messageShape(tag))
-      ..set64(at + _layoutStart, loadUint32(_layouts + 4 * tag))
-      ..set64(at + _noteStart, switch (object) {
-        Rehashed() => _isTable,
-        _Transferable() => _isTransferable,
-        Alarm() => _isAlarm,
-        TypedData() => _isView,
-        _ => 0,
-      });
   }
 
   /// Copies what the references of the copy at [at] lead to. Gives its end.
@@ -350,13 +406,6 @@ final class _Copier(final Object? _root, final bool _isLast) {
     return place;
   }
 
-  /// The free entry at [at] for [address], or another if there have to be more.
-  int _entryFor(int at, int address) {
-    if (++_count * 32 <= _size) return at;
-    _makeRoom(0);
-    return _entryOf(address);
-  }
-
   int _addBytes(int address, int length) {
     final at = _reserve(_elementsStart + length);
     final tag = loadUint32(addressOf(_sample) - _elementsStart);
@@ -369,50 +418,6 @@ final class _Copier(final Object? _root, final bool _isLast) {
   }
 
   static final _sample = Bytes(8);
-
-  /// The entry of [address], or a free one for it.
-  int _entryOf(int address) {
-    final last = _size - 16;
-    for (
-      var at = (address * 0x9e3779b97f4a7c15 >>> 32) * 16 & last;
-      ;
-      at = at + 16 & last
-    ) {
-      final other = _places.getInt64(_start + at);
-      if (other == address || other == 0) return _start + at;
-    }
-  }
-
-  /// Lets [more] objects have entries.
-  void _makeRoom(int more) {
-    final least = (_count + more) * 32;
-    if (least <= _size) return;
-    final old = _places, first = _start, past = _start + _size;
-    var size = _size;
-    while (size < least) {
-      size *= 2;
-    }
-    _start = past;
-    _takePlaces(size);
-    for (var i = first; i < past; i += 16) {
-      final address = old.getInt64(i);
-      if (address == 0) continue;
-      final at = _entryOf(address);
-      _places
-        ..set64(at, address)
-        ..set64(at + 8, old.getInt64(i + 8));
-    }
-  }
-
-  /// Makes [size] bytes for entries, after those that are in use if they fit.
-  void _takePlaces(int size) {
-    _size = size;
-    if (_start + size > _places.length) {
-      _start = 0;
-      _places = Bytes.unset(2 * size);
-    }
-    _places.fill(_start, _start + size, 0);
-  }
 
   int _reserve(int bytes) {
     final at = _end;

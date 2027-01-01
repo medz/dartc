@@ -22,16 +22,23 @@ final class _KeptCode({
   required final TableOp<Object>? table,
   required final bool entersC,
 }) {
-  /// The code, until it is [_packed].
+  /// The code, until it is [packed].
   List<Fragment>? _made;
   PackedCode? _packed;
 
+  /// The file that has it instead, and where.
+  ({_CodeFile file, int start, int end, List<Object> lines})? _stored;
+
   set code(List<Fragment> code) => _made = code;
-  List<Fragment> get code => _made ?? Fragment.unpackAll(_packed!);
+  List<Fragment> get code =>
+      _made ?? Fragment.unpackAll(packed, open: _openLine);
 
   /// The code in few bytes, which takes the place of the other.
   PackedCode get packed {
-    final packed = _packed ??= Fragment.packAll(_made!);
+    if (_stored case (:final file, :final start, :final end, :final lines)?) {
+      return (bytes: file.read(start, end), lines: lines);
+    }
+    final packed = _packed ??= Fragment.packAll(_made!, pack: _packLine);
     _made = null;
     return packed;
   }
@@ -46,7 +53,84 @@ final class _KeptCode({
         sameValues(a.lines, b.lines);
   }
 
+  // Most are only a line of a function.
+  static PackedLine _packLine(Object line) {
+    final SourceLine(line: number, :function, :within, :others) =
+        line as SourceLine;
+    if (function == null || within != null || others.isNotEmpty) {
+      return (line, 0);
+    }
+    return (
+      function,
+      number << 2 | (line.keepsFrame ? 2 : 0) | (line.isNoted ? 1 : 0),
+    );
+  }
+
+  static Object _openLine(PackedLine line) {
+    final (shared, number) = line;
+    if (shared is! Declaration) return shared;
+    return SourceLine(
+      number >> 2,
+      function: shared,
+      keepsFrame: number & 2 != 0,
+      isNoted: number.isOdd,
+    );
+  }
+
   late final List<String> imports;
+}
+
+/// The code of functions in a file, of which one program needs little.
+final class _CodeFile(final String _path) {
+  Uint8List? _all;
+
+  /// Writes all of [kept] to a new file at [path], where it then is.
+  static _CodeFile write(String path, Iterable<_KeptCode> kept) {
+    final file = _CodeFile(path), bytes = BytesBuilder(copy: false);
+    final output = File(path).openSync(mode: .write);
+    try {
+      var at = 0;
+      for (final own in kept) {
+        final (bytes: code, :lines) = own.packed;
+        bytes.add(code);
+        own._stored = (
+          file: file,
+          start: at,
+          end: at += code.length,
+          lines: lines,
+        );
+        own._packed = null;
+        if (bytes.length > 1 << 20) output.writeFromSync(bytes.takeBytes());
+      }
+      output.writeFromSync(bytes.takeBytes());
+    } finally {
+      output.closeSync();
+    }
+    return file;
+  }
+
+  void delete() => File(_path).deleteSync();
+
+  /// Runs [use], which reads most of this.
+  T whole<T>(T Function() use) {
+    _all = File(_path).readAsBytesSync();
+    try {
+      return use();
+    } finally {
+      _all = null;
+    }
+  }
+
+  Uint8List read(int start, int end) {
+    if (_all case final all?) return .sublistView(all, start, end);
+    final file = File(_path).openSync();
+    try {
+      file.setPositionSync(start);
+      return file.readSync(end - start);
+    } finally {
+      file.closeSync();
+    }
+  }
 }
 
 /// The set of [all], which takes nothing if it is empty.

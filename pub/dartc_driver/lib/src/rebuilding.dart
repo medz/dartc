@@ -35,7 +35,12 @@ void _mark(String part) {
   _clock.reset();
 }
 
-final class CommandBuilder(final ObjectPlan Function() _newPlan) {
+final class CommandBuilder(
+  final ObjectPlan Function() _newPlan, {
+
+  /// The directory for what one program after the other needs little of.
+  final String? _place,
+}) {
   late ObjectPlan _plan;
   late Numbering _numbering;
   var _kept = <Declaration, _KeptCode>{};
@@ -51,6 +56,10 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   _LinkedBase? _base;
   var _last = _LastTime();
 
+  /// The files of the base, and how many there were.
+  _CodeFile? _codeFile;
+  var _files = 0;
+
   /// Whether the last program was linked whole, and those after it start there.
   bool isAnew = false;
 
@@ -63,6 +72,8 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     _kept = {};
     _last = _LastTime();
     _base = null;
+    _codeFile?.delete();
+    _codeFile = null;
   }
 
   this {
@@ -228,7 +239,10 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     final live = _kept.values;
     _placeTables(emission);
     final _CompiledCode code = (
-      fragments: [for (final f in live) ...f.code],
+      fragments: switch (_codeFile) {
+        null => [for (final f in live) ...f.code],
+        final file => file.whole(() => [for (final f in live) ...f.code]),
+      },
       imports: {...emission.imports, for (final f in live) ...f.imports},
     );
     _mark('gather ${live.length}');
@@ -275,11 +289,24 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     isAnew = _base != null;
     lastImage = null;
     keepsPlaces = false;
-    for (final own in live) {
-      own.packed;
-    }
+    _store();
     _mark('base');
     return image;
+  }
+
+  /// Puts the code where it takes the least.
+  void _store() {
+    final place = _place, before = _codeFile;
+    if (place == null) {
+      for (final own in _kept.values) {
+        own.packed;
+      }
+      return;
+    }
+    final path = '$place/code-${_files++}';
+    void write() => _codeFile = _CodeFile.write(path, _kept.values);
+    before == null ? write() : before.whole(write);
+    before?.delete();
   }
 
   void _placeTables(_Emission emission) {

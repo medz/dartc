@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
-import 'package:dartc_driver/dartc_driver.dart'
-    show AssetDemands, CommandImage;
+import 'package:dartc_driver/dartc_driver.dart' show AssetDemands, CommandImage;
 
 import 'build.dart';
+import 'files.dart';
+import 'other_snapshot.dart' if (dartc.library.snapshot) 'dartc:snapshot';
 
 /// What a build gave, the files that decide about it, and whether the isolate
 /// that made it leaves all that it keeps to another.
@@ -21,7 +23,9 @@ typedef _Answer = ({
 /// A build of the whole program needs far more memory than what it keeps, which
 /// then lies all over the heap. So another isolate gets that and the one that
 /// built it ends, which gives back all of its memory.
-final class BuildIsolate(Rebuilds builds) {
+final class BuildIsolate(Rebuilds Function(String place) make) {
+  /// Where the isolates have their files.
+  final _place = Directory.systemTemp.createTempSync('dartc-state-');
   final _port = ReceivePort();
   late final _answers = StreamIterator<Object?>(_port);
   SendPort? _requests;
@@ -30,7 +34,10 @@ final class BuildIsolate(Rebuilds builds) {
   var files = const <String>{};
 
   this {
-    unawaited(Isolate.spawn(_serve, (builds, _port.sendPort)));
+    final builds = make(_place.path);
+    unawaited(
+      Isolate.spawn(_serve, (() => builds, _place.path, _port.sendPort)),
+    );
   }
 
   /// Compiles the program as it is now. What it needs of [demands] is in those
@@ -55,10 +62,16 @@ final class BuildIsolate(Rebuilds builds) {
   /// Gives back the memory that the last build needed and the next does not.
   void rest() => _requests?.send(null);
 
-  void close() => _port.close();
+  Future<void> close() async {
+    _port.close();
+    await deleteSoon(_place);
+  }
 
-  static Future<void> _serve((Rebuilds, SendPort) given) async {
-    final (builds, answers) = given;
+  static Future<void> _serve(
+    (Rebuilds Function(), String, SendPort) given,
+  ) async {
+    final (open, place, answers) = given;
+    final builds = open(), state = '$place/state';
     final requests = ReceivePort();
     answers.send(requests.sendPort);
     await for (final request in requests) {
@@ -73,7 +86,7 @@ final class BuildIsolate(Rebuilds builds) {
       } catch (error, trace) {
         problem = (error, trace);
       }
-      final moves = builds.isAnew;
+      final moves = _hasSnapshots && builds.isAnew;
       final _Answer answer = (
         image: image,
         demands: request,
@@ -85,8 +98,32 @@ final class BuildIsolate(Rebuilds builds) {
       if (!moves) continue;
       // There is no more memory for both the copy and what the build needed.
       builds.rest();
-      await Isolate.spawn(_serve, (builds, answers));
+      _write(builds, state);
+      await Isolate.spawn(_serve, (() => _read(state), place, answers));
       Isolate.exit();
+    }
+  }
+
+  static const _hasSnapshots = bool.fromEnvironment('dartc.library.snapshot');
+
+  /// Writes [builds] to a file that is gone once it is read. It does not fit
+  /// into memory twice beside what the build needed.
+  static void _write(Rebuilds builds, String path) {
+    final file = File(path).openSync(mode: .write);
+    try {
+      writeSnapshot(builds, file.writeFromSync);
+    } finally {
+      file.closeSync();
+    }
+  }
+
+  static Rebuilds _read(String path) {
+    final file = File(path).openSync();
+    try {
+      return readSnapshot(file.lengthSync(), file.readIntoSync) as Rebuilds;
+    } finally {
+      file.closeSync();
+      File(path).deleteSync();
     }
   }
 }

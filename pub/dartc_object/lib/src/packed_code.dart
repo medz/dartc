@@ -62,20 +62,22 @@ final class _CodeWriter() {
     });
   }
 
-  /// All [fragments], and what the lines of their calls are: each only once.
-  List<Object> fragments(List<Fragment> fragments) {
+  /// All [fragments], and what the lines of their calls share: each only once.
+  List<Object> fragments(
+    List<Fragment> fragments,
+    PackedLine Function(Object line) pack,
+  ) {
     final lines = <Object, int>{};
     _all(fragments, (f) {
       fragment(f);
       _all(f.lines, (call) {
-        _number(call.offset);
-        _number(
-          lines.putIfAbsent(call.line, () => lines.length) << 1 |
-              (call.isNoted ? 1 : 0),
-        );
+        final (shared, number) = pack(call.line);
+        _number(call.offset << 1 | (call.isNoted ? 1 : 0));
+        _number(lines.putIfAbsent(shared, () => lines.length));
+        _signed(number);
       });
     });
-    return lines.isEmpty ? const [] : [...lines.keys];
+    return lines.isEmpty ? const [] : .unmodifiable(lines.keys);
   }
 
   void _step(FrameStep step) {
@@ -157,15 +159,18 @@ final class _CodeReader(final Uint8List _bytes) {
     );
   }
 
-  List<Fragment> fragments(List<Object> lines) => [
+  List<Fragment> fragments(
+    List<Object> lines,
+    Object Function(PackedLine line) open,
+  ) => [
     for (var i = _number(); i > 0; i--)
       fragment(Fragment._asNamed)._withLines([
         for (var i = _number(); i > 0; i--)
-          switch ((_number(), _number())) {
-            (final offset, final line) => (
-              offset: offset,
-              line: lines[line >> 1],
-              isNoted: line.isOdd,
+          switch (_number()) {
+            final at => (
+              offset: at >> 1,
+              line: open((lines[_number()], _signed())),
+              isNoted: at.isOdd,
             ),
           },
       ]),

@@ -87,6 +87,9 @@ final class Rebuilds(
   final CompileOptions _options, {
   final String? _packages,
   final bool _collectsAlways = false,
+
+  /// The directory for files of its own, which nobody else may change.
+  final String? _place,
 }) {
   final _earlier = Earlier();
   late final _builder = CommandBuilder(
@@ -96,6 +99,7 @@ final class Rebuilds(
       tracesErrors: true,
       collectsAlways: _collectsAlways,
     ),
+    place: _place,
   );
 
   /// The files outside the SDK that decide what the last program is or which

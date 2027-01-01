@@ -51,6 +51,9 @@ typedef CallLine = ({int offset, Object line, bool isNoted});
 /// Fragments that [Fragment.packAll] put together, and each line of their calls.
 typedef PackedCode = ({Uint8List bytes, List<Object> lines});
 
+/// A line as something that others have too, and a number.
+typedef PackedLine = (Object shared, int number);
+
 /// The machine code of one function, with calls of others by their symbols.
 final class Fragment._(
   final String symbol,
@@ -167,13 +170,19 @@ final class Fragment._(
   Uint8List get packed => (_CodeWriter()..fragment(this)).bytes;
 
   /// All [fragments] with the lines of their calls, as few objects.
-  static PackedCode packAll(List<Fragment> fragments) {
-    final writer = _CodeWriter(), lines = writer.fragments(fragments);
+  /// [pack] and [open] tell how to write a line, which has nothing else.
+  static PackedCode packAll(
+    List<Fragment> fragments, {
+    required PackedLine Function(Object line) pack,
+  }) {
+    final writer = _CodeWriter(), lines = writer.fragments(fragments, pack);
     return (bytes: writer.bytes, lines: lines);
   }
 
-  static List<Fragment> unpackAll(PackedCode code) =>
-      _CodeReader(code.bytes).fragments(code.lines);
+  static List<Fragment> unpackAll(
+    PackedCode code, {
+    required Object Function(PackedLine line) open,
+  }) => _CodeReader(code.bytes).fragments(code.lines, open);
 
   Fragment _withLines(List<CallLine> lines) => lines.isEmpty
       ? this

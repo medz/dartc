@@ -26,4 +26,5 @@ part 'native_ports.dart';
 part 'packages.dart';
 part 'ports.dart';
 part 'remote_error.dart';
+part 'snapshot.dart';
 part 'transferable.dart';
