@@ -83,13 +83,24 @@ Future<void> sourcePorts() async {
   for (final host in await loopbacks()) {
     final server = await ServerSocket.bind(host, 0);
     server.listen((socket) => socket.destroy());
-    final free = await ServerSocket.bind(host, 0);
-    final port = free.port;
-    await free.close();
-    final socket = await Socket.connect(host, server.port, sourcePort: port);
+    final (socket, port) = await connectFromFree(host, server.port);
     assert(socket.port == port && socket.address == host);
     socket.destroy();
     await server.close();
+  }
+}
+
+/// Connects from a port that was free, which another program can take first.
+Future<(Socket, int)> connectFromFree(InternetAddress host, int to) async {
+  for (var left = 9; ; left--) {
+    final free = await ServerSocket.bind(host, 0);
+    final port = free.port;
+    await free.close();
+    try {
+      return (await Socket.connect(host, to, sourcePort: port), port);
+    } on SocketException {
+      if (left == 0) rethrow;
+    }
   }
 }
 

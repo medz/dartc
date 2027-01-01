@@ -146,10 +146,12 @@ base class _Subscription<T>(
     _schedule();
   }
 
+  /// Who sends the event, resumes or listens decides when this runs. The zone
+  /// of the listener only runs the callbacks.
   void _schedule() {
     if (_isScheduled || _isOver || _pauses > 0) return;
     _isScheduled = true;
-    _enqueue(_zone, this);
+    _enqueue(Zone._current, this);
   }
 
   /// Whether a task of this has something to do.
@@ -251,7 +253,7 @@ base class _Subscription<T>(
       _dropEvents();
       _canceled = _cancelSource();
     }
-    return _canceled ?? _Future.valued(null);
+    return _canceled ?? _Future.ended();
   }
 
   @override
