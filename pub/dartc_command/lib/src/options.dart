@@ -117,6 +117,7 @@ final class CommandOptions._({
         threads: _numberOf(given, .threads),
         isolatePerThread: given.has(.isolatePerThread),
         optimize: !given.has(.noOptimize),
+        libc: !given.has(.noLibc),
       ),
     );
   }

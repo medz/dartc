@@ -132,7 +132,10 @@ void main() {
 
   test('threads call functions of C, also beside isolates', () async {
     await expectRuns(
-      await buildByCommand('test/threads/calls.dart'),
+      await buildByCommand(
+        'test/threads/calls.dart',
+        flags: ['--no-hooks', '--asset', 'system=process'],
+      ),
       output: '99.0\n[99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0]\n',
     );
   });

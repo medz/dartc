@@ -223,8 +223,8 @@ final class InputLink(
   /// What the system has of all that is needed, by the names in the image.
   final imports = <String>{};
 
-  /// Whether the system may have something that the code uses.
-  bool usesSystem = false;
+  /// What the code of each file uses that only the system may have.
+  final ofSystem = <InputLibrary, Set<String>>{};
 
   /// Takes the function or variable [name] of [owner] with what it needs. The
   /// program calls it [alias].
@@ -247,12 +247,12 @@ final class InputLink(
         if (_isImage(to.name)) continue;
         switch (_find(library, to.name)) {
           case (_, (final InputImport import, _))?:
-            usesSystem = true;
+            (ofSystem[library] ??= {}).add(to.name);
             imports.add('$_imported${import.place}');
           case (final owner, (final object, final symbol))?:
             _take(owner, object, symbol.section);
           case null:
-            usesSystem = true;
+            (ofSystem[library] ??= {}).add(to.name);
             if (object.optional.contains(to.name)) continue;
             _checkMissing(object, to.name);
             imports.add(_importOf(to.name));

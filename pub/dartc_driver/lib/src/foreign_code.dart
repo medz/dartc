@@ -46,8 +46,16 @@ final class _ForeignCode._(
   Declaration declare(String id, String name) =>
       Declaration(library: _cLibrary, name: '${_ids.indexOf(id)}.$name');
 
-  /// Whether the code of C needs the C library, which then starts the program.
-  bool get needsSystem => _link.usesSystem;
+  /// Adds to [uses] what the code of C needs of the C library, which then starts
+  /// the program.
+  void addSystemUses(List<SystemUse> uses) {
+    for (final MapEntry(key: library, value: names) in _link.ofSystem.entries) {
+      final file = _files[_ids[_link.libraries.indexOf(library)]]!;
+      for (final name in names) {
+        uses.add(SystemUse(name, file.path));
+      }
+    }
+  }
 
   /// Takes what [bodies] still use after all optimizations.
   void select(Iterable<MirFunction> bodies) {

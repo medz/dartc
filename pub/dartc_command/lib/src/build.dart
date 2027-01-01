@@ -100,6 +100,19 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
     collectsAlways: collectsAlways,
   );
   final code = await plan.library(isShared: kind == .shared);
+  if (!options.libc &&
+      options.target.system == .linux &&
+      code.externals.isNotEmpty) {
+    throw CompileFailure([
+      SourceProblem(
+        path,
+        1,
+        1,
+        'the library needs the C library of the system, which --no-libc '
+        'excludes, for ${code.externals.join(', ')}',
+      ),
+    ]);
+  }
   return (
     bytes: writeNativeLibrary(
       code,
@@ -150,6 +163,7 @@ ObjectPlan _plan(
   linesRoot: linesRoot,
   tellsPlaces: options.define.containsKey('dartc.addresses'),
   splits: splits,
+  usesCLibrary: options.libc,
 );
 
 /// What [build] gives. A refusal without a place concerns all of [path].

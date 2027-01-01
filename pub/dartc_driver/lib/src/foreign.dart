@@ -82,12 +82,26 @@ final class _ForeignTypes(
   Declaration codeAsset(String? id) => assets.request(id);
 
   @override
+  void opens(Site at) {
+    final place = _program.positionAt(at.source.file, at.offset);
+    // Functions for several types are read for each.
+    assets.opened['$place'] ??= _useAt('DynamicLibrary', place);
+  }
+
+  SystemUse _useAt(String name, Position at) =>
+      SystemUse(name, at.path, at.line, at.column);
+
+  @override
   ({Declaration resolver, String slot})? symbol(Element target, Site at) {
     final note = nativeAnnotation(target);
     if (note == null) return null;
     checkName(note.symbol, at);
     checkName(note.asset, at);
     final resolver = assets.request(note.asset, symbol: note.symbol);
+    assets.declared[resolver] ??= _useAt(
+      note.symbol,
+      _placeOf(_program, target),
+    );
     return (resolver: resolver, slot: _slot(resolver));
   }
 

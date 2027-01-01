@@ -16,6 +16,15 @@ String? nativeNameProblem(String name) {
   return null;
 }
 
+/// That something called [name] needs the C library of Linux, and where the
+/// program or a file of C says so.
+final class SystemUse(
+  final String name,
+  final String path, [
+  final int line = 1,
+  final int column = 1,
+]);
+
 /// Both code generation and placement see the same supply for every ID.
 final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   /// A snapshot shared by selection, reporting and placement.
@@ -63,6 +72,9 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
 
   /// Whether a call to `DynamicLibrary.codeAsset` can name any supply.
   bool anyId = false;
+
+  /// What the program needs the C library of Linux for without naming it.
+  final systemUses = <SystemUse>[];
 
   /// Whether the program can open the supply for [id].
   bool uses(String id) => anyId || ids.contains(id) || libraries.contains(id);

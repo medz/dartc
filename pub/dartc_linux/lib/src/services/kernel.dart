@@ -64,13 +64,20 @@ Map<Declaration, LirFunction Function()> _services({
   linuxWakeContender: _wakeContender,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
-  if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
+  if (!foreign) ...{
+    nativeAllocate: _reserveNative,
+    _allocateCleared: _reserveCleared,
+    nativeFree: _releaseNative,
+  },
   if (workers || resources || foreign)
     terminateCommand: () =>
         terminateBody(foreign ? _exit : exitGroup, workers, resources),
 };
 
 const _exit = Declaration(library: 'libc', name: 'exit');
+
+const _allocateCleared = Declaration(library: 'libc', name: 'calloc');
+const _fill = Declaration(library: 'libc', name: 'memset');
 
 const _header = 16;
 
@@ -171,6 +178,31 @@ LirFunction _reserveNative() {
   return f.finish();
 }
 
+/// As C has it: for a number of elements of some size. Blocks that served others
+/// hold what these left, and only a mapping of its own is always new.
+LirFunction _reserveCleared() {
+  final f = WordBuilder(_allocateCleared), start = f.block(2);
+  final fits = f.block(), got = f.block(), used = f.block(), done = f.block(1);
+  final [count, size] = start.parameters;
+  final zero = start.number(0);
+  final bytes = start.add(MulI64(count, size));
+  final more = start.add(MultiplyHighI64(count, size));
+  start.end = Branch(more, done.edge([zero]), fits.edge());
+  final block = fits.call(nativeAllocate, [bytes]);
+  fits.end = Branch(block, got.edge(), done.edge([block]));
+  final extent = got.read(block, -_header);
+  got.end = Branch(
+    got.add(UnsignedLessI64(got.number(_maxKept), extent)),
+    done.edge([block]),
+    used.edge(),
+  );
+  used
+    ..call(_fill, [block, zero, bytes])
+    ..end = Jump(done.edge([block]));
+  done.end = Return(done.parameters.single);
+  return f.finish();
+}
+
 LirFunction _releaseNative() {
   final f = WordBuilder(nativeFree), start = f.block(1);
   final live = f.block(), large = f.block(), keep = f.block();
@@ -245,6 +277,9 @@ final _serviceCalls = {
   cloneThread: 3,
   cloneWithPointer: 4,
   _findClock: 0,
+  nativeAllocate: 1,
+  _allocateCleared: 2,
+  _fill: 3,
 };
 
 /// Keep the caller's SIGABRT handler, including one that exits the process.
