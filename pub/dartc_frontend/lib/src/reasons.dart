@@ -162,7 +162,7 @@ extension type const _Reasons(Source source) {
     };
     return switch (source.meant(callee)) {
       final ExecutableElement e when e.isExternal && _isOfThreads(e) =>
-        '${_memberName(e)} with a function that only a run tells',
+        '${_memberName(e)} with a function that is generic or that only a run tells',
       final ExecutableElement e when e is! PropertyAccessorElement => _use(
         e,
         'calling',

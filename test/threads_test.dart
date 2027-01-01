@@ -30,7 +30,12 @@ const _refused = [
     'void Function(int) get f => [g, h][DateTime.now().second ~/ 60]; '
         'void g(int n) {} void h(int n) {}',
     '2:15: error: not supported yet: '
-        'Thread.start with a function that only a run tells',
+        'Thread.start with a function that is generic or that only a run tells',
+  ),
+  (
+    'void f<T>(int n) {}',
+    '2:15: error: not supported yet: '
+        'Thread.start with a function that is generic or that only a run tells',
   ),
 ];
 
@@ -76,6 +81,18 @@ void main() {
       await buildByCommand('test/threads/calls.dart'),
       output: '99.0\n[99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0]\n',
     );
+  });
+
+  test('what a thread runs still ends with an isolate', () async {
+    for (final flags in [
+      <String>[],
+      ['--no-optimize'],
+    ]) {
+      await expectRuns(
+        await buildByCommand('test/threads/kill.dart', flags: flags),
+        output: 'ended\nended\n',
+      );
+    }
   });
 
   test('a thread that fails tells why and ends the process', () async {

@@ -34,10 +34,11 @@ int _threadStack() {
 }
 
 /// Waits until the kernel has cleared the half word at [word], since the thread
-/// is gone. It wakes who shares the word, whatever process that is in.
+/// is gone. It wakes who shares the word, whatever process that is in. The other
+/// half is zero. What the thread wrote is there after that.
 void _waitForEnd(int word) {
   while (true) {
-    final thread = loadUint32(word);
+    final thread = loadShared(word);
     if (thread == 0) return;
     waitOnWord(word, 0, thread, 0);
   }

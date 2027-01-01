@@ -6,8 +6,8 @@ part of '../dartc_driver.dart';
 ///
 /// This looks at the [bodies] as the front end gives them, so the answer is the
 /// same however they are optimized. What is added to a function later has to
-/// leave those alone.
-Set<Declaration> _heaplessFunctions(
+/// leave those alone. Those `ofThreads` do without the heap even where they fail.
+({Set<Declaration> all, Set<Declaration> ofThreads}) _heaplessFunctions(
   Map<Declaration, MirFunction> bodies,
   ProgramFacts facts,
 ) {
@@ -39,10 +39,11 @@ Set<Declaration> _heaplessFunctions(
     use == .onThread ? threads.add(root) : all.addAll(walk.callers.keys);
   }
   if (problems.isNotEmpty) throw CompileFailure(problems);
-  if (threads.isNotEmpty) {
-    all.addAll(_ThreadFunctions(bodies, facts).make(threads));
-  }
-  return all;
+  final ofThreads = {
+    if (threads.isNotEmpty)
+      ..._ThreadFunctions(bodies, facts, all).make(threads),
+  };
+  return (all: all..addAll(ofThreads), ofThreads: ofThreads);
 }
 
 /// The last function of the path does what the first one may not. Each calls the
@@ -211,10 +212,17 @@ Set<BlockId> _failing<O extends Operation>(
 }
 
 /// Whether [function], one of the [heapless], still does without the heap and
-/// without its isolate where it does not fail. Tests ask that of the finished
-/// code, since any phase can add to a function.
-bool _staysHeapless(LirFunction function, Set<Declaration> heapless) {
-  final failing = _failing(function.blocks, (_) => false);
+/// without its isolate. Only one that is not [ofThreads] may need these where it
+/// fails. Tests ask that of the finished code, since any phase can add to a
+/// function.
+bool _staysHeapless(
+  LirFunction function,
+  Set<Declaration> heapless,
+  Set<Declaration> ofThreads,
+) {
+  final failing = ofThreads.contains(function.declaration)
+      ? const <BlockId>{}
+      : _failing(function.blocks, (_) => false);
   for (final block in function.blocks) {
     if (failing.contains(block.id)) continue;
     for (final (_, op) in block.definitions) {

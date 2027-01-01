@@ -2,17 +2,21 @@ part of '../dartc_driver.dart';
 
 /// Makes the functions that threads without an isolate run where some code can
 /// fail. Nothing there can throw, so what fails tells why and ends the process.
-/// The rest of the program keeps its own functions, and shares with the threads
-/// those that cannot fail.
+/// The rest of the program keeps its own functions. It shares with the threads
+/// those that cannot fail and come to an end soon: others look in an isolate
+/// whether that has to end, and can share their work with more threads.
 final class _ThreadFunctions(
   final Map<Declaration, MirFunction> _bodies,
   final ProgramFacts _facts,
+
+  /// Those that are without the heap for the whole program.
+  final Set<Declaration> _heapless,
 ) {
   /// The functions that threads reach, with the place in each block from which
   /// on it does what a thread cannot do, for it is about to fail.
   final _ends = <Declaration, Map<BlockId, int>>{};
 
-  /// Those that differ for threads, because they or what they call can fail.
+  /// Those that differ for threads, or call one that does.
   final _changed = <Declaration>{};
 
   /// Whether each function that is called right before a failure could be marked
@@ -32,13 +36,21 @@ final class _ThreadFunctions(
         );
       }
     }
+    final repeated = _repeated(_bodies);
+    for (final MapEntry(key: id, value: ends) in _ends.entries) {
+      if (ends.isNotEmpty ||
+          !_heapless.contains(id) &&
+              (repeated.contains(id) ||
+                  _bodies[id]!.dominators.loops.isNotEmpty)) {
+        _changed.add(id);
+      }
+    }
     for (var known = -1; known != _changed.length;) {
       known = _changed.length;
-      for (final MapEntry(key: id, value: ends) in _ends.entries) {
-        if (ends.isNotEmpty ||
-            _bodies[id]!.blocks.any(
-              (b) => _callsOf(b, null).any(_changed.contains),
-            )) {
+      for (final id in _ends.keys) {
+        if (_bodies[id]!.blocks.any(
+          (b) => _callsOf(b, null).any(_changed.contains),
+        )) {
           _changed.add(id);
         }
       }
