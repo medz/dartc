@@ -287,7 +287,7 @@ class can come.
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return
   address.
 - **Two ages.** An object that survives counts as old. A store into one goes through
-  the [barrier](pub/dartc_runtime/lib/src/barrier.dart), so that most collections
+  the [barrier](pub/dartc_runtime/lib/dart/barrier.dart), so that most collections
   look only at new objects and at old ones that changed.
 - **Each isolate has a heap of its own.** No object is in two. Several threads can
   [mark](pub/dartc_runtime/lib/dart/tracing.dart) one large heap.

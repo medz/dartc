@@ -83,15 +83,15 @@ abstract base class _Tracer(final _Features features, Declaration id) {
 
   /// Where the elements end that wait on the work stack at [top], in the block
   /// that follows. The first time that a part is looked through which the
-  /// program wrote to, it is no longer remembered.
+  /// program wrote to, it is no longer remembered. The second bit tells the
+  /// address of a word that has the end from an end.
   (WordBlock, ValueId) _endOfElements(WordBlock b, ValueId top) {
     final end = b.read(top, 0);
     if (!features.parts) return (b, end);
     final part = f.block()..cold = true, next = f.block(1);
-    b.fork(b.both(end, b.number(_ends)), part.edge(), next.edge([end]));
-    final own = part.read(end, -_ends);
-    part.write(end, -_ends, part.number(0));
-    if (moves) _count(part, _scanned, part.number(_part));
+    b.fork(b.both(end, b.number(2)), part.edge(), next.edge([end]));
+    final own = part.read(end, -2);
+    part.write(end, -2, part.number(0));
     part.write(top, 0, own);
     part.jump(next, [own]);
     return (next, next.parameters.single);

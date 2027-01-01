@@ -281,9 +281,6 @@ final class HeapPlan(
         ),
       if (shared) _cleared(this),
       _Collector(pages, anchor, features, modules, threads).build(),
-      if (entries.contains(rememberStore)) _remember(),
-      if (entries.contains(rememberElement))
-        _rememberPart(this, whole: entries.contains(rememberStore)),
       if (indexed && moves) ..._nurseryServices(pages, features),
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
@@ -348,7 +345,7 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       .whereType<WeakFields>()
       .where((w) => w.native != null)
       .firstOrNull;
-  bool get parts => plan.indexed && entries.contains(rememberElement);
+  bool get parts => entries.contains(rememberElement);
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(_nextAttachment);
 
