@@ -40,7 +40,7 @@ extension _BindingPlan on ObjectPlan {
       throws.settle(
         _front.failures,
         readsTraces: _front.readsTraces,
-        tracesErrors: _front.tracesErrors,
+        tracesErrors: _front.tracesErrors || tellsPlaces,
       ),
       roots,
     );

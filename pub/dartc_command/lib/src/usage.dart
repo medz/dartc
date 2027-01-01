@@ -36,6 +36,13 @@ enum Command(
     'Without a source file, it is the whole project. Nothing is compiled. The\n'
         'packages that it uses are checked too.',
   ),
+  symbolize(
+    '<file>',
+    'Put files and lines into a stack trace.',
+    'It reads the trace from the standard input: dartc symbolize app.debug <\n'
+        'trace.txt. The file is the one that dartc build -S wrote with the\n'
+        'program. Any other text stays as it is.',
+  ),
   init(
     '[directory]',
     'Start a project.',
@@ -178,6 +185,14 @@ enum Option(
     _builds,
     'Write what the program imports deferred to files in\n'
         '<output>.features. It loads them when they are needed.',
+  ),
+  saveDebuggingInfo(
+    '--save-debugging-info',
+    _builds,
+    'Write the files and lines of calls to this file, and have\n'
+        'stack traces tell where in the program each call is.',
+    value: 'file',
+    short: '-S',
   ),
   asset(
     '--asset',

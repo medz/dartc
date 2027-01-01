@@ -161,7 +161,11 @@ extension on _Emitter {
           ? const []
           : [
               for (final call in a.lines)
-                (offset: moved(call.offset), line: call.line),
+                (
+                  offset: moved(call.offset),
+                  line: call.line,
+                  isNoted: call.isNoted,
+                ),
             ],
     );
   }

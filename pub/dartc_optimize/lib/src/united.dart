@@ -15,6 +15,8 @@ Map<Declaration, MirFunction> uniteEqual(
   final united = {...bodies};
   final forms = _FirstOfForm((id) => united[id], home);
   final equals = <Declaration, Declaration>{};
+  // Where functions that only pass on call the next one.
+  final passing = <Declaration, SourceLine>{};
   // On a cycle a caller comes before what it calls, which can become another.
   Declaration name(Declaration id) {
     var last = id;
@@ -24,12 +26,21 @@ Map<Declaration, MirFunction> uniteEqual(
     return last;
   }
 
+  SourceLine? within(Declaration id, SourceLine? line) {
+    if (passing.isEmpty) return line;
+    for (Declaration? at = id; at != null; at = equals[at]) {
+      line = passing[at]?.movedInto(at, line) ?? line;
+    }
+    return line;
+  }
+
   for (final id in order) {
-    final body = united[id] = _calling(united[id]!, name);
+    final body = united[id] = _calling(united[id]!, name, within);
     if (kept.contains(id)) continue;
     final next = _passedOn(body);
     if (next != null && bodies.containsKey(next) && home(next) == home(id)) {
       equals[id] = next;
+      passing.addAll(_passedAt(body));
       continue;
     }
     final first = forms.of(body);
@@ -41,7 +52,7 @@ Map<Declaration, MirFunction> uniteEqual(
   while (pending.isNotEmpty) {
     final id = pending.removeLast(), body = united[id];
     if (body == null || !reached.add(id)) continue;
-    pending.addAll((united[id] = _calling(body, name)).callees);
+    pending.addAll((united[id] = _calling(body, name, within)).callees);
   }
   return {
     for (final id in bodies.keys)
@@ -49,18 +60,24 @@ Map<Declaration, MirFunction> uniteEqual(
   };
 }
 
-/// [body] with the function that [name] gives for each one it names.
+/// [body] with the function that [name] gives for each one it names. What
+/// [within] gives for a call tells of those that only passed it on.
 MirFunction _calling(
   MirFunction body,
   Declaration Function(Declaration) name,
+  SourceLine? Function(Declaration, SourceLine?) within,
 ) => body.callees.any((id) => name(id) != id)
     ? body.withBlocks([
         for (final b in body.blocks)
-          b.names ? b.replacing((_, op) => _naming(op, name)) : b,
+          b.names ? b.replacing((_, op) => _naming(op, name, within)) : b,
       ])
     : body;
 
-MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
+MirOp _naming(
+  MirOp op,
+  Declaration Function(Declaration) name,
+  SourceLine? Function(Declaration, SourceLine?) within,
+) => switch (op) {
   _ when op.callees.every((id) => name(id) == id) => op,
   StaticCall o => StaticCall(
     name(o.target),
@@ -69,7 +86,7 @@ MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
     writes: o.writes,
     classTag: o.classTag,
     fails: o.fails,
-    line: o.line,
+    line: within(o.target, o.line),
   ),
   FunctionReference(:final target) => FunctionReference(name(target)),
   SelectedFunction(:final index, :final table) => SelectedFunction(
@@ -104,25 +121,31 @@ Declaration? _passedOn(MirFunction body) => switch (body.blocks) {
       definitions: [
         (
           final id,
-          // A trace tells of the function that has a call with a line.
           StaticCall(
             :final target,
             :final arguments,
             :final signature,
-            line: null,
+            :final line,
           ),
         ),
       ],
       end: Return(:final value),
     ),
   ]
-      when value == id &&
+      // A trace tells of the function that has a call with a line.
+      when (line?.isNoted ?? true) &&
+          value == id &&
           target != body.declaration &&
           signature == body.signature &&
           arguments.length == parameters.length &&
           arguments.indexed.every((a) => a.$2 == parameters[a.$1]) =>
     target,
   _ => null,
+};
+
+/// The line of the call in [body], which only passes on what it gets.
+Map<Declaration, SourceLine> _passedAt(MirFunction body) => {
+  body.declaration: ?body.blocks.first.definitions.first.$2.sourceLine,
 };
 
 /// The body of [first] as it can also run in place of its equal [other].
