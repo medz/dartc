@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'bytes.dart';
 import 'elf.dart';
 
 /// A place in the source: the name of a function, and behind ` (` its file, a
@@ -47,19 +48,7 @@ Uint8List writeDebugFile(
       .bytes;
 }
 
-final class _Bytes() {
-  final _bytes = BytesBuilder(copy: false);
-
-  int get length => _bytes.length;
-
-  void u8(int value) => _bytes.addByte(value);
-
-  void number(int value, int bytes) {
-    for (var i = 0; i < bytes; i++) {
-      u8(value >> 8 * i & 0xff);
-    }
-  }
-
+extension on ByteWriter {
   void unsigned(int value) {
     for (; value > 127; value >>= 7) {
       u8(value & 127 | 128);
@@ -74,20 +63,18 @@ final class _Bytes() {
     u8(value & 127);
   }
 
-  void text(String text) => this
-    ..add(utf8.encode(text))
-    ..u8(0);
+  void name(String text) {
+    bytes(utf8.encode(text));
+    u8(0);
+  }
 
-  void add(Uint8List bytes) => _bytes.add(bytes);
-
-  Uint8List take() => _bytes.takeBytes();
-
-  /// All of them behind their length.
+  /// All that is written behind its length.
   Uint8List unit() {
-    final bytes = take();
-    number(bytes.length, 4);
-    add(bytes);
-    return take();
+    final bytes = finish();
+    return (ByteWriter(.little)
+          ..u32(bytes.length)
+          ..bytes(bytes))
+        .finish();
   }
 }
 
@@ -136,16 +123,16 @@ final class _Writer(
   }
 
   Uint8List info() {
-    final out = _Bytes()
-      ..number(5, 2)
+    final out = ByteWriter(.little)
+      ..u16(5)
       ..u8(1)
       ..u8(8)
-      ..number(0, 4)
+      ..u32(0)
       ..u8(_unit)
-      ..text('dartc')
-      ..number(0, 4)
-      ..number(0, 8)
-      ..number(_length, 4);
+      ..name('dartc')
+      ..u32(0)
+      ..u64(0)
+      ..u32(_length);
     for (final place in _places) {
       final name = _nameOf(place);
       if (place.$3 == 0 || _origins.containsKey(name)) continue;
@@ -153,7 +140,7 @@ final class _Writer(
       _origins[name] = 4 + out.length;
       out
         ..u8(_inlined)
-        ..text(name)
+        ..name(name)
         ..u8(1);
     }
     var next = 0;
@@ -171,9 +158,9 @@ final class _Writer(
       if (name.isEmpty) continue;
       out
         ..u8(_function)
-        ..text(name)
-        ..number(start, 8)
-        ..number(end - start, 4);
+        ..name(name)
+        ..u64(start)
+        ..u32(end - start);
       for (; next < _calls.length && _calls[next] < end; next++) {
         for (var depth = _inside(out, _calls[next], _found[next]); depth > 0;) {
           out.u8(0);
@@ -187,14 +174,14 @@ final class _Writer(
 
   /// Tells of all functions around [place] that it is in, from the outermost on,
   /// and how many they are.
-  int _inside(_Bytes out, int at, int place) {
+  int _inside(ByteWriter out, int at, int place) {
     final inner = _places[place - 1];
     if (inner.$3 == 0) return 0;
     final depth = _inside(out, at, inner.$3) + 1, call = _places[inner.$3 - 1];
     out
       ..u8(_inline)
-      ..number(_origins[_nameOf(inner)]!, 4)
-      ..number(at, 8)
+      ..u32(_origins[_nameOf(inner)]!)
+      ..u64(at)
       ..u8(1)
       ..unsigned(_fileOf(call))
       ..unsigned(_lineOf(call));
@@ -203,9 +190,9 @@ final class _Writer(
 
   /// Gives the one byte of each call its file and line, and the rest line 0.
   Uint8List lines() {
-    final out = _Bytes()
-      ..add(Uint8List.fromList([0, 9, 2]))
-      ..number(0, 8);
+    final out = ByteWriter(.little)
+      ..bytes([0, 9, 2])
+      ..u64(0);
     // The first row has line 1 and the file with number 1.
     var at = 0, lastFile = 1, lastLine = 1;
     void row(int place, int file, int line) {
@@ -239,28 +226,28 @@ final class _Writer(
     out
       ..u8(2)
       ..unsigned(_length - at)
-      ..add(Uint8List.fromList([0, 1, 1]));
-    return _withHeader(out.take());
+      ..bytes([0, 1, 1]);
+    return _withHeader(out.finish());
   }
 
   Uint8List _withHeader(Uint8List program) {
-    final header = _Bytes()
+    final header = ByteWriter(.little)
       // Instructions of one byte, one in each row, all of them statements. No
       // operation stands for two steps, so the range of lines does not matter.
-      ..add(Uint8List.fromList([1, 1, 1, 0, 1, 13]))
-      ..add(Uint8List.fromList([0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]))
+      ..bytes([1, 1, 1, 0, 1, 13])
+      ..bytes([0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1])
       // One directory, and the files: each has only a path.
-      ..add(Uint8List.fromList([1, 1, 8, 1]))
-      ..text('.')
-      ..add(Uint8List.fromList([1, 1, 8]))
+      ..bytes([1, 1, 8, 1])
+      ..name('.')
+      ..bytes([1, 1, 8])
       ..unsigned(_files.length);
-    _files.keys.forEach(header.text);
-    return (_Bytes()
-          ..number(5, 2)
+    _files.keys.forEach(header.name);
+    return (ByteWriter(.little)
+          ..u16(5)
           ..u8(8)
           ..u8(0)
-          ..add(header.unit())
-          ..add(program))
+          ..bytes(header.unit())
+          ..bytes(program))
         .unit();
   }
 }
