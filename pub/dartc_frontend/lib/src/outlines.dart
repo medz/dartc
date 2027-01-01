@@ -195,6 +195,9 @@ final class _TypeWriter(final Model model) {
   void add(DartType type) {
     if (type == model.someType) return words.add('some');
     if (type == model.otherType) return words.add('other');
+    if (type.plain == model.anyType) {
+      return words.add(type.isNullable ? 'any?' : 'any');
+    }
     final sort = type.isNullable ? '?' : '';
     switch (type) {
       case DynamicType():
@@ -223,6 +226,14 @@ final class _TypeWriter(final Model model) {
         }
         for (final f in namedFields) {
           add(f.type);
+        }
+      case FunctionType(:final formalParameters, :final returnType)
+          when type.typeParameters.isEmpty &&
+              formalParameters.every((p) => p.isRequiredPositional):
+        words.addAll(['function$sort', '${formalParameters.length}']);
+        add(returnType);
+        for (final p in formalParameters) {
+          add(p.type);
         }
       default:
         words.add('unknown ${type.key}');
@@ -254,11 +265,13 @@ final class _TypeReader(final LibraryMir sources) {
     final type = switch (isNullable ? word.substring(0, word.length - 1) : word) {
       'some' => model.someType,
       'other' => model.otherType,
+      'any' => model.anyType,
       'dynamic' => model.dynamicType,
       'void' => model.voidType,
       'never' => model.neverType,
       'class' => _class(),
       'record' => _record(),
+      'function' => _function(),
       _ => throw NeedsWhole('type $word'),
     };
     return isNullable ? type.orNull : type;
@@ -311,6 +324,13 @@ final class _TypeReader(final LibraryMir sources) {
     final element = _classOf(_word(), _word());
     final count = int.parse(_word());
     return element.instantiate([for (var i = 0; i < count; i++) _next()]);
+  }
+
+  FunctionType _function() {
+    final count = int.parse(_word()), result = _next();
+    return model.functionType(result, [
+      for (var i = 0; i < count; i++) _next(),
+    ]);
   }
 
   RecordType _record() {

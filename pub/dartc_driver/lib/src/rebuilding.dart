@@ -81,7 +81,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
 
   /// How many functions are translated for a program before the next ones start
   /// from that one.
-  static const _most = 2000;
+  int get _most => 1000 + _kept.length ~/ 10;
 
   /// Keeps no code.
   void _forget() {
@@ -688,11 +688,16 @@ final class _Changed(
   /// can be another answer for a function that is the same.
   void _keepFrames(Map<Declaration, int> started) {
     _KeptCode codeOf(Declaration id) => (made[id] ?? _kept[id])!;
+    // No circle goes through what does not end in a call itself.
+    bool isNoWay(Declaration? id) =>
+        id != null && ((made[id] ?? _kept[id])?.last.isEmpty ?? true);
+    bool hasSame(Set<Declaration?> a, Set<Declaration?> b) =>
+        a.difference(b).every(isNoWay) && b.difference(a).every(isNoWay);
     final last = _last.circles;
     final isSame =
         last != null &&
         made.entries.every(
-          (e) => _isSame(e.value.last, _kept[e.key]?.last ?? const {}),
+          (e) => hasSame(e.value.last, _kept[e.key]?.last ?? const {}),
         );
     final circles = _last.circles = isSame
         ? last
@@ -701,6 +706,9 @@ final class _Changed(
       for (final callee in codeOf(id).last)
         if (circles[callee] != circles[id]) callee,
     };
+    for (final id in made.keys) {
+      circles[id] ??= -1 - circles.length;
+    }
     final more = [
       if (!isSame)
         for (final id in _functions.keys)

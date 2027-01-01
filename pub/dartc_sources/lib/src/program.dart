@@ -127,6 +127,12 @@ final class _Loader(
   final Earlier _earlier,
 ) {
   Program load() {
+    final watch = Stopwatch()..start();
+    void told(String part) {
+      if (Platform.environment['DARTC_PARTS'] == null) return;
+      stderr.writeln('  LOAD ${watch.elapsedMilliseconds} ms  $part');
+      watch.reset();
+    }
     try {
       final tables = analysis.Program(
         _disk,
@@ -135,10 +141,13 @@ final class _Loader(
         reading: _earlier._reading,
       );
       final libraries = _closure([tables.libraries.root]);
+      told('read');
       _earlier._reading.forgetOthers();
       // Names that several libraries give are found out here.
       tables.scopes;
+      told('scopes');
       final problems = _problemsIn(tables, libraries);
+      told('checked');
       if (problems.isNotEmpty) throw CompileFailure(problems);
       return Program._(tables, List.unmodifiableOf(libraries), _disk);
     } on analysis.ProgramFailure catch (failure) {
