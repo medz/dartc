@@ -1,7 +1,7 @@
 {
   "why": "dartc carries how threads start and end on each system, and what gives them functions that end the process where they fail. No program that starts none has another byte.",
-  "fixes": "threads of dartc:thread, 10836 bytes of the 100000 granted for the features of 0.10.0",
+  "fixes": "threads of dartc:thread, 11444 bytes of the 100000 granted for the features of 0.10.0",
   "bytes": {
-    "dartc": 10836
+    "dartc": 11444
   }
 }
