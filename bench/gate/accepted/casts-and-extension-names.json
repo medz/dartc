@@ -1,0 +1,7 @@
+{
+  "why": "The `<` behind `as` and a type only starts type arguments if types follow up to a `>`. A cast compared with `<` was refused before.",
+  "fixes": "#1123",
+  "bytes": {
+    "dartc": 200
+  }
+}

@@ -132,6 +132,9 @@ void main() {
       'a ? [b] : c;': '⟨s ⟨e a ? [ b ] : c ⟩ ⟩',
       'a ? b?[c] : d;': '⟨s ⟨e a ? b ? [ c ] : d ⟩ ⟩',
       'a is b ? c : d;': '⟨s ⟨e ⟨e a is ⟨t b ⟩ ⟩ ? c : d ⟩ ⟩',
+      'a as b < c && d > e;':
+          '⟨s ⟨e ⟨e ⟨e a as ⟨t b ⟩ ⟩ < c ⟩ && ⟨e d > e ⟩ ⟩ ⟩',
+      'a as b<c> == d;': '⟨s ⟨e ⟨e a as ⟨t b < ⟨t c ⟩ > ⟩ ⟩ == d ⟩ ⟩',
       'a as b? ?? c;': '⟨s ⟨e ⟨e a as ⟨t b ? ⟩ ⟩ ?? c ⟩ ⟩',
       'f(a<b, c>(d));': '⟨s f ( a < ⟨t b ⟩ ⟨t c ⟩ > ( d ) ) ⟩',
       'f(a < b, c > d);': '⟨s f ( ⟨e a < b ⟩ ⟨e c > d ⟩ ) ⟩',

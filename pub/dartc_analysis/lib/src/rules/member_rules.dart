@@ -41,7 +41,8 @@ final class MemberRules(final Program _program) {
       if (!_isMember(own)) continue;
       for (final slot in const [Slot.get, Slot.set]) {
         final key = _keyOf(own, slot);
-        if (_declarations.find(_headers.object, key) == .none) continue;
+        final common = _declarations.find(_headers.object, key);
+        if (common == .none || _declarations.isStatic(common)) continue;
         _failFor(own, own, 'is a member of every object');
       }
     }
