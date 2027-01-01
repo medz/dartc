@@ -222,7 +222,7 @@ void _watchFor<T>(
   void Function(T value) onValue,
   void Function(AsyncError error) onError,
 ) {
-  if (readsTraces() && future is _Future<T>) {
+  if (tracesLines() && future is _Future<T>) {
     return future._listen(_LeadingWatcher(onValue, onError, leadsTo));
   }
   _watch(future, onValue, onError);

@@ -361,7 +361,6 @@ final class LibraryMir(
       _settleTags();
       final facts = _facts(bodies, exports);
       _packs.replace(_settled);
-      if (!readsTraces && !_takesTraces) _dropLines(bodies);
       return MirProgram(facts, _packs.operations, bodies);
     }
   }
@@ -515,9 +514,9 @@ final class LibraryMir(
   /// Whether each export has its [guardOf], which it has if [_endsLibrary].
   bool _isGuarded = false;
 
-  /// Whether some code asks for the names of the program's functions, or takes
-  /// a trace; and where their addresses count from, if some code looks one up.
-  bool _readsNames = false, _takesTraces = false;
+  /// Whether some code asks for the names of the program's functions, and the
+  /// one that their addresses count from, if some code looks one up.
+  bool _readsNames = false;
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.

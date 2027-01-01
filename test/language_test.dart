@@ -303,12 +303,7 @@ void main() {
         if (shown == null) return;
         expect((shown.exitCode, shown.stderr), (0, ''));
         // A function that was inlined is not in it.
-        expect(
-          shown.stdout,
-          matches(
-            r'^bottom\n#0 dig \(\S+\)\n(#. \w+ \(\S+\)\n)*#. main \(\S+\)\n',
-          ),
-        );
+        expect(shown.stdout, matches(r'^bottom\n#0 dig\n(#. \w+\n)*#. main\n'));
       });
 
       test('a program ends with the exit code that it set', () async {

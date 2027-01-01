@@ -1,122 +1,86 @@
 part of '../dartc_driver.dart';
 
-/// A function with the line of a call in it, for a stack trace.
-typedef _TracedFrame = (String name, int line);
-
-/// The lines of the calls of a text, for stack traces.
-final class _CallLines(
-  Iterable<CallLine> calls,
-  int first,
-  Map<Declaration, String> declared,
-) {
-  /// Each call with its key, which is how far the byte before the address that
-  /// it returns to lies behind the first function, and with its frames from the
-  /// outermost on. That one is the function with the address, which the table
-  /// of names knows, so it has no name here.
-  final _calls = <(int, List<_TracedFrame>)>[];
-
-  this {
-    for (final call in calls) {
-      final frames = <_TracedFrame>[];
-      var line = call.line as SourceLine;
-      for (; line.within != null; line = line.within!) {
-        // A function that a trace leaves out has no name, and one that only
-        // hands on has a line below zero.
-        final name = declared[line.function] ?? '';
-        if (name.isNotEmpty && line.line >= 0) frames.add((name, line.line));
-      }
-      if (line.line == 0 && frames.isEmpty) continue;
-      frames.add(('', line.line));
-      _calls.add((call.offset - 1 - first, frames.reversed.toList()));
+extension on _FunctionLabels {
+  /// What a trace tells of each call in [text], where [declared] has the name
+  /// and the source of each function, also of one that became part of others.
+  ///
+  /// Words tell where the first function starts and how many bytes follow from
+  /// there, as in the table of names, then how many keys and how many frames
+  /// there are. Then come the keys in their order, a frame for each, and the
+  /// frames. All keys count from the first function. That of a call is the byte
+  /// before the address that it returns to, and that of a function its start.
+  ///
+  /// A frame has where its name lies, which ends in zero and lacks the last
+  /// parenthesis, its line, and the frame around it if its function became part
+  /// of that one's. Frames count from one, and zero is none. Line 0 is not known,
+  /// and one below it is that of a function which makes a body go on after a
+  /// wait.
+  Uint8List _encodeLines(TextSection text, Map<Declaration, String> declared) {
+    final functions = <int, String>{};
+    for (final MapEntry(key: symbol, value: at) in text.symbols.entries) {
+      if (names[symbol] case final name?) functions.putIfAbsent(at, () => name);
     }
-    _calls.sort((a, b) => a.$1.compareTo(b.$1));
-  }
-
-  bool get isEmpty => _calls.isEmpty;
-
-  /// The names of the functions that are part of others, each once, the one
-  /// that comes most often first, so that its place is a small number.
-  List<String> get names {
-    final uses = <String, int>{};
-    for (final (_, frames) in _calls) {
-      for (final (name, _) in frames.skip(1)) {
-        uses[name] = (uses[name] ?? 0) + 1;
-      }
-    }
-    final names = uses.keys.toList();
-    final order = List.generate(names.length, (i) => i)
-      ..sort((a, b) {
-        final more = uses[names[b]]!.compareTo(uses[names[a]]!);
-        return more != 0 ? more : a - b;
-      });
-    return [for (final i in order) names[i]];
-  }
-
-  /// The calls, where the codes of the [names] start at the bit [first] of the
-  /// table of names, and [places] gives how many codes come before each name.
-  ///
-  /// Words tell how many calls there are and that bit, and then two for each
-  /// block of 32 calls the key of its first one and at which bit the block
-  /// starts, from the start of this.
-  ///
-  /// Each call is numbers, each in as few bits as it needs. A number has the
-  /// lowest bits that its kind has as they are, and before them the rest, plus
-  /// one, as the Elias gamma code writes it: as many zeros as it has bits below
-  /// its highest one, a one, and those bits.
-  ///
-  /// A call has how far its key is from the one before, with five bits as they
-  /// are, and then how its frames differ from those of the call before, which
-  /// in the first call of a block are the outermost one with line 0. This is,
-  /// with one bit, twice the change of a line, which has its sign in the lowest
-  /// bit, and one more if frames leave or come. Then it has, with one bit each,
-  /// how many leave and how many come. The line that changes is that of the
-  /// innermost of those that stay. Each that comes has the place of its name,
-  /// with eleven bits, and its line, with six. A line of 0 is not known.
-  Uint8List encode(Map<String, int> places, int first) {
-    final bits = _Bits();
-    void number(int number, int low) {
-      final high = (number >> low) + 1, length = high.bitLength - 1;
-      bits
-        ..add(1 << length, length + 1)
-        ..add(high - (1 << length), length)
-        ..add(number & (1 << low) - 1, low);
+    final starts = functions.keys.toList()..sort(), first = starts.first;
+    final calls = [...text.lines]..sort((a, b) => a.offset - b.offset);
+    final keys = <int>[], found = <int>[];
+    final frames = <(String, int, int)>[], known = <(String, int, int), int>{};
+    int frame(String name, int line, int around) {
+      // A trace leaves out a function without a name, and one that only hands
+      // on.
+      if (name.isEmpty || line < 0) return around;
+      final frame = (name, name == goesOn ? -1 : line, around);
+      return known[frame] ??= (frames..add(frame)).length;
     }
 
-    final header = Int32List(2 + 2 * ((_calls.length + 31) >> 5));
-    header[0] = _calls.length;
-    header[1] = first;
-    var key = 0, before = const <_TracedFrame>[];
-    for (final (i, (at, frames)) in _calls.indexed) {
-      if (i & 31 == 0) {
-        header[2 + (i >> 4)] = key = at;
-        header[3 + (i >> 4)] = 8 * header.lengthInBytes + bits.length;
-        before = const [('', 0)];
+    int framesOf(SourceLine line, String outermost) => switch (line.within) {
+      null => frame(outermost, line.line, 0),
+      final within => frame(
+        declared[line.function] ?? '',
+        line.line,
+        framesOf(within, outermost),
+      ),
+    };
+
+    void add(int at, int frame) {
+      if (frame == 0) return;
+      keys.add(at - first);
+      found.add(frame);
+    }
+
+    var next = 0;
+    for (final (i, start) in starts.indexed) {
+      final end = i + 1 < starts.length ? starts[i + 1] : text.bytes.length;
+      final name = functions[start]!;
+      add(start, frame(name, 0, 0));
+      for (; next < calls.length && calls[next].offset <= end; next++) {
+        final (:offset, :line) = calls[next];
+        add(offset - 1, framesOf(line as SourceLine, name));
       }
-      number(at - key, 5);
-      key = at;
-      var kept = 1;
-      while (kept < before.length &&
-          kept < frames.length &&
-          before[kept - 1] == frames[kept - 1] &&
-          before[kept].$1 == frames[kept].$1) {
-        kept++;
+    }
+
+    final words = 4 + 2 * keys.length + 3 * frames.length;
+    final table = Int32List(words), texts = BytesBuilder(copy: false);
+    table
+      ..[0] = first - (base == null ? 0 : text.symbols[base]!)
+      ..[1] = text.bytes.length - first
+      ..[2] = keys.length
+      ..[3] = frames.length
+      ..setAll(4, keys)
+      ..setAll(4 + keys.length, found);
+    final places = <String, int>{};
+    for (final (i, (name, line, around)) in frames.indexed) {
+      final next = 4 * words + texts.length;
+      final place = places.putIfAbsent(name, () => next);
+      if (place == next) {
+        texts
+          ..add(ascii.encode(name))
+          ..addByte(0);
       }
-      final change = frames[kept - 1].$2 - before[kept - 1].$2;
-      final moved = kept < before.length || kept < frames.length;
-      number((change << 1 ^ change >> 63) << 1 | (moved ? 1 : 0), 1);
-      if (moved) {
-        number(before.length - kept, 1);
-        number(frames.length - kept, 1);
-        for (final (name, line) in frames.skip(kept)) {
-          number(places[name]!, 11);
-          number(line, 6);
-        }
-      }
-      before = frames;
+      table.setAll(4 + 2 * keys.length + 3 * i, [place, line, around]);
     }
     return (BytesBuilder(copy: false)
-          ..add(header.buffer.asUint8List())
-          ..add(bits.bytes))
+          ..add(table.buffer.asUint8List())
+          ..add(texts.takeBytes()))
         .takeBytes();
   }
 }

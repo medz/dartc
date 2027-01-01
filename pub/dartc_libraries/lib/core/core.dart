@@ -86,6 +86,7 @@ part 'runes.dart';
 part 'set.dart';
 part 'sink.dart';
 part 'stacktrace.dart';
+part 'line_trace.dart';
 part 'stopwatch.dart';
 part 'string.dart';
 part 'string_buffer.dart';

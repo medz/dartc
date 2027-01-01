@@ -35,6 +35,5 @@ List<int> _awaiting(_Future<Object?>? future) {
 }
 
 void _addStop<A, R>(List<int> found, Suspended<A, R> body) => found
-  // A trace looks up the byte before an address.
-  ..add(resumeAddress(body) + 1)
+  ..add(resumeAddress(body))
   ..add(stateWord(body) & 0xffffffff);

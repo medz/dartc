@@ -49,15 +49,15 @@ final class _Waiting(final _Future<Object?> _result, final _Body _body)
   _Future<Object?>? _take(_Future<Object?> source) {
     final outer = Zone._current;
     Zone._current = _zone;
-    final before = readsTraces() ? resumedBody : null;
-    if (readsTraces()) resumedBody = this;
+    final before = tracesLines() ? resumedBody : null;
+    if (tracesLines()) resumedBody = this;
     _Future<Object?>? waited;
     try {
       waited = _body.resume(source);
     } catch (error, stackTrace) {
       _threw(_result, error, stackTrace);
     }
-    if (readsTraces()) resumedBody = before;
+    if (tracesLines()) resumedBody = before;
     Zone._current = outer;
     if (waited == null) return _result;
     _waitFor(waited);
@@ -191,8 +191,8 @@ final class _Generator<T>(
   /// Goes on with the body, which gets [passed]. Returns whether it stands
   /// after a value.
   bool _step(Object passed) {
-    final before = readsTraces() ? resumedBody : null;
-    if (readsTraces()) resumedBody = this;
+    final before = tracesLines() ? resumedBody : null;
+    if (tracesLines()) resumedBody = this;
     _Future<Object?>? waited;
     try {
       do {
@@ -202,11 +202,11 @@ final class _Generator<T>(
         // The body goes on by itself after a cancellation.
       } while (_isIdle && _isOver);
     } catch (error, stackTrace) {
-      if (readsTraces()) resumedBody = before;
+      if (tracesLines()) resumedBody = before;
       _failed(AsyncError(error, stackTrace));
       return false;
     }
-    if (readsTraces()) resumedBody = before;
+    if (tracesLines()) resumedBody = before;
     if (waited != null) {
       waited._listen(_wait);
       return false;

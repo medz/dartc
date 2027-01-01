@@ -104,12 +104,6 @@ extension on _Builder {
   /// Makes every throw of the program record a trace.
   void _readTraces() => sources.readsTraces = true;
 
-  /// The calls that have not returned, whose lines a trace of them needs.
-  _Typed _frameRecord() {
-    sources._takesTraces = true;
-    return _integer(_define(FrameRecord()));
-  }
-
   _Typed _functionNames() {
     sources._readsNames = true;
     return _integer(_define(FunctionNames()));
@@ -118,23 +112,6 @@ extension on _Builder {
   _Typed _keepsTraces() {
     _readTraces();
     return _flag(true);
-  }
-
-  /// Whether the program records traces, which is known once all of it is.
-  _Typed _tracesRead() {
-    const id = Declaration(library: 'dartc:runtime', name: 'readsTraces');
-    _deferred(
-      id,
-      const [],
-      _Value.boolean,
-      (f, _) => f._flag(f.sources._recordsThrows),
-    );
-    final call = StaticCall(
-      id,
-      const [],
-      signature: sources._callSignature([], _Value.boolean),
-    );
-    return .of(_Value.boolean, _define(call));
   }
 
   Never _throwAgain(List<_Typed> args) {
@@ -156,23 +133,26 @@ extension on _Builder {
 }
 
 /// What a trace tells of a call of [element]: its name and the source that has
-/// it, or nothing where it leaves the call out. A file is told by its name
+/// it, which lack the line and a parenthesis, or nothing where it leaves the
+/// call out. A file is told by its name
 /// alone, so that the same sources give the same bytes wherever they lie.
 String _frame(ExecutableElement element) {
+  if ('${element.library.uri}' == 'dart:async') {
+    switch ((element.enclosingElement?.name, element.name)) {
+      // What only starts an `async` body.
+      case (_, '_begin'):
+        return '';
+      case ('_Waiting', '_take') || ('_Generator', '_step'):
+        return goesOn;
+    }
+  }
   final name = _label(element);
-  if (name.isEmpty || name == _goesOn) return name;
-  // A part is a source of its own. Both are ASCII, which is all that the table
-  // of names holds.
+  if (name.isEmpty) return name;
+  // A part is a source of its own. Both are ASCII.
   final source = element.source.file.uri;
   final from = source.isScheme('file') ? source.path.split('/').last : source;
-  return '$name ($from)';
+  return '$name ($from';
 }
-
-/// The name of a function that makes a body go on after a wait, where a trace
-/// goes from the calls to what waits for the body.
-const _goesOn = '\x02';
-
-bool _isAsync(Element element) => '${element.library.uri}' == 'dart:async';
 
 /// How a stack trace names [element], or nothing for what records the trace.
 String _label(Element element) {
@@ -181,18 +161,9 @@ String _label(Element element) {
     LocalFunctionElement(:final name) =>
       '${_label(element.owner)}.${name.isEmpty ? '<anonymous closure>' : name}',
     ConstructorElement() => element.displayName,
-    // What only starts an `async` body, and what makes one go on.
-    ExecutableElement(name: '_begin') when _isAsync(element) => '',
-    MethodElement(name: '_take') when _isAsync(element) => switch (owner) {
-      InterfaceElement(name: '_Waiting') => _goesOn,
-      _ => '${owner?.name}._take',
-    },
-    MethodElement(name: '_step') when _isAsync(element) => switch (owner) {
-      InterfaceElement(name: '_Generator') => _goesOn,
-      _ => '${owner?.name}._step',
-    },
     ExecutableElement(:final displayName) when owner is InstanceElement =>
-      owner.name == '_CallTrace' && owner.library.isDartCore
+      (owner.name == '_CallTrace' || owner.name == '_LineTrace') &&
+              owner.library.isDartCore
           ? ''
           : '${owner.name}.$displayName',
     // A closure in what a field starts with.

@@ -107,11 +107,8 @@ final class PackedFunction._(
   final Uint8List _bytes,
 
   /// The lines of its calls, in the order in which the bytes name them.
-  var List<SourceLine> _lines,
+  final List<SourceLine> _lines,
 ) {
-  /// Forgets the lines, for a program that records no traces.
-  void dropLines() => _lines = const [];
-
   /// About how much there is to do for it.
   int get size => _bytes.length;
 
@@ -272,10 +269,7 @@ final class _Opening(
     final value = _value(), read = op._on(_values());
     if (!op.takesLine) return (value, read);
     final line = _number(), lines = _function._lines;
-    return (
-      value,
-      line == 0 || lines.isEmpty ? read : read.atLine(lines[line - 1]),
-    );
+    return (value, line == 0 ? read : read.atLine(lines[line - 1]));
   }
 
   Transfer _end() => switch (_PackedEnd.values[_number()]) {

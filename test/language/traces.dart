@@ -38,7 +38,7 @@ void main(List<String> args) {
   try {
     dig(2);
   } catch (error, trace) {
-    print('$error ${trace.toString().startsWith('#0 dig (traces.dart:')}');
+    print('$error ${trace.toString().startsWith('#0 dig\n')}');
   }
 
   final fault = Fault(3);

@@ -43,7 +43,5 @@ void main() {
         op.sourceLine,
     ];
     expect(lines(), [written, moved, null]);
-    packed.dropLines();
-    expect(lines(), [null, null, null]);
   });
 }

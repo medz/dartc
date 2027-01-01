@@ -86,7 +86,7 @@ void main(List<String> args) {
     final executable = await build(
       (File('${work.path}/many.dart')..writeAsStringSync('''
 @pragma('vm:never-inline')
-String line(StackTrace trace) => '\$trace'.split('\\n')[0].split(' (')[0];
+String line(StackTrace trace) => '\$trace'.split('\\n')[0];
 ${[for (final name in names) '''
 String $name() => '\${line(StackTrace.current)} $name';
 '''].join()}

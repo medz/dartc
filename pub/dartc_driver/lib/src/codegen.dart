@@ -35,7 +35,7 @@ final class _Codegen(
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
-  var readsTraces = false;
+  var tracesErrors = false;
   late final Set<Declaration> _scalars;
 
   /// The functions that threads without an isolate can run.
@@ -86,7 +86,7 @@ final class _Codegen(
     general = front.generalTags;
     constants = .of(front.constants);
     labels = front.labels;
-    readsTraces = front.readsTraces;
+    tracesErrors = front.tracesErrors;
     edges = front.layouts;
     servesHandles = front.servesHandles;
     _scalars = front.scalarFunctions;
@@ -330,7 +330,7 @@ final class _Codegen(
     final suspensions = _split = Suspensions(
       bodies.values,
       edges,
-      keepsLines: readsTraces,
+      keepsLines: tracesErrors,
     );
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
