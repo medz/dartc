@@ -308,22 +308,20 @@ extension LeafLayout on RegisterAllocation {
     for (final (i, b) in blocks.skip(1).indexed) {
       link(blocks[i], b);
     }
-    bool falls(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
-        b.end.edges.any((e) => e.block == next?.id);
     bool jumps(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
-        b.end.edges.isNotEmpty && !falls(b, next);
+        b.end.edges.isNotEmpty && (next == null || !_leads(b, next));
     final loops = _usualLoops(blocks, tree);
     // From the inside, so that an outer test can follow an inner one.
     for (final MapEntry(key: header, value: loop) in loops.reversed) {
       final test = byId[header]!, way = before[header];
-      final returns = loop.where((id) => falls(byId[id]!, test)).length;
+      final returns = loop.where((id) => _leads(byId[id]!, test)).length;
       final more = returns == 1 && tree.around(header).length > 1 ? 1 : 0;
       if (way == null || test.cold || header == fixed) continue;
       for (final id in loop) {
         final step = byId[id]!, rest = after[id];
-        if (step.cold || rest == test || !falls(step, test)) continue;
+        if (step.cold || rest == test || !_leads(step, test)) continue;
         var last = test, next = after[test.id];
-        while (next != null && next.id != fixed && falls(last, next)) {
+        while (next != null && next.id != fixed && _leads(last, next)) {
           last = loop.contains(next.id) ? test : next;
           if (last == test) break;
           next = after[last.id];
@@ -355,7 +353,7 @@ extension LeafLayout on RegisterAllocation {
     final order = [blocks.first];
     for (var b = after[blocks.first.id]; b != null; b = after[b.id]) {
       final skip = tree.around(b.id).isEmpty ? null : _skip(b, after);
-      if (skip == null || falls(order.last, b)) {
+      if (skip == null || _leads(order.last, b)) {
         order.add(b);
       } else {
         final aside = _moving(skip);
@@ -502,8 +500,10 @@ List<BasicBlock<WordOp>> _fallThrough(
           to,
     };
     if (runs.isEmpty) continue;
-    final deepest = runs.map(depth).reduce(max);
-    runs.removeWhere((to) => depth(to) < deepest);
+    if (runs.length > 1) {
+      final deepest = runs.map(depth).reduce(max);
+      runs.removeWhere((to) => depth(to) < deepest);
+    }
     var first = next;
     while (!runs.contains(first)) {
       first = after[first.id.index]!;
