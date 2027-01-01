@@ -14,6 +14,7 @@ void main() {
   test('the way that reads falls through past those that compute', _arms);
   test('a trip of a search takes one branch', _wayBack);
   test('the way out of a loop stands behind it', _wayOut);
+  test('conditional edges share their moves behind one of them', _sharedWays);
 }
 
 /// The way out of the inner loop leads on in the outer one. It comes along
@@ -200,4 +201,32 @@ void _wayOut() {
   ]);
   final order = RegisterAllocation(f, bank).layout();
   expect(order.map((block) => block.id.index).take(3), [0, 1, 3]);
+}
+
+/// Two tests leave with the same constant, and what falls through has another.
+void _sharedWays() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(Declaration(library: 'test', name: 'ways'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), ConstI64(7)), (v(3), ConstI64(9))],
+      Branch(v(0), Edge(b(3), [v(2)]), Edge(b(1))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(4), StoreWord(v(1), v(0), .word)),
+    ], Branch(v(1), Edge(b(3), [v(2)]), Edge(b(2)))),
+    BasicBlock(b(2), [], [
+      (v(5), StoreWord(v(1), v(1), .word)),
+    ], Jump(Edge(b(3), [v(3)]))),
+    BasicBlock(b(3), [v(6)], [], Return(v(6))),
+  ]);
+  final order = RegisterAllocation(f, bank).layout();
+  final [first, moves, second, last, _] = order;
+  expect([first, second, last].map((block) => block.id), [b(0), b(1), b(2)]);
+  expect(moves.definitions, isEmpty);
+  expect(moves.end.edges.single.arguments, [v(2)]);
+  for (final block in [first, second]) {
+    expect(block.end.edges.map((e) => e.block), contains(moves.id));
+  }
 }

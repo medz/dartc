@@ -10,7 +10,7 @@ import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart'
+import 'package:dartc/compiler.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart' show hexOf, sha256;
@@ -28,7 +28,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
-import 'package:dartc_sources/dartc_sources.dart' show Program;
+import 'package:dartc_sources/dartc_sources.dart'
+    show Program, StandardLibraries;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_windows/services.dart'
     show
@@ -59,6 +60,7 @@ part 'src/bindings.dart';
 part 'src/call_lines.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
+part 'src/heapless.dart';
 part 'src/interface.dart';
 part 'src/made_first.dart';
 part 'src/managed.dart';
@@ -77,6 +79,7 @@ part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/traces.dart';
+part 'src/runtime_code.dart';
 
 /// The symbols of the declarations of the program that was selected last, from
 /// which a tool tells what they are. Only code with assertions keeps them.
@@ -125,6 +128,7 @@ final class ObjectPlan({
     Model model,
     ForeignTypes foreign, [
     TopLevelFunctionElement? entry,
+    bool isRuntime = false,
   ]) => LibraryMir(
     sourcesOf(model.root),
     positionAt: program.positionAt,
@@ -140,6 +144,7 @@ final class ObjectPlan({
     tracesErrors: tracesErrors,
     hasManyHosts: isolatePerThread,
     splits: splits,
+    isRuntime: isRuntime,
   );
 
   /// Opens the functions of [program].
@@ -203,6 +208,7 @@ final class ObjectPlan({
 
   /// Reads what the entry point of [program] reaches.
   Future<void> readCommand(Program program) async {
+    _code.libraries = program.standard;
     final foreign = _ForeignTypes(target, _code._assets, program);
     final read = readShared(program.tables, (model) {
       final entry = model.entryPoint;
@@ -228,7 +234,7 @@ final class ObjectPlan({
     final root = _front.start!;
     final selected = _select([root], start: root);
     if (_front.startsIsolates && selected.values.any(_interrupts)) {
-      _pollInterrupts(selected);
+      _pollInterrupts(selected, _code._heapless);
     }
     // The functions as the front end gave them are dead now too.
     collectNext();
@@ -255,6 +261,7 @@ final class ObjectPlan({
   ///
   /// Throws [Refusal] at an export that is not supported yet.
   Future<String> readLibrary(Program program) async {
+    _code.libraries = program.standard;
     final foreign = _ForeignTypes(target, _code._assets, program);
     final (:entries, :header, :read) = readShared(program.tables, (model) {
       final (:entries, :header) = _readCInterface(
@@ -313,7 +320,7 @@ final class ObjectPlan({
     final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
     if (_front.startsIsolates && bodies.values.any(_interrupts)) {
-      _pollInterrupts(bodies);
+      _pollInterrupts(bodies, _code._heapless);
     }
     final (:turns, :threads) = _callbacks(bodies);
     _complete(bodies, roots);
@@ -340,7 +347,7 @@ final class ObjectPlan({
       .linux => CallbackThread.linuxHost,
     };
     final isolates = hasIsolates
-        ? _code._isolateLayout(layout, thread, null, isLibrary: true)
+        ? _code._isolateLayout(layout, thread, isLibrary: true)
         : null;
     final plan = _ExportPlan(
       bodies,
@@ -381,6 +388,7 @@ final class ObjectPlan({
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,
+      runtime: await _code._libraryRuntime(plan, code, heap),
     );
   }
 }

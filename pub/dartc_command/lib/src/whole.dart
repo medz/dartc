@@ -1,10 +1,11 @@
 import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show writeOutput;
 import 'package:dartc_packages/yaml.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:dartc_syntax/dartc_syntax.dart';
+
+import 'files.dart';
 
 /// Writes a library that imports all of the package in [root], and of the
 /// packages below it that belong to the same workspace, and gives its path.

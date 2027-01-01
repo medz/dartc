@@ -153,13 +153,38 @@ extension on _Lowering {
     BinaryWord(:final left, :final right) => _binary(op, left, right),
   };
 
-  /// [bytes] more than [address], if that is in an object.
-  WordOp? _nearObject(ValueId address, int? bytes) {
-    if (bytes == null || _sources[address] is! PayloadOf) return null;
-    final (object, start) = _apart(address);
-    final at = start + bytes;
-    return at == 0 ? CopyI64(object) : _offsetOf(object, at);
+  /// [more] than [value], if that is in an object or itself such a sum that
+  /// nothing else needs.
+  WordOp? _sumOfNumbers(ValueId value, int? more) {
+    if (more == null ||
+        _sources[value] is! PayloadOf && function.usesOf(value) != 1) {
+      return null;
+    }
+    final (base, start) = _apart(value);
+    final at = start + more;
+    return base == value
+        ? null
+        : at == 0
+        ? CopyI64(base)
+        : _offsetOf(base, at);
   }
+
+  /// [more] than [value], if that is near an address that an access has made.
+  WordOp? _nearFar(ValueId value, int? more) {
+    if (more == null || _far.isEmpty) return null;
+    final (base, start) = _apart(value);
+    if (_far[base] case (final known, final far)?
+        when _isNear(start + more - far, 1)) {
+      return _offsetOf(known, start + more - far);
+    }
+    return null;
+  }
+
+  /// The object that starts at [address], or [address] if none does.
+  ValueId _plain(ValueId address) => switch (_apart(address)) {
+    (final object, 0) => object,
+    _ => address,
+  };
 
   /// [base] and [sign] times [term], if nothing else needs that term, which is
   /// a value times what the index of an address can be scaled by.
@@ -173,12 +198,13 @@ extension on _Lowering {
 
   WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
     IntAdd() =>
-      _nearObject(left, _knownNumber(right)) ??
+      _nearFar(left, _knownNumber(right)) ??
+          _sumOfNumbers(left, _knownNumber(right)) ??
           _multipleMore(left, right, 1) ??
           _multipleMore(right, left, 1) ??
-          AddI64(left, right),
+          AddI64(_plain(left), _plain(right)),
     IntSubtract() =>
-      _nearObject(left, switch (_knownNumber(right)) {
+      _sumOfNumbers(left, switch (_knownNumber(right)) {
             final n? => -n,
             null => null,
           }) ??

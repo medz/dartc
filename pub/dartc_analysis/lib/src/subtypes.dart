@@ -156,11 +156,19 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
 
   /// Whether what is known of the type parameter [a] is a subtype of [b].
   bool _isBoundBelow(TypeId a, TypeKind kind, TypeId b) => switch (kind) {
-    .variable => isSubtype(_types.boundOf(_types.variableOf(a)), b),
+    .variable =>
+      !_isOwnBound(a) && isSubtype(_types.boundOf(_types.variableOf(a)), b),
     .promoted => isSubtype(_types.promotionOf(a), b),
     .bound => isSubtype(_boundOf(a), b),
     _ => false,
   };
+
+  /// Whether the bound of the type parameter [a] is `FutureOr` of itself, which
+  /// tells no more of it.
+  bool _isOwnBound(TypeId a) {
+    final bound = _types.boundOf(_types.variableOf(a));
+    return _types.kind(bound) == .futureOr && _types.partOf(bound) == a;
+  }
 
   TypeId _boundOf(TypeId a) {
     final depth = _types.depthOf(a);
@@ -178,7 +186,8 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
   /// Whether every value of [type] is an object, and none is null.
   bool isObject(TypeId type) => switch (_types.kind(type)) {
     .nullType || .dynamicType || .voidType || .nullable || .none => false,
-    .variable => isObject(_types.boundOf(_types.variableOf(type))),
+    .variable =>
+      !_isOwnBound(type) && isObject(_types.boundOf(_types.variableOf(type))),
     .bound => isObject(_boundOf(type)),
     .promoted => isObject(_types.promotionOf(type)),
     .futureOr => isObject(_types.partOf(type)),

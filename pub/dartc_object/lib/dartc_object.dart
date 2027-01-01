@@ -15,6 +15,7 @@ part 'src/frames.dart';
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';
+part 'src/packed_code.dart';
 part 'src/placement.dart';
 
 /// A `b` or `bl` at an offset in a fragment, awaiting the address of a function.
@@ -146,6 +147,18 @@ final class Fragment._(
       continues: _continues,
     );
   }
+
+  /// The function whose [packed] bytes these are. [named] gives the symbol for
+  /// each that these name.
+  factory unpack(
+    Uint8List bytes, [
+    String Function(String symbol) named = _asNamed,
+  ]) => _CodeReader(bytes).fragment(named);
+
+  static String _asNamed(String symbol) => symbol;
+
+  /// All of this in few bytes, to keep and read again on its own.
+  Uint8List get packed => (_CodeWriter()..fragment(this)).bytes;
 
   /// This function with [rest] behind it, to which its end leads. Constants
   /// behind its code keep the branch.

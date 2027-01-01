@@ -561,6 +561,9 @@ const currentIsolate = Declaration(library: 'dartc', name: 'isolate');
 /// The address of a word that all isolates share. It starts with zero.
 const sharedWord = Declaration(library: 'dartc', name: 'shared');
 
+/// Where threads wait for a word on Apple's systems, which starts with zeros.
+const waitPlaces = Declaration(library: 'dartc', name: 'waitPlaces');
+
 /// Where the modules of a split program go, what tells them for each feature,
 /// a word that who loads one holds, and the bytes that all of one build have.
 const featureSpace = Declaration(library: 'dartc', name: 'featureSpace');

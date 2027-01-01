@@ -32,6 +32,8 @@ void main() {
     }
   });
 
+  test('accesses far from an address and near each other share one', _far);
+
   test('the start of an element of two words is one scaled address', () {
     const v = ValueId.new;
     for (final (number, twice) in [
@@ -173,4 +175,33 @@ void _tables() {
     (v(1), v(2)),
   ]);
   expect(ops.whereType<LoadWord>().map((o) => o.offset), [0, 4096, 0]);
+}
+
+void _far() {
+  const v = ValueId.new, far = 1 << 20;
+  final body = MirFunction(Declaration(library: 'test', name: 'far'), [
+    BasicBlock(
+      const BlockId(0),
+      [v(0)],
+      [
+        (v(1), NullLiteral()),
+        (v(2), IntLiteral(0)),
+        for (final (i, at) in [far, far + 8, far - 8].indexed) ...[
+          (v(3 * i + 3), IntLiteral(at)),
+          (v(3 * i + 4), IntAdd(v(0), v(3 * i + 3))),
+          (
+            v(3 * i + 5),
+            WriteSpan(v(1), v(3 * i + 4), v(2), v(0), scale: 1, bytes: 8),
+          ),
+        ],
+      ],
+      Return(v(2)),
+    ),
+  ]).lower();
+  final stores = body.blocks
+      .expand((b) => b.definitions)
+      .map((d) => d.$2)
+      .whereType<StoreWord>();
+  expect(stores.map((s) => s.offset), [0, 8, -8]);
+  expect({for (final s in stores) s.address}, hasLength(1));
 }

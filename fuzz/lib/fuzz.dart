@@ -4,7 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
@@ -61,8 +61,9 @@ final class Judge(final Directory work) {
       final built = await buildExecutable(
         path,
         _libraries,
-        CompileOptions(target: _target, collectsAlways: collectsAlways),
+        CompileOptions(target: _target),
         packages: _packages,
+        collectsAlways: collectsAlways,
       );
       writeProgram(built.bytes, '$path.exe');
     } on CompileFailure catch (failure) {

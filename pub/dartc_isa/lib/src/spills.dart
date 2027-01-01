@@ -139,8 +139,9 @@ extension on RegisterAllocation {
 }
 
 /// How many values want a register at each point of a function, by kind: words,
-/// words that calls must preserve, and the same of doubles. A walk backwards
-/// through each block finds where it needs each value.
+/// words that calls must preserve, the same of doubles, and words that at least
+/// a call which changes few registers interrupts. A walk backwards through each
+/// block finds where it needs each value.
 final class _Crowds(
   final RegisterAllocation _plan,
   final Set<ValueId>? _slotRoots,
@@ -158,8 +159,9 @@ final class _Crowds(
     _plan.registers.preserved.length,
     _plan.registers.doubles.length,
     _plan.registers.preservedDoubles.length,
+    _plan._wordsLeft(),
   ];
-  static const _kinds = 4;
+  static const _kinds = 5;
 
   /// By number, the kinds of each value, a bit for each, once they are known,
   /// and the point from which the block needs it, or -1.
@@ -188,8 +190,13 @@ final class _Crowds(
         _plan._poolOf(v).isEmpty) {
       return _known;
     }
-    final kept = _plan._preserve.contains(v) ? 3 : 1;
-    return _known | (_plan.doubles.contains(v) ? kept << 2 : kept);
+    final kept = _plan._preserve.contains(v);
+    if (_plan.doubles.contains(v)) return _known | (kept ? 12 : 4);
+    return switch (_plan._warmCalls) {
+          final calls? when kept || calls.containsKey(v) => _known | 16,
+          _ => _known,
+        } |
+        (kept ? 3 : 1);
   }
 
   void _walk(BasicBlock<WordOp> block) {

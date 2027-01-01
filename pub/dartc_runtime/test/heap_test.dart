@@ -1,4 +1,4 @@
-import 'package:dartc_ir/mir.dart' show WeakFields;
+import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
 

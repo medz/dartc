@@ -4,7 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart' show LirFunction;
-import 'package:dartc_ir/ssa.dart' show CatchMark, Declaration;
+import 'package:dartc_ir/ssa.dart' show Declaration;
 import 'package:dartc_object/dartc_object.dart';
 
 import 'allocation.dart' show RegisterFile;
@@ -139,9 +139,6 @@ abstract interface class Isa() {
 
   /// The words of the registers that an entry from C saves.
   int get bankWords;
-
-  /// How the code behind a call names its handler.
-  CatchMark get catchMark;
 
   /// The bytes of the storage that code of [compile] can name, by symbol.
   Map<String, int> get storage;

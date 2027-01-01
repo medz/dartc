@@ -11,12 +11,25 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
+import 'src/heap_words.dart';
+import 'src/isolate_words.dart';
+import 'src/pool_words.dart';
+
+export 'src/heap_words.dart' show hashedPlace;
+export 'src/isolate_words.dart'
+    show
+        isolateCaught,
+        isolateMailbox,
+        isolateStackBase,
+        libraryHosts,
+        stackGuardBytes,
+        workersLeaving;
+
 part 'src/access.dart';
 part 'src/arena.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/callbacks.dart';
-part 'src/chunks.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
 part 'src/features.dart';
@@ -35,7 +48,6 @@ part 'src/overflow.dart';
 part 'src/peaks.dart';
 part 'src/pool.dart';
 part 'src/process_end.dart';
-part 'src/release.dart';
 part 'src/settling.dart';
 part 'src/shared_tracer.dart';
 part 'src/sharing.dart';
@@ -65,7 +77,7 @@ final heapServices = {
   rememberElement: 2,
   growStorage: 6,
   releaseStorage: 1,
-  _lookupFrame: 1,
+  lookupFrame: 2,
   inArena: 1,
   wordOfReference: 1,
   referenceOfWord: 1,
@@ -111,6 +123,7 @@ final libraryServices = {
   trampolines: 0,
   currentIsolate: 0,
   sharedWord: 0,
+  waitPlaces: 0,
   featureSpace: 0,
   featureTable: 0,
   featureLock: 0,

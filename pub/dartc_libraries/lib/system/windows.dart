@@ -163,6 +163,12 @@ external int _moveFile(int from, int to, int flags);
 @Native<Uint32 Function(IntPtr)>(symbol: 'GetFileAttributesW', isLeaf: true)
 external int _fileAttributes(int path);
 
+@Native<Int32 Function(IntPtr, Uint32)>(
+  symbol: 'SetFileAttributesW',
+  isLeaf: true,
+)
+external int _setFileAttributes(int path, int attributes);
+
 @Native<Uint8 Function(IntPtr, IntPtr, Uint32)>(
   symbol: 'CreateSymbolicLinkW',
   isLeaf: true,
@@ -221,6 +227,10 @@ external int _currentProcessId();
 
 @Native<Void Function(Uint32)>(symbol: 'ExitProcess')
 external void _exitProcess(int status);
+
+/// The same from any thread, also one that belongs to no isolate.
+@Native<Void Function(Uint32)>(symbol: 'ExitProcess', isLeaf: true)
+external void _exitAtOnce(int status);
 
 @Native<IntPtr Function()>(symbol: 'GetEnvironmentStringsW', isLeaf: true)
 external int _environmentStrings();

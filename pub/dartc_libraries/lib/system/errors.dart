@@ -29,8 +29,7 @@ abstract final class ErrorCode() {
 }
 
 /// The outcome of a libSystem call that returned [result].
-int _checked(int result) =>
-    result < 0 ? -loadInt32(_errorLocation().address) : result;
+int _checked(int result) => result < 0 ? -loadInt32(_errorLocation()) : result;
 
 /// The outcome of [call], which starts anew if a signal interrupts it.
 int _retried(int Function() call) {

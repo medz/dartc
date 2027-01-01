@@ -91,11 +91,14 @@ extension on _Lowering {
       case setThreadValue when threadWord != null:
         final [_, value] = call.arguments;
         return StoreWord(_add(ThreadPointer()), value, .word, threadWord!);
-      // Without a heap there is nothing that a collection could free.
-      case accountExternal when !hasHeap:
+      // Without a heap there is nothing that a collection could free, and none
+      // has ever run.
+      case accountExternal || countCollections when !hasHeap:
         return ConstI64(0);
       case integerString when _digits.containsKey(id):
         return _framedDigits(call.arguments.single, _digits[id]!);
+      case swapIsolate:
+        return SwapIsolate(call.arguments.single);
     }
     final bytes = _frames?[call.target] ?? 0;
     return _returned(
@@ -202,7 +205,9 @@ extension on _Lowering {
       final host = _shared(libraryHosts), open = _label();
       _split(Branch(host, Edge(found, [host]), Edge(open)), open, const []);
     }
-    final made = _add(CallDirect(openHost, []));
+    final made = _add(
+      CallDirect(entry.mutex == null ? openThreadHost : openHost, []),
+    );
     _split(Jump(Edge(found, [made])), found, [isolate], cold: true);
     return isolate;
   }

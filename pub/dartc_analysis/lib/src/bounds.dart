@@ -65,7 +65,7 @@ final class Bounds(final Program _program) {
     final expanded = _headers.expand(type);
     if (variance != .contravariant) {
       if (_program.algebra.subtypes.isTop(expanded)) return TypeId.never;
-    } else if (_types.kind(expanded) == .never) {
+    } else if (_program.algebra.subtypes.isBottom(expanded)) {
       return _headers.objectOrNull;
     }
     TypeId turn(TypeId part, Variance own) =>

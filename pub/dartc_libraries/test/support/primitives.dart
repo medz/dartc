@@ -455,6 +455,11 @@ int compareExchange(int address, int expected, int value) {
 }
 
 int loadShared(int address) => loadInt64(address);
+void storeShared(int address, int value) => store64(address, value);
+void moveBytes(int to, int from, int count) =>
+    throw UnsupportedError('Memory of C');
+void fillBytes(int at, int byte, int count) =>
+    throw UnsupportedError('Memory of C');
 
 bool makesTypes() => true;
 bool hasGenericFunctions() => true;
@@ -479,12 +484,15 @@ int callFunction(
 ]) => throw UnsupportedError('Code of C');
 int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
+int codeForSignals<T extends Function>(Function function) =>
+    throw UnsupportedError('Code of the compiler');
 int signalReturn() => throw UnsupportedError('Code of the compiler');
 int currentIsolate() => 0;
 bool endsEarly() => false;
 bool interrupts() => false;
 int sharedWord() => _shared.address;
 final _shared = _allocate(9, 8);
+int waitPlaces() => throw UnsupportedError('Code of the compiler');
 int trampolines() => throw UnsupportedError('Code of the compiler');
 int featureSpace() => 0;
 int featureTable() => 0;

@@ -73,16 +73,9 @@ extension on _Codegen {
 
   IsolateLayout _isolateLayout(
     _Bindings bindings,
-    CallbackThread thread,
-    int? threadWord, {
+    CallbackThread thread, {
     bool isLibrary = false,
-  }) => IsolateLayout(
-    bindings.length,
-    hasTemplate: bindings.template != null,
-    host: thread,
-    threadWord: threadWord,
-    isLibrary: isLibrary,
-  );
+  }) => IsolateLayout(bindings.length, host: thread, isLibrary: isLibrary);
 
   _AssetImage _emitAssets(_CompiledCode code, AssetDemands? demands) =>
       _assets.emit(
@@ -120,9 +113,7 @@ extension on _Codegen {
     final bindings = _bindingLayout(bodies.values);
     final thread = _callbackThread(bodies.values);
     final threadWord = _threadWord(bodies.values);
-    final isolates = hasIsolates
-        ? _isolateLayout(bindings, thread, threadWord)
-        : null;
+    final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
     final lineBytes = _lineBytes(bodies.values);
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
     final grants = simplifies && !collectsAlways && isolates == null;
@@ -165,6 +156,12 @@ extension on _Codegen {
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
       tracers: _tracers(hasIsolates: isolates != null),
+      runtime: await _runtimeFor(
+        thread == .linuxHost ? .hostedCommand : .command,
+        code,
+        heap,
+        isolates,
+      ),
     );
     final (closed, entry) = _started(object, target, main, arguments);
     return linkNativeExecutable(

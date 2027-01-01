@@ -6,21 +6,6 @@ extension on WordBlock {
 
   /// Where the largest arena so far ended.
   ValueId former(ValueId heap) => sum(read(heap, _start), read(heap, _largest));
-
-  /// What may still be used before the next collection, if the grant from
-  /// [cursor] to [limit] is given back.
-  ValueId unspent(
-    ValueId heap,
-    ValueId start,
-    ValueId end,
-    ValueId cursor,
-    ValueId limit,
-  ) {
-    final kept = sum(read(heap, _old), read(heap, _idle));
-    final gone = sum(kept, read(heap, _spent));
-    final grant = distance(cursor, limit);
-    return sum(distance(gone, distance(start, end)), grant);
-  }
 }
 
 extension on _Settling {
@@ -44,8 +29,8 @@ extension on _Settling {
     final needs = f.block(2), full = f.block(), calm = f.block();
     final settled = f.block(), fewer = f.block(), stay = f.block();
     final next = f.block(2);
-    final used = b.distance(b.read(heap, _idle), current);
-    final granted = b.sum(b.read(heap, _granted), b.read(heap, _spent));
+    final used = b.distance(b.read(heap, heapIdle), current);
+    final granted = b.grantedSoFar(heap);
     b.write(heap, _granted, granted);
     final largest = b.larger(b.read(heap, _largest), current);
     b.write(heap, _largest, largest);
@@ -101,92 +86,9 @@ extension on _Settling {
     needs.jump(next, needs.parameters);
     final [share, given] = next.parameters;
     final bytes = next.larger(current, share);
-    next.write(heap, _idle, next.distance(share, bytes));
+    next.write(heap, heapIdle, next.distance(share, bytes));
     return (next, bytes, given);
   }
-}
-
-/// Goes to [next] after the whole chunks between [p] and [q], two ends of a
-/// span, went back to the system if [gives] says so.
-void _giveSpan(
-  WordBuilder f,
-  WordBlock b,
-  PageServices pages,
-  ValueId gives,
-  ValueId p,
-  ValueId q,
-  Edge next,
-) {
-  final give = f.block();
-  // The links of the index are at the start of a span. A chunk is a multiple of
-  // the pages of every system.
-  final from = b.start(b.offset(p, _chunk + 23));
-  final bytes = b.distance(from, b.start(q));
-  final some = b.less(b.number(0), bytes);
-  b.fork(b.choose(some, gives, b.number(0)), give.edge(), next);
-  _discard(give, pages, from, bytes);
-  give.end = Jump(next);
-}
-
-/// Indexes the wide spans after a collection. What follows the last mark
-/// becomes the grant, however little it is, where growth can extend it in
-/// place. No other span reaches into it.
-LirFunction _gather(
-  PageServices pages,
-  HeapSpace space, {
-  required bool moves,
-}) {
-  final f = WordBuilder(_gatherSpans), b = f.block(1), done = f.block(1);
-  final gives = b.parameters.single, tail = done.parameters.single;
-  final heap = b.data(heapState);
-  final start = b.read(heap, _start), end = b.read(heap, _end);
-  if (moves) {
-    b.jump(done, [
-      b.call(_walkSpans, [start, end, gives]),
-    ]);
-  } else {
-    _walkFree(
-      f,
-      b,
-      pages,
-      space,
-      start: start,
-      end: end,
-      gives: gives,
-      done: done,
-    );
-  }
-  done.write(heap, moves ? _lastMark : _tail, tail);
-  _endSooner(f, done, pages, heap, start, end, tail);
-  return f.finish();
-}
-
-/// Makes what follows [tail] the grant and returns. The arena ends sooner if
-/// there is nothing where the program does without.
-void _endSooner(
-  WordBuilder f,
-  WordBlock b,
-  PageServices pages,
-  ValueId heap,
-  ValueId start,
-  ValueId end,
-  ValueId tail,
-) {
-  final ended = f.block(), shorter = f.block();
-  final size = b.distance(start, end), idle = b.read(heap, _idle);
-  final used = b.larger(
-    b.chunks(b.distance(start, tail)),
-    b.distance(idle, size),
-  );
-  final least = b.sum(start, used);
-  b.renew(heap, tail, least);
-  final less = b.distance(used, size);
-  b.branch(less, shorter, ended);
-  shorter.write(heap, _idle, shorter.distance(less, idle));
-  shorter.write(heap, _end, least);
-  _discard(shorter, pages, least, less);
-  shorter.jump(ended);
-  ended.end = Return(ended.number(0));
 }
 
 /// Gives the memory of whole pages back. What they hold after that can be zeros

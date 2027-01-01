@@ -1,0 +1,31 @@
+Symbol("draw") [] {Symbol("filled"): null} []
+Symbol("move") [null] {} []
+Symbol("draw") [] {Symbol("filled"): null} []
+Symbol("move") [3] {} []
+Symbol("same") [5] {} [int]
+5
+Symbol("later") [3] {} []
+9
+Symbol("same") [6] {} [int]
+6
+true
+no bool
+no value
+no value
+no value
+no value
+no value
+Symbol("move") [null] {} []
+Symbol("draw") [] {Symbol("filled"): null} []
+false
+true
+false
+5
+5
+not here
+no such name
+no such name
+refused
+refused
+refused
+empty

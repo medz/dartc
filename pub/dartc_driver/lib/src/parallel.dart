@@ -3,8 +3,7 @@ part of '../dartc_driver.dart';
 // A pair can save at most the time spent on its shorter side. Allow 50 µs
 // for create through join at up to five loop iterations per ns. See
 // bench/parallel.md for the native crossover measurements.
-const _launchNanos = 50 * 1000;
-const _threadCost = _launchNanos * 5;
+const _threadCost = 50 * 1000 * 5;
 const _transferBytes = 2 * 1024 * 1024;
 
 // A helper thread has a small stack. Only a task whose calls fit in this
@@ -17,18 +16,11 @@ extension _NativeThreads on _Codegen {
   /// Whether threads can share work, which only makes programs fast.
   bool get _shares => simplifies && threads != 1;
 
-  List<LirFunction> _threadRuntime({
-    required bool persistent,
-    required bool hasIsolates,
-  }) => threadServices(
-    host: _host,
-    symbol: _serviceSymbol,
-    persistent: persistent,
-    reservedBytes: hasIsolates ? 2 * _taskStackBytes : 0,
-    maximum: threads == null ? null : threads! - 1,
-    // A slow start stops further expansion for this batch.
-    launchNanos: 5 * _launchNanos,
-  );
+  List<LirFunction> _threadRuntime({required bool hasIsolates}) =>
+      threadServices(
+        reservedBytes: hasIsolates ? 2 * _taskStackBytes : 0,
+        maximum: threads == null ? null : threads! - 1,
+      );
 
   /// What a collection needs to share its work.
   MarkingThreads? _tracers({required bool hasIsolates}) => _shares
@@ -88,21 +80,24 @@ extension _NativeThreads on _Codegen {
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
       maxValues: _maxInlined,
+      alone: _heapless,
     ).schedule(bodies, work);
 
-    final onThreads = work.keys.toSet();
+    final onThreads = {...work.keys, ..._heapless};
     final transfers =
-        persistent && bodies.values.any((b) => _moves(b, entries.isNotEmpty));
+        persistent &&
+        bodies.values.any(
+          (b) =>
+              !_heapless.contains(b.declaration) &&
+              _moves(b, entries.isNotEmpty),
+        );
     if (entries.isEmpty && !transfers) {
       return (bodies, const [], onThreads, false);
     }
     for (final MapEntry(key: id, value: body) in scheduled.entries) {
       _signatures?[id] = body.parameters.length;
     }
-    final runtime = _threadRuntime(
-      persistent: persistent,
-      hasIsolates: hasIsolates,
-    );
+    final runtime = _threadRuntime(hasIsolates: hasIsolates);
     if (entries.keys.any(ranges.containsKey)) {
       _dropBypassed(scheduled, ranges, [
         ...roots,
@@ -137,10 +132,7 @@ extension _NativeThreads on _Codegen {
     bool hasIsolates,
   ) {
     libraries.addAll(_workerImports(false, persistent));
-    final runtime = _threadRuntime(
-      persistent: persistent,
-      hasIsolates: hasIsolates,
-    );
+    final runtime = _threadRuntime(hasIsolates: hasIsolates);
     return _threadCode(const {}, const {}, false, runtime);
   }
 
@@ -168,7 +160,7 @@ extension _NativeThreads on _Codegen {
       ...runtime,
     ];
     if (_signatures case final signatures?) {
-      signatures.addAll(threadImports(_host));
+      signatures.addAll({...threadImports(_host), processors: 0});
       if (transfers) signatures[moveBytes] = 3;
       for (final fn in services) {
         signatures[fn.declaration] = fn.parameters.length;

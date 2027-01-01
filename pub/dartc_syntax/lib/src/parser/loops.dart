@@ -68,6 +68,9 @@ extension on Parser {
     if (_ahead() != .inWord) {
       return _annotate(_variables(start, modifiers, type), annotations);
     }
+    // Each value of the loop is one that the variable gets at run time.
+    // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18552-L18564)
+    if (modifiers.has(.isConst)) _fail("a loop variable can't be const", start);
     final parts = _tree.addRecord(modifiers.bits, type.index), place = _place;
     final name = _name();
     final node = _tree.add(.loopVariable, place, parts.index, name.index);

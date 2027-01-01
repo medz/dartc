@@ -1,0 +1,7 @@
+{
+  "why": "A count of the collections that have run is zero in a program without a heap. The build failed without that, for want of a function of the collector. The programs that the gate measures are the same.",
+  "fixes": "#1089",
+  "bytes": {
+    "dartc": 56
+  }
+}

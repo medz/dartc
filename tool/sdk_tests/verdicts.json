@@ -287,6 +287,1250 @@
     "reason": "A file URI without a path is none, and nothing says which path to add.",
     "basis": "https://www.rfc-editor.org/rfc/rfc8089#section-2"
   },
+  "language/async/await_user_defined_future_soundness_test": {
+    "digest": "3e2e28d8a1f50e4d",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The future calls the function given to `then` through a cast that lies about its type. What that does is not specified, only that `await` gives a value of the type of the future.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16880-L16905"
+  },
+  "language/async_star/yield_star_downwards_inference_test": {
+    "digest": "bd955fdbb29ccc36",
+    "failures": [
+      "refused: no member 'checkThisIsA' on Stream<Object?>"
+    ],
+    "verdict": "detail",
+    "reason": "No clause gives the context of the operand of `yield*` in a body without a declared element type.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L285-L297"
+  },
+  "language/bool/has_environment_not_new_test": {
+    "digest": "bb5d1962cf86349a",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "`bool.hasEnvironment` is documented to work with `const` only.",
+    "basis": "https://api.dart.dev/dart-core/bool/bool.hasEnvironment.html"
+  },
+  "language/call/evaluation_order_test": {
+    "digest": "b9edcb3d97b0b7ce",
+    "failures": [
+      "Expect.equals(expected: <AG>, actual: <GA>, 'Instance getter on A') fails."
+    ],
+    "verdict": "upstream",
+    "reason": "A getter that is called is invoked before the arguments are evaluated.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14592-L14602"
+  },
+  "language/call/method_as_cast_legacy_test/06": {
+    "digest": "f495c5c82c0b7f8b",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/class_modifiers/trans_legacy/legacy_superdeclaration_test": {
+    "digest": "7047e5a01d5b0004",
+    "failures": [
+      "refused: class is not a mixin"
+    ],
+    "verdict": "absent",
+    "reason": "The library that it imports is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/closure/closure4_test": {
+    "digest": "6d006af69deecdbb",
+    "failures": [
+      "refused: return type depends on itself"
+    ],
+    "verdict": "upstream",
+    "reason": "A local function has no return type while its own is inferred from its body, so a use of the result there fails.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L381-L386"
+  },
+  "language/closure/closure5_test": {
+    "digest": "d52b885d276018f0",
+    "failures": [
+      "refused: return type depends on itself"
+    ],
+    "verdict": "upstream",
+    "reason": "A local function has no return type while its own is inferred from its body, so a use of the result there fails.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L381-L386"
+  },
+  "language/closure/self_reference_test": {
+    "digest": "cad23069c8d4b776",
+    "failures": [
+      "refused: return type depends on itself"
+    ],
+    "verdict": "upstream",
+    "reason": "A local function has no return type while its own is inferred from its body, so a use of the result there fails.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L381-L386"
+  },
+  "language/const/map_hashcode_override2_legacy_test": {
+    "digest": "d3c184a868f786a8",
+    "failures": [
+      "refused: a constant key or element cannot have its own '==' or 'hashCode'"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/map_hashcode_override2_test": {
+    "digest": "f72d84e2ca009702",
+    "failures": [
+      "refused: a constant key or element cannot have its own '==' or 'hashCode'"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/map_hashcode_override_legacy_test": {
+    "digest": "4ec71404d86b9d90",
+    "failures": [
+      "refused: a constant key or element cannot have its own '==' or 'hashCode'"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/map_hashcode_override_test": {
+    "digest": "3e1e6e1c336b233c",
+    "failures": [
+      "refused: a constant key or element cannot have its own '==' or 'hashCode'"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/set_hashcode_override2_legacy_test": {
+    "digest": "88c28a5902d40a08",
+    "failures": [
+      "refused: a constant key or element cannot have its own '==' or 'hashCode'"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/set_hashcode_override2_test": {
+    "digest": "cf4e8164cedfcc6a",
+    "failures": [
+      "refused: a constant key or element cannot have its own '==' or 'hashCode'"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/switch2_legacy_test": {
+    "digest": "7b2f90f9fb9debf1",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/const/switch2_test": {
+    "digest": "0c52f03439c333c3",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/covariant/callable_class_field_getter_test": {
+    "digest": "c6f78320a76309d1",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "A value whose type uses the type parameter where it is not covariant is checked where it is used as a function, not where it is read. No clause asks for a check of the read itself.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2601-L2625"
+  },
+  "language/covariant/subtyping_test": {
+    "digest": "d0e73b5ec720a931",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "A value whose type uses the type parameter where it is not covariant is checked where it is used as a function, not where it is read. No clause asks for a check of the read itself.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2601-L2625"
+  },
+  "language/dot_shorthands/private/private_class_error_test": {
+    "digest": "a982b4c98ca3988e",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "upstream",
+    "reason": "A shorthand means the declaration of its context type, also if the library has no name for that.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L154-L157"
+  },
+  "language/dot_shorthands/private/private_enum_error_test": {
+    "digest": "e4bb233f458e7c84",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "upstream",
+    "reason": "A shorthand means the declaration of its context type, also if the library has no name for that.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L154-L157"
+  },
+  "language/dot_shorthands/private/private_extension_type_error_test": {
+    "digest": "dc5bf299bda49b15",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "upstream",
+    "reason": "A shorthand means the declaration of its context type, also if the library has no name for that.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L154-L157"
+  },
+  "language/dot_shorthands/private/private_mixin_error_test": {
+    "digest": "219e1b7c01b5afc6",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "upstream",
+    "reason": "A shorthand means the declaration of its context type, also if the library has no name for that.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L154-L157"
+  },
+  "language/dot_shorthands/simple/null_aware_element_test": {
+    "digest": "d052faee49feac8e",
+    "failures": [
+      "refused: expected an expression"
+    ],
+    "verdict": "upstream",
+    "reason": "`?.` is a single token, so `?.id` is not a null-aware element with a shorthand.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L123-L127"
+  },
+  "language/enum/initialization_near_stack_overflow_test": {
+    "digest": "de4f75ea4fe53470",
+    "failures": [
+      "exit 1"
+    ],
+    "verdict": "detail",
+    "reason": "How deep a program can recurse is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackOverflowError-class.html"
+  },
+  "language/exception/nested_catch_rethrow_test": {
+    "digest": "e5b28b2430bce83a",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. A frame of dartc is a name, and small functions are inlined.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "language/exception/sync_throw_ref_test": {
+    "digest": "e9808196cc8b4bf5",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. A frame of dartc is a name, and small functions are inlined.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "language/function/local3_test": {
+    "digest": "27a35f88e9e0a982",
+    "failures": [
+      "Expect.equals(expected: <true>, actual: <false>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of a function is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Object/toString.html"
+  },
+  "language/function/local_function_test": {
+    "digest": "ac70a717df9a1641",
+    "failures": [
+      "refused: no member 'call' on Object"
+    ],
+    "verdict": "upstream",
+    "reason": "An assignment promotes a variable to a type that it was tested for before, here too.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L578-L648"
+  },
+  "language/generic/function_bounds_test/02": {
+    "digest": "8486f56e0d167844",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of a type is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Type-class.html"
+  },
+  "language/generic/function_dcall_test/01": {
+    "digest": "728a1bb9a726f510",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of a type is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Type-class.html"
+  },
+  "language/generic/generic_function_type_argument_test": {
+    "digest": "76a7e0f303f43419",
+    "failures": [
+      "refused: expected T, found A Function<A>(A)"
+    ],
+    "verdict": "upstream",
+    "reason": "The method `call` of a value has the function type itself, not the type parameter that extends it.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22493-L22494"
+  },
+  "language/getter/closure_execution_order_test": {
+    "digest": "bf9698e55203ab6c",
+    "failures": [
+      "1 tests failed."
+    ],
+    "verdict": "upstream",
+    "reason": "A getter that is called is invoked before the arguments are evaluated.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14592-L14602"
+  },
+  "language/if_null/if_null_with_dynamic_context_test": {
+    "digest": "2de09b1bb8a6be72",
+    "failures": [
+      "refused: type argument List<int> Function(List<int>) does not match its bound List<dynamic> Function(List<dynamic>)"
+    ],
+    "verdict": "upstream",
+    "reason": "The context of the second operand of `??` is that of the whole expression, which is `dynamic` here.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1563-L1567"
+  },
+  "language/inference_update_1/write_capture_deferral_disabled_test": {
+    "digest": "a7b7db04477dfe0c",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.17, whose rules dartc does not have."
+  },
+  "language/inference_update_2/cascaded_field_promotion_null_aware_test": {
+    "digest": "ae49a007e1ca64a0",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Object? Function(Object?)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/cascaded_field_promotion_test": {
+    "digest": "455bff4d62c32077",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound Object? Function(Object?)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/cascaded_field_promotion_unnecessary_null_aware_error_test": {
+    "digest": "5a1ecaccfcbdfb75",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound Object? Function(Object?)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/cascaded_field_promotion_unstable_target_test": {
+    "digest": "3048ba013ea678b4",
+    "failures": [
+      "refused: type argument E Function(E) does not match its bound E? Function(E?)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/field_promotion_and_object_pattern_test": {
+    "digest": "a0ed601fa4a9bd3e",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/scrutinee_promotion_if_case_test": {
+    "digest": "129452776322b33e",
+    "failures": [
+      "refused: type argument (int,) Function((int,)) does not match its bound (Object?,) Function((Object?,))"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/scrutinee_promotion_switch_test": {
+    "digest": "e8ddfbe95e8c4c0c",
+    "failures": [
+      "refused: type argument (Object, Object?) Function((Object, Object?)) does not match its bound (Object?, Object?) Function((Object?, Object?))"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/super_this_distinction_generic_test": {
+    "digest": "c30365fec47ab71d",
+    "failures": [
+      "refused: type argument T? Function(T?) does not match its bound T Function(T)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_2/super_this_distinction_test": {
+    "digest": "f880b1ca7298abac",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "detail",
+    "reason": "The promotion of fields in cascades, by patterns and through `super` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/inference_update_3/conditional_expression_disabled_test": {
+    "digest": "425cf894703b565b",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_explicit_extension_index_expression_disabled_test": {
+    "digest": "49cc4d89a12b91e4",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_explicit_extension_null_aware_index_expression_disabled_test": {
+    "digest": "9ce7888619f8a542",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Iterable<num>? Function(Iterable<num>?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_explicit_extension_null_aware_property_disabled_test": {
+    "digest": "c59902aeaf514203",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Iterable<num>? Function(Iterable<num>?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_explicit_extension_property_disabled_test": {
+    "digest": "68237185e90334d8",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_explicit_extension_this_property_disabled_test": {
+    "digest": "651d0d43d7bf478a",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_explicit_this_property_disabled_test": {
+    "digest": "9ec6445c9d3958e1",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_extension_explicit_this_property_disabled_test": {
+    "digest": "95164427e6cb2017",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_extension_implicit_this_property_disabled_test": {
+    "digest": "082e33ceace7dc31",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_extension_index_expression_disabled_test": {
+    "digest": "dc1b874b35659ec9",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_extension_null_aware_index_expression_disabled_test": {
+    "digest": "b13184ab93d04151",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Iterable<num>? Function(Iterable<num>?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_extension_null_aware_property_disabled_test": {
+    "digest": "81bbf1389d02a338",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Iterable<num>? Function(Iterable<num>?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_extension_property_disabled_test": {
+    "digest": "8886d20d998eef7a",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_implicit_this_property_disabled_test": {
+    "digest": "ddd50ec2351305ed",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_index_expression_disabled_test": {
+    "digest": "03e9de7ad27dbf03",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_local_disabled_test": {
+    "digest": "e7221fc03b9f1775",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_null_aware_index_expression_disabled_test": {
+    "digest": "22b4f1ba3dd08b91",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Iterable<num>? Function(Iterable<num>?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_null_aware_property_disabled_test": {
+    "digest": "e5b2ee76aa65f3b4",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Iterable<num>? Function(Iterable<num>?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_property_disabled_test": {
+    "digest": "776deeb93d214cb6",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_static_property_disabled_test": {
+    "digest": "bebc3e12917afb5b",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_super_index_expression_disabled_test": {
+    "digest": "711ec1c566e4eff2",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_super_property_disabled_test": {
+    "digest": "3015bd8bedbdc5ab",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_this_index_expression_disabled_test": {
+    "digest": "83980da5ebf11421",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_assignment_top_level_property_disabled_test": {
+    "digest": "20f398da51f33c5f",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/if_null_disabled_test": {
+    "digest": "1ffdd969bbed913d",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_update_3/switch_expression_disabled_test": {
+    "digest": "8e831055eb72a0a2",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound Iterable<num> Function(Iterable<num>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.3, whose rules dartc does not have."
+  },
+  "language/inference_using_bounds/restricting_choices_using_bounds_test": {
+    "digest": "e6bf9a8fdac93f47",
+    "failures": [
+      "refused: type argument Null does not match its bound num"
+    ],
+    "verdict": "upstream",
+    "reason": "A `Null` argument for a parameter `T?` constrains `T` to be a supertype of `Null` first.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L901-L910"
+  },
+  "language/is/is_never_does_not_promote_error_test": {
+    "digest": "8e8ad60fa916330d",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "upstream",
+    "reason": "A test for `Never` promotes to it as a test for any other type does.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L790-L798"
+  },
+  "language/list/list_test": {
+    "digest": "b24068e97a901e23",
+    "failures": [
+      "No memory for the heap."
+    ],
+    "verdict": "detail",
+    "reason": "How large a list can be is not specified. The test asks for more memory than there is.",
+    "basis": "https://api.dart.dev/dart-core/OutOfMemoryError-class.html"
+  },
+  "language/method/external_effect_test": {
+    "digest": "739fea451bdb001d",
+    "failures": [
+      "NoSuchMethodError"
+    ],
+    "verdict": "absent",
+    "reason": "The pragma `external-effect` is for the Dart VM.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
+  "language/nnbd/flow_analysis/local_boolean_implicitly_typed_test": {
+    "digest": "e9c5affc119948d9",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.13, whose rules dartc does not have."
+  },
+  "language/nnbd/flow_analysis/local_boolean_try_finally_test": {
+    "digest": "81b428985412b175",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "What a condition kept in a variable tells about others after an assignment or a `finally` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L490-L495"
+  },
+  "language/nnbd/flow_analysis/local_boolean_undefeated_by_assignment_test": {
+    "digest": "5f236e2d14aeee46",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "What a condition kept in a variable tells about others after an assignment or a `finally` is not specified.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L490-L495"
+  },
+  "language/nnbd/flow_analysis/unreachable_via_expr_property_test": {
+    "digest": "0fbc46779153cce3",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "upstream",
+    "reason": "A test for `Never` or null that can only have one result leaves both branches reachable if what is tested cannot be promoted.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L658-L677"
+  },
+  "language/nnbd/flow_analysis/unreachable_via_never_test": {
+    "digest": "e35a0ba09f3da8c7",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "upstream",
+    "reason": "A test for `Never` or null that can only have one result leaves both branches reachable if what is tested cannot be promoted.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L658-L677"
+  },
+  "language/nnbd/flow_analysis/unreachable_via_this_property_test": {
+    "digest": "c7bf698ba34fa0ed",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.1, whose rules dartc does not have."
+  },
+  "language/nnbd/flow_analysis/unreachable_via_this_test": {
+    "digest": "9e01c8544fea98e2",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "upstream",
+    "reason": "A test for `Never` or null that can only have one result leaves both branches reachable if what is tested cannot be promoted.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L658-L677"
+  },
+  "language/nnbd/flow_analysis/unreachable_via_variable_property_test": {
+    "digest": "36f2360a502b8e26",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.1, whose rules dartc does not have."
+  },
+  "language/nnbd/syntax/late_modifier_runtime_error_test": {
+    "digest": "a4f53c73c63ad0e1",
+    "failures": [
+      "Expect.throws: Unexpected 'Instance of 'Error''"
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "language/no_such_method/no_such_method_non_nullable_optional_test": {
+    "digest": "b3e6042841b5cde1",
+    "failures": [
+      "Expect.type(Invocation Interface.foo({bool arg}) is void Function({bool? arg})) fails on Invocation Interface.foo({bool arg})"
+    ],
+    "verdict": "upstream",
+    "reason": "A forwarder has the signature of the interface.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3482-L3485"
+  },
+  "language/null_aware_elements/flow_analysis_test": {
+    "digest": "4af1a634e5b3d4e6",
+    "failures": [
+      "refused: type argument num Function(num) does not match its bound int Function(int)"
+    ],
+    "verdict": "detail",
+    "reason": "That the value of a null-aware access or element runs if its operand cannot be null is not specified to matter for flow analysis.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/patterns/exhaustiveness/restrictive_cast_pattern_3_2_test": {
+    "digest": "f0f404c7da03aed6",
+    "failures": [
+      "refused: cases do not cover all values"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.2, whose rules dartc does not have."
+  },
+  "language/patterns/exhaustiveness/sealed_cast_3_2_test": {
+    "digest": "08b1276c99070828",
+    "failures": [
+      "refused: cases do not cover all values"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.2, whose rules dartc does not have."
+  },
+  "language/patterns/exhaustiveness/unsound_cast_3_2_test": {
+    "digest": "92af1c265baaf20b",
+    "failures": [
+      "refused: cases do not cover all values"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.2, whose rules dartc does not have."
+  },
+  "language/patterns/flow_analysis/boolean_condition_test": {
+    "digest": "f8667468d6cb2044",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/cast_pattern_error_test": {
+    "digest": "1c546b66eb3ed4e8",
+    "failures": [
+      "refused: type argument (int,) Function((int,)) does not match its bound (num,) Function((num,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/list_pattern_error_test": {
+    "digest": "e8113c065242a1a0",
+    "failures": [
+      "refused: type argument (List<num>,) Function((List<num>,)) does not match its bound (Iterable<Object>,) Function((Iterable<Object>,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/logical_and_pattern_error_test": {
+    "digest": "9144f2d5890cb118",
+    "failures": [
+      "refused: type argument (int,) Function((int,)) does not match its bound (Object,) Function((Object,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/logical_or_pattern_error_test": {
+    "digest": "94d91eb043d51900",
+    "failures": [
+      "refused: type argument (num,) Function((num,)) does not match its bound (Object,) Function((Object,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/map_pattern_error_test": {
+    "digest": "62298a9fd6013ef0",
+    "failures": [
+      "refused: type argument (Map<int?, num>,) Function((Map<int?, num>,)) does not match its bound (Map<num?, Object>?,) Function((Map<num?, Object>?,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/null_assert_pattern_error_test": {
+    "digest": "5f829151feaa781a",
+    "failures": [
+      "refused: type argument Object? Function(Object?) does not match its bound Object Function(Object)"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/null_check_pattern_error_test": {
+    "digest": "2d10d92ac86e1be1",
+    "failures": [
+      "refused: type argument (int,) Function((int,)) does not match its bound (int?,) Function((int?,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/object_pattern_error_test": {
+    "digest": "8413d2fddfbffad8",
+    "failures": [
+      "refused: type argument (int,) Function((int,)) does not match its bound (num,) Function((num,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/record_pattern_error_test": {
+    "digest": "ddde63e3c1a92d0b",
+    "failures": [
+      "refused: type argument (int, String) Function((int, String)) does not match its bound (Object?, Object?) Function((Object?, Object?))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/relational_pattern_error_test": {
+    "digest": "7cc9376cc33e394a",
+    "failures": [
+      "refused: type argument (Object,) Function((Object,)) does not match its bound (Object?,) Function((Object?,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/switch_statement_error_test": {
+    "digest": "4eaeb35d564b731c",
+    "failures": [
+      "refused: type argument String Function(String) does not match its bound String? Function(String?)"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/variable_pattern_error_test": {
+    "digest": "2da36432a891a9c7",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/flow_analysis/wildcard_pattern_error_test": {
+    "digest": "3a434f559c095c74",
+    "failures": [
+      "refused: type argument (int,) Function((int,)) does not match its bound (num,) Function((num,))"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/patterns/issue52409_test": {
+    "digest": "bb9522afc66674d7",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "How patterns promote variables that exist is left open.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2473-L2476"
+  },
+  "language/private/method_tearoff_test": {
+    "digest": "9ef6cffcedfb7b12",
+    "failures": [
+      "Expect.equals(expected: <() => void>, actual: <void Function()>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of a type is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Type-class.html"
+  },
+  "language/primary_constructors/header/parameter_scope_pre_feature_test": {
+    "digest": "b94d7c9c918495cf",
+    "failures": [
+      "refused: 'int' is not a type"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.10, whose rules dartc does not have."
+  },
+  "language/promotion_chain_intersection_join/legacy_test": {
+    "digest": "953bd3b6e5bdba3d",
+    "failures": [
+      "refused: type argument A Function(A) does not match its bound D Function(D)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.13, whose rules dartc does not have."
+  },
+  "language/regress/regress22780_test/01": {
+    "digest": "f7344b83527b5483",
+    "failures": [
+      "refused: return type depends on itself"
+    ],
+    "verdict": "upstream",
+    "reason": "A local function has no return type while its own is inferred from its body, so a use of the result there fails.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L381-L386"
+  },
+  "language/regress/regress31436_test": {
+    "digest": "9e39c7b97429760d",
+    "failures": [
+      "Expect.isFalse(true) fails."
+    ],
+    "verdict": "upstream",
+    "reason": "An assignment promotes a variable to a type that it was tested for before, here too.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L578-L648"
+  },
+  "language/regress/regress34034_test": {
+    "digest": "1bca786ac0da8854",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of a type is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Type-class.html"
+  },
+  "language/sound_flow_analysis/full_demotion_disabled_test": {
+    "digest": "7a45fcbd834b5254",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound num Function(num)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/null_aware_field_access_disabled_test": {
+    "digest": "f37ce95cddfbb0e2",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/null_aware_field_access_test": {
+    "digest": "7be4b53fff3c6ab3",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "That the value of a null-aware access or element runs if its operand cannot be null is not specified to matter for flow analysis.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/sound_flow_analysis/null_aware_map_entry_test": {
+    "digest": "e74d3ec2d7a24155",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "detail",
+    "reason": "That the value of a null-aware access or element runs if its operand cannot be null is not specified to matter for flow analysis.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L873-L877"
+  },
+  "language/sound_flow_analysis/pattern_matching_non_nullable_disabled_test": {
+    "digest": "bd41d47e468a3b0a",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/pattern_not_matching_non_nullable_test": {
+    "digest": "af885232459d21b5",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "upstream",
+    "reason": "Comparisons with values that cannot be equal, and tests of values whose type settles them, leave both branches reachable.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L764-L799"
+  },
+  "language/sound_flow_analysis/pattern_not_matching_null_disabled_test": {
+    "digest": "6e28919ba014d1b6",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/proper_subtypes_disabled_test": {
+    "digest": "1182a1f7fce41304",
+    "failures": [
+      "refused: no member 'abs' on Object?"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/proper_subtypes_test": {
+    "digest": "cb68bb5013cd8e1d",
+    "failures": [
+      "refused: type argument List<Object> Function(List<Object>) does not match its bound List<dynamic> Function(List<dynamic>)"
+    ],
+    "verdict": "upstream",
+    "reason": "Promotions that follow others are kept if the new type is a subtype of the last one, also if that is a subtype of it.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L430-L442"
+  },
+  "language/sound_flow_analysis/trivially_satisfied_type_check_disabled_test": {
+    "digest": "37d752936e300128",
+    "failures": [
+      "refused: type argument List<int> Function(List<int>) does not match its bound List<Never> Function(List<Never>)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/trivially_satisfied_type_check_test": {
+    "digest": "65e8aff49d96405b",
+    "failures": [
+      "refused: type argument List<int> Function(List<int>) does not match its bound List<Never> Function(List<Never>)"
+    ],
+    "verdict": "upstream",
+    "reason": "Comparisons with values that cannot be equal, and tests of values whose type settles them, leave both branches reachable.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L764-L799"
+  },
+  "language/sound_flow_analysis/try_finally_layering_disabled_test": {
+    "digest": "321b94a268314a63",
+    "failures": [
+      "refused: type argument Object Function(Object) does not match its bound num Function(num)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 3.8, whose rules dartc does not have."
+  },
+  "language/sound_flow_analysis/type_tests_test": {
+    "digest": "b8caca44160c5541",
+    "failures": [
+      "refused: type argument int Function(int) does not match its bound int? Function(int?)"
+    ],
+    "verdict": "upstream",
+    "reason": "Comparisons with values that cannot be equal, and tests of values whose type settles them, leave both branches reachable.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L764-L799"
+  },
+  "language/stack_trace/full1_test": {
+    "digest": "3af59084d608e003",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. A frame of dartc is a name, and small functions are inlined.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "language/stack_trace/full2_test": {
+    "digest": "9507e8d64a9bc363",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. A frame of dartc is a name, and small functions are inlined.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "language/stack_trace/full3_test": {
+    "digest": "8c21d8cf2d33a598",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. A frame of dartc is a name, and small functions are inlined.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "language/stack_trace/stack_trace_test": {
+    "digest": "59292250e41a61a1",
+    "failures": [
+      "Expect.contains('issue12940', '#0 main\\n') fails"
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified. A frame of dartc is a name, and small functions are inlined.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "language/static/regression_63809_test": {
+    "digest": "8f50ce673e38a152",
+    "failures": [
+      "refused: type argument Null does not match its bound CyclicBaseClass"
+    ],
+    "verdict": "upstream",
+    "reason": "A `Null` argument for a parameter `T?` constrains `T` to be a supertype of `Null` first.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L901-L910"
+  },
+  "language/static_weak_reference_error_test": {
+    "digest": "f094b0f7600fce9a",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "The pragma `weak-tearoff-reference` is for the Dart VM.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
+  "language/static_weak_reference_function_apply_test": {
+    "digest": "a415ad57d0d2949e",
+    "failures": [
+      "Expect.isNull(actual: <int Function({int x, int y}) foo3()>) fails."
+    ],
+    "verdict": "absent",
+    "reason": "The pragma `weak-tearoff-reference` is for the Dart VM.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
+  "language/static_weak_reference_test": {
+    "digest": "f02533519d5d8555",
+    "failures": [
+      "Expect.isNull(actual: <int unused1()>) fails."
+    ],
+    "verdict": "absent",
+    "reason": "The pragma `weak-tearoff-reference` is for the Dart VM.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
+  "language/switch/bad_case_legacy_test": {
+    "digest": "09ff4d9c7135cc5a",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/bad_case_test": {
+    "digest": "4f06c9400ad93bfd",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/case_fallthrough_legacy_error_test": {
+    "digest": "0d4c1a4df909c996",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/case_legacy_test": {
+    "digest": "c08dc23f25cc4b10",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/case_null_legacy_flow_analysis_test": {
+    "digest": "f3b0cccdd92ee555",
+    "failures": [
+      "refused: type argument int? Function(int?) does not match its bound int Function(int)"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/case_test": {
+    "digest": "9738d9be9d6007b6",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/empty_block_case_test": {
+    "digest": "9dbf49ad055fe646",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/fallthru_legacy_test": {
+    "digest": "840c42fc4ef1b9b9",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/switch/fallthru_test": {
+    "digest": "e71389d8ae6bbdc4",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "absent",
+    "reason": "It is in language version 2.19, whose rules dartc does not have."
+  },
+  "language/sync_star/yield_star_downwards_inference_test": {
+    "digest": "796e41a8b2709576",
+    "failures": [
+      "refused: no member 'checkThisIsA' on Iterable<Object?>"
+    ],
+    "verdict": "detail",
+    "reason": "No clause gives the context of the operand of `yield*` in a body without a declared element type.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L285-L297"
+  },
+  "language/syntax/deep_nesting_expression_test/01": {
+    "digest": "906b05d53654c62b",
+    "failures": [
+      "crash: Stack Overflow"
+    ],
+    "verdict": "detail",
+    "reason": "How deep code can be nested is not specified. The test has thousands of levels.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17900-L17920"
+  },
+  "language/syntax/deep_nesting_statement_test/01": {
+    "digest": "bdc80012745c49c5",
+    "failures": [
+      "crash: Stack Overflow"
+    ],
+    "verdict": "detail",
+    "reason": "How deep code can be nested is not specified. The test has thousands of levels.",
+    "basis": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17900-L17920"
+  },
+  "language/type_object/literal_type_literal_test": {
+    "digest": "eebabc0835744a25",
+    "failures": [
+      "Expect.isTrue(false, 'type `int Function(bool)`.toString() should be one of: [Func, (bool) => int].') fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of a type is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Type-class.html"
+  },
+  "language/unsorted/stack_overflow_stacktrace_test": {
+    "digest": "9539abea4205e573",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "detail",
+    "reason": "How deep a program can recurse is not specified. A call at the end of a function reuses its frame, so this recursion never ends.",
+    "basis": "https://api.dart.dev/dart-core/StackOverflowError-class.html"
+  },
+  "language/unsorted/stack_overflow_test": {
+    "digest": "cd81be986d9f4e80",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "detail",
+    "reason": "How deep a program can recurse is not specified. A call at the end of a function reuses its frame, so this recursion never ends.",
+    "basis": "https://api.dart.dev/dart-core/StackOverflowError-class.html"
+  },
   "lib/async/error_stack_test": {
     "digest": "85a8cda003530862",
     "failures": [
@@ -368,15 +1612,6 @@
     "reason": "Percent-encoded padding is not described.",
     "basis": "https://api.dart.dev/dart-convert/Base64Codec-class.html"
   },
-  "lib/convert/json_test": {
-    "digest": "2351609616736de9",
-    "failures": [
-      "Expect.equals(expected: <true>, actual: <false>, '-0.0: not same number type in -0') fails."
-    ],
-    "verdict": "detail",
-    "reason": "-0 may be read as a double or an int.",
-    "basis": "https://api.dart.dev/dart-convert/JsonCodec-class.html"
-  },
   "lib/convert/utf8_test": {
     "digest": "d80dd0982a859171",
     "failures": [
@@ -449,15 +1684,6 @@
     "reason": "The wording of errors is not specified.",
     "basis": "https://api.dart.dev/dart-core/Error-class.html"
   },
-  "lib/isolate/kill_infinite_loop_in_initializer_test": {
-    "digest": "d2ddf41170aca6ce",
-    "failures": [
-      "timeout"
-    ],
-    "verdict": "detail",
-    "reason": "An isolate stops earlier than before its next event only if the system has a way to.",
-    "basis": "https://api.dart.dev/dart-isolate/Isolate/kill.html"
-  },
   "lib/isolate/large_byte_data_leak_test": {
     "digest": "c4a4b8119aa958a4",
     "failures": [
@@ -470,7 +1696,7 @@
   "lib/isolate/native_wrapper_message_test": {
     "digest": "5380dc0f6a92322c",
     "failures": [
-      "refused: no file 'dart:nativewrappers'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Uses dart:nativewrappers."
@@ -734,7 +1960,7 @@
   "standalone/io/http_cookie_date_test": {
     "digest": "a439be461b7be35f",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -769,7 +1995,7 @@
   "standalone/io/http_headers_test": {
     "digest": "a2005c852e4dbbcf",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -804,7 +2030,7 @@
   "standalone/io/http_parser_header_add_test": {
     "digest": "a3ed05e546b8682a",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -812,7 +2038,7 @@
   "standalone/io/http_parser_test": {
     "digest": "445e8661931d681c",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1174,7 +2400,7 @@
   "standalone/io/web_socket_abnormal_close_test": {
     "digest": "9a4016f079bdfbbb",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1191,7 +2417,7 @@
   "standalone/io/web_socket_error_test": {
     "digest": "3fbf062394d43349",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1199,7 +2425,7 @@
   "standalone/io/web_socket_ping_test": {
     "digest": "6ee915e351ac812a",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1207,7 +2433,7 @@
   "standalone/io/web_socket_protocol_processor_test": {
     "digest": "86e8b679147d4938",
     "failures": [
-      "refused: no file 'dart:_http'"
+      "refused: …"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."

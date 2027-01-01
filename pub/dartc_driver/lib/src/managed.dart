@@ -43,6 +43,7 @@ final class _ManagedHeap(
     return _pages(
       host,
       isCommand: release == null,
+      hasIsolates: isolated,
       release: host == .darwin && !isolated ? release : null,
       watch: watches && calls.contains(registerResource) ? watchProcess : null,
     );
@@ -76,28 +77,25 @@ final class _ManagedHeap(
     final functions = _plan.services(
       pages,
       anchor: anchor,
-      instructionBytes: isaOf(target).instructionBytes,
       entries: calls,
       grant: grant,
       ownsCursor: !used.contains(heapState),
       modules: modules,
       threads: _plan.large ? tracers : null,
     );
-    assert(
-      _verifiedHeap([
-        ...functions,
-        if (calls.contains(growStorage)) growingService(),
-      ], pages),
-    );
+    assert(_verifiedHeap(functions, pages));
     final bodies = {for (final f in functions) f.declaration: f};
     final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
       final f = bodies[work.removeLast()]!;
       for (final b in f.blocks) {
         for (final (_, op) in b.definitions) {
-          if (op case CallDirect(:final target)
-              when bodies.containsKey(target) && calls.add(target)) {
-            work.add(target);
+          if (op is! CallDirect) continue;
+          for (final id
+              in nurseryFunctions.containsKey(op.target)
+                  ? nurseryCalls.values.map((call) => call.$1)
+                  : [op.target]) {
+            if (bodies.containsKey(id) && calls.add(id)) work.add(id);
           }
         }
       }
@@ -115,6 +113,7 @@ final class _ManagedHeap(
 
 final _requests = {
   for (final service in heapServices.keys) _serviceSymbol(service),
+  for (final service in _writtenFunctions) _serviceSymbol(service),
   linuxOnlineFile,
   heapState,
 };
@@ -204,33 +203,34 @@ _ProgramImage _assembleProgram(
   bool hostLinked = false,
   _Split? split,
   MarkingThreads? tracers,
+  required List<Uint8List> runtime,
+  Map<String, String> hosts = const {},
 }) {
-  final fragments = code.fragments;
+  final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
-  final isa = isaOf(target), mover = _mover(fragments);
+  final mover = _mover(fragments);
+  String symbolOf(Declaration id) =>
+      _few(target, id, linked: hostLinked) ??
+      (id == moveBytes ? mover : _serviceSymbol(id));
   Fragment compiled(LirFunction service) => _compileService(
     target,
     service,
     code.imports,
-    (id) =>
-        _few(target, id, linked: hostLinked) ??
-        (id == moveBytes ? mover : _serviceSymbol(id)),
+    symbolOf,
     isolated: isolated,
     hostLinked: hostLinked,
   );
-  // It keeps a reference while it allocates, which the frames have to tell.
-  Set<String> requested() => _requested(isa, all, code.imports);
-  if (requested().contains(_serviceSymbol(growStorage))) {
-    fragments.add(compiled(growingService()));
-  }
-  final uses = _frameUses(all), used = requested();
+  final used = _requested(isa, all, code.imports, hosts);
+  _addRuntime(code, runtime, used, symbolOf, hosts);
+  final uses = _frameUses(all);
   final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
-  final services = [
-    if (unwinding != null) _unwinding(target, unwinding, fragments, split),
+  _addServices(code, runtime, symbolOf, unwinding, [
+    ..._throwServices(unwinding, split?.space, fragments).map(compiled),
+    ..._throwEntries(target, all, unwinding, isolated),
     if (heap != null)
-      ...heap._services(
+      for (final service in heap._services(
         target,
         used,
         anchor,
@@ -239,10 +239,9 @@ _ProgramImage _assembleProgram(
         modules: split?.space,
         tracers: tracers,
         program: all,
-      ),
-  ];
-  fragments.addAll(services.map(compiled));
-  fragments.addAll(_throwEntries(target, all, anchor, isolated));
+      ))
+        compiled(service),
+  ]);
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
   final wrapper = _startup(target, entry, fragments);
@@ -295,6 +294,8 @@ Map<String, int> _programStorage(
     if (names(_serviceSymbol(sharedWord)))
       _serviceSymbol(sharedWord):
           (isLibrary && isEmbedded ? librarySharedWords : sharedWords) * 8,
+    if (names(_serviceSymbol(waitPlaces)))
+      _serviceSymbol(waitPlaces): waitPlaceBytes,
     for (final MapEntry(key: symbol, value: bytes) in isaOf(
       target,
     ).storage.entries)
@@ -303,15 +304,18 @@ Map<String, int> _programStorage(
   };
 }
 
-/// The runtime services that [fragments] and their [imports] name.
+/// The runtime services that [fragments] and their [imports] name, and the one
+/// that a loader calls at the end of a library with [hosts].
 Set<String> _requested(
   Isa isa,
   Iterable<Fragment> fragments,
   Set<String> imports,
+  Map<String, String> hosts,
 ) {
   final requests = {..._requests, ...isa.services.keys};
   return {
     ...requests.intersection(imports),
+    if (hosts.isNotEmpty) _serviceSymbol(closeHosts),
     for (final fragment in fragments)
       for (final r in fragment.relocations)
         if (requests.contains(r.symbol)) r.symbol,
@@ -322,12 +326,15 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
     for (final fn in functions) fn.declaration: fn.parameters.length,
     pages.map: 6,
+    mapMemory: 1,
     ?pages.commit: 3,
     ?pages.discard: 3,
     pages.end: pages.status == null ? 0 : 1,
     const Declaration(library: 'libc', name: 'write'): 3,
     moveBytes: 3,
     fillBytes: 3,
+    lookupFrame: 2,
+    ...nurseryFunctions,
     Declaration(library: 'libc', name: 'munmap'): 2,
     retirePages: 2,
     ...threadImports(.linux),
@@ -358,14 +365,13 @@ void _addIsolates(
   required bool watches,
 }) {
   if (isolates != null) {
-    final pages = _pages(hostOf(target), isCommand: library == null);
     final services = isolateServices(
       isolates,
-      pages,
       signals: _signalHost(target),
       library: library,
       watches: watches,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      ends: called.contains(_serviceSymbol(endIsolate)),
       symbol: _serviceSymbol,
     ).map(compile).toList();
     for (final service in services) {
@@ -373,4 +379,14 @@ void _addIsolates(
     }
     code.fragments.addAll(services);
   }
+}
+
+FrameUses _frameUses(Iterable<Fragment> functions) {
+  final uses = FrameUses();
+  for (final f in functions) {
+    for (final p in f.safepoints) {
+      uses.include(p.slots, p.registers, p.saved);
+    }
+  }
+  return uses;
 }

@@ -291,7 +291,9 @@ extension on _Builder {
 
   _Typed _integerOp(String op, ValueId left, ValueId right) {
     if (op == '%' || op == '~/') return _division(op, left, right);
-    if (const {'<<', '>>', '>>>'}.contains(op)) _nonnegative(right);
+    if (const {'<<', '>>', '>>>'}.contains(op) && !_isMasked(right)) {
+      _nonnegative(right);
+    }
     return switch (op) {
       '+' => _integer(_define(IntAdd(left, right))),
       '-' => _integer(_define(IntSubtract(left, right))),
@@ -490,6 +492,15 @@ extension on _Builder {
   /// Whether [value] is a number or an address that the code has in it.
   bool _isFixed(ValueId value) => switch (operationOf(value)) {
     IntLiteral() || ConstantReference() => true,
+    _ => false,
+  };
+
+  /// Whether [value] is some of the bits of a number that is not negative.
+  bool _isMasked(ValueId value) => switch (operationOf(value)) {
+    IntAnd(:final left, :final right) => [
+      left,
+      right,
+    ].any((v) => (_constantOf(v) ?? -1) >= 0),
     _ => false,
   };
 

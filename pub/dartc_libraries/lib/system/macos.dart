@@ -6,8 +6,8 @@ const _macCurrentDirectory = -2;
 // The functions of libSystem. Addresses are integers, because the memory
 // behind them may belong to the collector.
 
-@Native<Pointer<Void> Function()>(symbol: '__error', isLeaf: true)
-external Pointer<Void> _errorLocation();
+@Native<IntPtr Function()>(symbol: '__error', isLeaf: true)
+external int _errorLocation();
 
 @Native<Int Function(IntPtr, IntPtr)>(symbol: 'nanosleep', isLeaf: true)
 external int _nanosleep(int time, int left);

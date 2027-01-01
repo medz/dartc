@@ -1,11 +1,11 @@
 part of '../dartc_x86_64.dart';
 
-/// Throws the value in the first argument register. [search] receives it with
-/// the address after the call and the frame record there. It gives it back with
-/// the address and the frame record of the handler. Or it gives the place of
-/// the registers that a frame on the way saved, that frame and which they are.
-/// They are loaded, and the search goes on from the next frame. The program
-/// saves those of the bank that are in [saved].
+/// Throws the value in the first argument register. [search] receives the
+/// address after the call, the frame record there, [unwindEntries] and where the
+/// code starts. It gives the address and the frame record of the handler, and
+/// zero. Or it gives the place of the registers that a frame on the way saved,
+/// that frame and which they are. They are loaded, and the search goes on from
+/// the next frame. The program saves those of the bank that are in [saved].
 Fragment x64Throw(
   String symbol, {
   required String search,
@@ -16,11 +16,17 @@ Fragment x64Throw(
 }) {
   final a = X64Assembler(abi: abi);
   final home = 8 * (abi._homeWords ?? 0);
-  final [object, returned, caller, ...] = abi.words;
-  final [value, at, record, bits, ...] = abi.registers.wordResults;
+  final [returned, caller, table, start, ...] = abi.words;
+  final [at, record, bits, ...] = abi.registers.wordResults;
   const place = X64Assembler.r10, code = X64Assembler.r11;
   final far = CodeLabel(), again = CodeLabel(), leave = CodeLabel();
   a
+    ..store(
+      returned,
+      caught == null
+          ? const Memory.relative(caughtObject)
+          : Memory(_isolate, offset: caught),
+    )
     ..load(returned, const Memory(_sp))
     ..lea(place, Memory.relative(anchor))
     ..binary(.sub, place, returned)
@@ -33,12 +39,6 @@ Fragment x64Throw(
     ..binaryImmediate(.and, code, x64CatchMark.mask, narrow: true)
     ..binaryImmediate(.cmp, code, x64CatchMark.bits, narrow: true)
     ..jumpIf(.notEqual, far)
-    ..store(
-      object,
-      caught == null
-          ? const Memory.relative(caughtObject)
-          : Memory(_isolate, offset: caught),
-    )
     ..shiftImmediate(.shl, place, x64CatchMark.left)
     ..shiftImmediate(.sar, place, x64CatchMark.right)
     ..lea(place, Memory(place, index: returned, offset: x64CatchMark.after))
@@ -51,6 +51,8 @@ Fragment x64Throw(
   a
     ..load(returned, const Memory(_fp, offset: 8))
     ..bind(again)
+    ..lea(table, const Memory.relative(unwindEntries))
+    ..lea(start, Memory.relative(anchor))
     ..call(search);
   if (saved != 0) {
     a
@@ -66,7 +68,6 @@ Fragment x64Throw(
       .._restore(bits, at, saved)
       ..load(returned, Memory(record, offset: 8))
       ..load(caller, Memory(record))
-      ..mov(object, value)
       ..jump(again);
   }
   final text = a.finish().text;

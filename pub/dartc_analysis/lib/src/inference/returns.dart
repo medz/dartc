@@ -132,10 +132,13 @@ extension on Inference {
     final function = _function, value = _tree.leftNode(node);
     if (value.isNone) {
       if (function.empty.isNone) function.empty = node;
-      function.returned = _algebra.bounds.up(
-        function.returned,
-        TypeId.nullType,
-      );
+      // It gives no element of what a generator makes.
+      if (!function.isGenerator) {
+        function.returned = _algebra.bounds.up(
+          function.returned,
+          TypeId.nullType,
+        );
+      }
     } else {
       final type = _infer(value, function.wanted);
       _coerceReturned(value, type, function);

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure;
+import 'package:dartc/compiler.dart' show CompileFailure;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 

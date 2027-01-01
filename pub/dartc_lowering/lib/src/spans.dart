@@ -6,7 +6,7 @@ const _inlineBytes = 32;
 /// Whether every target reaches [bytes] bytes [offset] bytes from an address in
 /// one instruction. AArch64 counts up to 4095 of them, or has nine signed bits.
 bool _isNear(int offset, int bytes) =>
-    offset >= 0 &&
+    offset >= -256 &&
     (offset < 256 || offset % bytes == 0 && offset < 4096 * bytes);
 
 /// The naturally aligned parts of [bytes] bytes, the widest first.
@@ -26,6 +26,7 @@ extension on _Lowering {
     ReadSpan() => _readSpan(op),
     WriteSpan() => _writeSpan(op),
     ReadShared(:final address) => AcquireWord(address),
+    WriteShared(:final address, :final value) => ReleaseWord(address, value),
     CopySpan(:final owner, :final sourceOwner)
         when (_bounds.literal(op.count) ?? _inlineBytes + 1) <= _inlineBytes =>
       _copyInline(op, [owner, sourceOwner]),
@@ -77,7 +78,22 @@ extension on _Lowering {
   ) {
     _add(RetainReference(owner));
     var (base, start) = _apart(address);
-    if (!_isNear(start, bytes)) (base, start) = (address, 0);
+    if (!_isNear(start, bytes)) {
+      final (known, far) = _far[base] ??= (address, start);
+      final isNear = _isNear(start - far, bytes);
+      (base, start) = isNear ? (known, start - far) : (address, 0);
+    }
+    // A sum for this access alone can leave out what the offset adds. Without
+    // an offset it would be all of the address.
+    if (_sources[base] case IntAdd(:final left, :final right)
+        when start != 0 &&
+            function.usesOf(base) == 1 &&
+            function.usesOf(address) == 1) {
+      final (of, more) = _apart(left);
+      if (more != 0 && _isNear(start + more, bytes)) {
+        (base, start) = (_add(AddI64(of, right)), start + more);
+      }
+    }
     final (from, count) = _distance(index);
     final at = start + count * scale, isNear = _isNear(at, bytes);
     if (isNear && from == null) return (base, at);

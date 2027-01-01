@@ -1,0 +1,10 @@
+{
+  "why": "The collector names the table of frames where it looks one up, which the search did itself. That is one instruction for each frame, and the search, counted apart, takes at least 30% fewer.",
+  "instructions": {
+    "run kept": 18027,
+    "run record_list": 106,
+    "run record_map": 5,
+    "run record_set": 5,
+    "run trees": 89
+  }
+}

@@ -7,6 +7,7 @@ function failed
 tear-off failed
 type failed
 constructor failed
+redirected constructor failed
 static method failed
 static field failed
 true
@@ -25,6 +26,7 @@ tear-off: true
 type: true
 argument 5
 constructor: 5
+redirected constructor: 6
 static method: 1
 static field: 1
 5 2

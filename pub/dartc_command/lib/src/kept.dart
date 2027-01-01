@@ -1,7 +1,7 @@
 import 'dart:convert' show jsonEncode;
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show hostTarget;
+import 'package:dartc/compiler.dart' show hostTarget;
 import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
 import 'options.dart';

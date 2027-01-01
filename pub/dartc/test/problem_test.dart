@@ -1,4 +1,4 @@
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc/compiler.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,4 +1,5 @@
-/// The tests of the standard libraries in the repository of the Dart SDK.
+/// The tests of the language and of the standard libraries in the repository of
+/// the Dart SDK.
 library;
 
 import 'dart:convert';
@@ -11,6 +12,7 @@ const _repository = 'https://dart.googlesource.com/sdk';
 /// The directories that hold tests of what dartc has.
 const areas = [
   'corelib',
+  'language',
   'lib/async',
   'lib/collection',
   'lib/convert',
@@ -78,10 +80,11 @@ final class Checkout(final String root, final String release) {
   /// The packages of this repository and those that the tests import.
   String get packages => '$root/packages.json';
 
-  /// Fetches the files. What a checkout of the same release holds is kept.
+  /// Fetches the files. A checkout of the same ones is kept.
   void fetch() {
-    final fetched = File('$root/release');
-    if (fetched.existsSync() && fetched.readAsStringSync() == release) return;
+    final fetched = File('$root/fetched');
+    final wanted = [release, ...areas, ..._packages].join('\n');
+    if (fetched.existsSync() && fetched.readAsStringSync() == wanted) return;
     if (Directory(root).existsSync()) {
       Directory(root).deleteSync(recursive: true);
     }
@@ -105,7 +108,7 @@ final class Checkout(final String root, final String release) {
     _git(['checkout', '--quiet'], root);
     _writePackages();
     _renewKeys();
-    fetched.writeAsStringSync(release);
+    fetched.writeAsStringSync(wanted);
   }
 
   void _writePackages() {
@@ -207,7 +210,7 @@ final class Checkout(final String root, final String release) {
           if (key.startsWith('$root/tests/')) value,
       ]),
       environment: _environment(source),
-      outcomes: {if (_marksErrors(source)) 'compile-time error'},
+      outcomes: {if (marksErrors(source)) 'compile-time error'},
     );
     if (!source.contains('//# ')) {
       yield test;
@@ -315,9 +318,17 @@ Map<String, String> _environment(String source) => {
       definition[1]!: definition[2]!,
 };
 
-bool _marksErrors(String source) =>
-    RegExp(r'^\s*// \[(analyzer|cfe)\]', multiLine: true).hasMatch(source) &&
-    !source.contains('STATIC_WARNING');
+/// Whether [source] marks an error, which a warning is not.
+bool marksErrors(String source) => RegExp(
+  r'^\s*// \[(cfe\]|analyzer\] (?!STATIC_WARNING))',
+  multiLine: true,
+).hasMatch(source);
+
+/// The experiments of the SDK that no accepted specification describes.
+final _unadopted = RegExp(
+  '--enable-experiment=(anonymous-methods|const-functions|single-combinators'
+  '|this-promotion|variance)',
+);
 
 /// Why the test with this [source], and with the libraries of its own among
 /// [all], is not for dartc. A program that starts itself as if it were the command of the
@@ -326,6 +337,9 @@ String? _skip(String source, Iterable<String> all) {
   if (RegExp(r'''['"]dart:(mirrors|html|js|_js|web|_internal|_vm|ui)''')
       .hasMatch(source)) {
     return 'imports a library that dartc leaves out';
+  }
+  if (_unadopted.hasMatch(source)) {
+    return 'needs a feature that the language has not adopted';
   }
   if (RegExp('^// Packages=', multiLine: true).hasMatch(source)) {
     return 'needs a package configuration of its own';

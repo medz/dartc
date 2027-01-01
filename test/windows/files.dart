@@ -64,7 +64,10 @@ void _files(Directory directory) {
   assert(status.modeString() == 'rw-rw-rw-', status.modeString());
   final program = File('${directory.path}/run.Exe')..createSync();
   assert(program.statSync().modeString() == 'rwxrwxrwx', program.path);
+  final result = Process.runSync('attrib', ['+R', program.path]);
+  assert(result.exitCode == 0, '${result.stderr}');
   program.deleteSync();
+  assert(!program.existsSync(), '15a');
   final inner = Directory('${directory.path}/a/b')..createSync(recursive: true);
   file.copySync('${inner.path}/copy');
   file.renameSync('${directory.path}/a/moved');

@@ -28,7 +28,6 @@ List<LirFunction> _helpers(
             symbol: _serviceSymbol,
             isolates: isolates,
           ),
-  if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(host: hostOf(target)),
@@ -53,16 +52,6 @@ List<LirFunction> _helpers(
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(hostOf(target)),
 ];
-
-Iterable<LirFunction> _stringServices(
-  Set<String> called,
-  GeneralTags tags,
-) sync* {
-  bool uses(Declaration id) => called.contains(_serviceSymbol(id));
-  final joins = uses(joinStrings);
-  if (joins) yield joinStringsService(tags);
-  if (joins || uses(copyString)) yield copyStringService(tags);
-}
 
 SignalHost _signalHost(Target target) => signalHost(
   linux: target.kernel == .linux,
@@ -336,6 +325,7 @@ typedef _Pool = ({
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
   MarkingThreads? tracers,
+  required List<Uint8List> runtime,
 }) {
   final (:fragments, :imports) = code;
   final first = fragments.first;
@@ -343,7 +333,7 @@ typedef _Pool = ({
   final (backed, initial) = bindings.commandData(
     target,
     mode,
-    isCopied: isolates != null,
+    isolates: isolates,
   );
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
@@ -378,6 +368,7 @@ typedef _Pool = ({
     privateFunctions: private..remove(start),
     split: split,
     tracers: tracers,
+    runtime: runtime,
   );
   final object = _linkable(
     target,
@@ -429,7 +420,7 @@ NativeObject _linkable(
     constants: plain,
     tables: split?.tablesIn(null) ?? pool.tables,
     objects: {
-      isolates == null ? bindingData : bindingTemplate: ?backed,
+      isolates == null ? bindingData : isolateTemplate: ?backed,
       ...pointers,
     },
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
@@ -568,10 +559,12 @@ _lineCommand(
 PageServices _pages(
   Host host, {
   bool isCommand = true,
+  bool hasIsolates = false,
   String? release,
   Declaration? watch,
 }) => (
   map: Declaration(library: 'libc', name: 'mmap'),
+  mapNew: hasIsolates && host != .windows ? mapMemory : null,
   end: switch (host) {
     .linux when isCommand => exitGroup,
     .darwin when isCommand => Declaration(library: 'libc', name: '_exit'),
@@ -588,13 +581,3 @@ PageServices _pages(
   release: release,
   watch: watch,
 );
-
-FrameUses _frameUses(Iterable<Fragment> functions) {
-  final uses = FrameUses();
-  for (final f in functions) {
-    for (final p in f.safepoints) {
-      uses.include(p.slots, p.registers, p.saved);
-    }
-  }
-  return uses;
-}

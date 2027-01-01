@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 
 import 'pubspec.dart';
 import 'workspace.dart';
@@ -167,7 +168,32 @@ void _write(String directory, String name, Object json) {
 /// it or what was there.
 void replace(File file, String text) {
   if (file.existsSync() && file.readAsStringSync() == text) return;
-  File('${file.path}.$pid')
-    ..writeAsStringSync(text)
-    ..renameSync(file.path);
+  publish(stagedFor(file.path)..writeAsStringSync(text), file.path);
 }
+
+/// Calls [staged] by the name [path], in place of a file there.
+void publish(File staged, String path) {
+  if (Platform.isWindows) return _publishOnWindows(staged, path);
+  staged.renameSync(path);
+}
+
+/// As [publish], on a system that refuses it for the moment in which another
+/// does so too or reads that file.
+void _publishOnWindows(File staged, String path) {
+  const isRefused = 5, isShared = 32;
+  for (var tries = 50; ; tries--) {
+    try {
+      staged.renameSync(path);
+      return;
+    } on FileSystemException catch (error) {
+      final code = error.osError?.errorCode;
+      if (tries == 1 || code != isRefused && code != isShared) rethrow;
+    }
+    sleep(const Duration(milliseconds: 10));
+  }
+}
+
+/// The file that becomes [path] once it is complete. Several isolates of a
+/// process can write the same one, and each has a file of its own.
+File stagedFor(String path) =>
+    File('$path.tmp-$pid-${Random().nextInt(1 << 32)}');

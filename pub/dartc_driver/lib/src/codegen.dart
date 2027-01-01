@@ -15,6 +15,10 @@ final class _Codegen(
   final symbols = <Declaration, String>{
     uncaughtObject: _serviceSymbol(uncaughtObject),
   };
+
+  /// The libraries of the program, which come with the code of the runtime.
+  late final StandardLibraries libraries;
+
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
@@ -33,6 +37,12 @@ final class _Codegen(
   ({Declaration? base, Map<Declaration, String> names})? labels;
   var readsTraces = false;
   late final Set<Declaration> _scalars;
+
+  /// The functions that threads without an isolate can run.
+  Set<Declaration> _heapless = const {};
+
+  /// Those of them that `@heapless` marks.
+  Set<Declaration> _marked = const {};
 
   /// The functions that C enters, each by types of its own.
   late final Iterable<Declaration> _entered;
@@ -209,6 +219,7 @@ final class _Codegen(
         divides: _shares && usesHeap && inputs?.frameOnly != true,
         dividesMoves: helpers.isNotEmpty,
         onThreads: onThreads,
+        heapless: _heapless,
       ),
       symbols,
       heapCalls,
@@ -313,6 +324,7 @@ final class _Codegen(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Set<Declaration> returningEntries = const {},
+    Set<Declaration> parts = const {},
     Features? features,
   }) async {
     final suspensions = _split = Suspensions(
@@ -333,6 +345,7 @@ final class _Codegen(
       inliner = LeafInliner(
         bodies,
         returningEntries: returningEntries,
+        parts: parts,
         roots: {
           ...roots,
           ..._entered,
@@ -347,7 +360,10 @@ final class _Codegen(
                   callee,
         },
         scalars: _shares ? _scalars : const {},
-        home: features == null ? null : (id) => features[id],
+        apart: _marked,
+        home: features == null && _heapless.isEmpty
+            ? null
+            : (id) => (features?[id], _heapless.contains(id)),
         tags: general,
       );
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);

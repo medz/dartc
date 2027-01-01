@@ -188,12 +188,10 @@ extension ConstantNames on ConstantExpressions {
   ConstantId _property(Node node, Node left) {
     final kind = _body.meaning(node).kind;
     if (kind == .static) return _static(node, _body.meaning(node).declaration);
-    if (_program.names.text(_tree.rightName(node)) != 'length' ||
-        kind == .extension) {
-      _failFor(node);
-    }
+    if (_program.names.text(_tree.rightName(node)) != 'length') _failFor(node);
+    final isExtended = _allows(node, calls: kind == .extension);
     final value = valueOf(left);
-    if (value == .unknown) return value;
+    if (value == .unknown || isExtended) return .unknown;
     if (value == .nullValue && _tree.kind(node) == .nullProperty) return value;
     return _made(
       node,

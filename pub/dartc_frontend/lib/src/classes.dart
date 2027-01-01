@@ -494,8 +494,12 @@ final class _Class(
       isSetter: access == .setter,
     );
     final object = model.objectType.element;
-    // No code of its library can tell this class what a private name needs.
-    final handler = name.startsWith('_') && from != element.library
+    // No code of its library can tell this class what a private name needs,
+    // but it can have a forwarder from a class of that library.
+    final handler =
+        name.startsWith('_') &&
+            from != element.library &&
+            !_inheritsForwarder(from, promised)
         ? _Routine(object.getMethod('noSuchMethod')!, const [])
         : this.handler;
     if (promised == null ||
@@ -506,9 +510,29 @@ final class _Class(
     final e = promised;
     final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
     return _Member(
-      _Routine(e, [..._given(owner, own), ...types]),
+      _Routine(e, [..._given(owner, own), ...types], isForwarder: true),
       handler: handler,
     );
+  }
+
+  /// Whether a superclass of [library] has a forwarder for its private member
+  /// [promised], for which it has no code.
+  bool _inheritsForwarder(LibraryElement library, ExecutableElement? promised) {
+    if (promised == null) return false;
+    for (
+      var type = element.supertype;
+      type != null;
+      type = type.element.supertype
+    ) {
+      final above = type.element;
+      if (above.library == library &&
+          !above.isAbstract &&
+          type.asInstanceOf(promised.enclosingElement as InterfaceElement) !=
+              null) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// The noSuchMethod of this class unless it is the one of Object.

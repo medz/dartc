@@ -16,9 +16,6 @@ final class const CompileOptions({
   /// Whether programs check assertions.
   final bool enableAsserts = false,
 
-  /// Whether programs collect before every allocation.
-  final bool collectsAlways = false,
-
   /// Whether executables and shared libraries name their functions for tools
   /// like profilers.
   final bool symbols = false,

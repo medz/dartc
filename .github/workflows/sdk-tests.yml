@@ -1,5 +1,6 @@
-# Runs the tests of the standard libraries that the latest stable Dart SDK has.
-# A test runs again when it changed there, or when its library changed here.
+# Runs the tests of the language and of the standard libraries that the latest
+# stable Dart SDK has. A test runs again when it changed there, or when what it
+# tests changed here.
 name: SDK tests
 
 on:
@@ -7,7 +8,12 @@ on:
     - cron: '23 5 * * *'
   push:
     branches: [main]
-    paths: [pub/dartc_libraries/lib/**, tool/sdk_tests/**]
+    paths:
+      - pub/dartc_analysis/lib/**
+      - pub/dartc_frontend/lib/**
+      - pub/dartc_libraries/lib/**
+      - pub/dartc_syntax/lib/**
+      - tool/sdk_tests/**
   # Before a minor or major release, on the commit to release.
   workflow_dispatch:
     inputs:
@@ -70,8 +76,9 @@ jobs:
       - env:
           ALL: ${{ inputs.all && '--all' || '' }}
         run: |
+          set -o pipefail
           dart run tool/sdk_tests.dart --results=results.json $ALL \
-            >> "$GITHUB_STEP_SUMMARY" || [ $? = 1 ]
+            | tee -a "$GITHUB_STEP_SUMMARY" || [ $? = 1 ]
       - uses: actions/cache/save@v4
         with:
           path: results.json

@@ -26,6 +26,12 @@ final class _Leaf(final MirFunction body) {
 
   late final loops = _hasLoop(body);
 
+  /// Whether a call can take long.
+  bool get repeats =>
+      loops ||
+      callsOthers ||
+      body.blocks.any((b) => b.definitions.any((d) => d.$2 is CopySpan));
+
   /// Whether every call runs the same operations, without a call of its own,
   /// unless it fails, and few enough for the time of the call to count.
   late final guarded = straight && _usual.isEmpty && _room <= 64;

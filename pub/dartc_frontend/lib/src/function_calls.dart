@@ -129,6 +129,7 @@ extension on _Builder {
           isOpen: isOpen,
           checks: (checks ?? dynamicCall) || target.inherited != null,
           isOwn: isOwn,
+          given: slots[i] != null ? target.resolve(p.type) : null,
         ),
     ];
   }
@@ -138,7 +139,8 @@ extension on _Builder {
   /// can reach many functions, it becomes what [type] tells, or each of them
   /// would need code for each kind of value. A static type can only promise too little
   /// for a covariant parameter, or if the call [checks] all of them. Only a
-  /// declaration makes one covariant if the receiver [isOwn].
+  /// declaration makes one covariant if the receiver [isOwn]. An argument that
+  /// is [given] as that type cannot be the null of one that is left out.
   _Typed _argumentFor(
     FormalParameterElement p,
     DartType type,
@@ -146,9 +148,10 @@ extension on _Builder {
     required bool isOpen,
     required bool checks,
     required bool isOwn,
+    DartType? given,
   }) {
     final taken = checks || _isCovariant(p, byClass: !isOwn)
-        ? _parameter(type, value)
+        ? _passedAs(type, _checked(given ?? type, value))
         : _passedAs(type, value);
     if (!isOpen) _showAs(type, taken);
     return switch ((taken.kind, _declared(type))) {
@@ -215,18 +218,7 @@ extension on _Builder {
   /// The constant a missing optional parameter takes. That of a redirecting
   /// factory comes from the constructor it leads to.
   _Typed _default(FormalParameterElement p) {
-    if (p.enclosingElement case ConstructorElement(
-      isFactory: true,
-      :final formalParameters,
-      redirectedConstructor: final next?,
-    )) {
-      final parameters = next.formalParameters;
-      return _default(
-        p.isNamed
-            ? parameters.firstWhere((q) => q.name == p.name)
-            : parameters[formalParameters.indexOf(p)],
-      );
-    }
+    if (p.redirected case final next?) return _default(next);
     final value = p.defaultValue;
     return value == null ? _null : _constant(value);
   }
@@ -325,6 +317,7 @@ extension on _Builder {
     (.method, '==') when args.length == 1 => _boolean(
       _equality(function, args.single.value),
     ),
+    (.method, 'noSuchMethod') when _isAlone(args) => _refused(function, args),
     _ => null,
   };
 
@@ -452,14 +445,17 @@ extension on _Builder {
         final name &&
             ('entryOf' || 'startWalk' || 'nextIn' || 'priorIn' || 'restOf') =>
           _callOwn('_$name', given, args),
-        'codeForThreads' => _wordFunction(
+        final name && ('codeForThreads' || 'codeForSignals') => _wordFunction(
           given.single as FunctionType,
           args.single,
           .current,
-          forThreads: true,
+          heapless: name == 'codeForSignals' ? .inSignal : .inThread,
         ),
         final name => _primitive(name, args),
       };
+    }
+    if (target.isExternal && sources.isRuntime) {
+      return _callRuntime(target, [for (final a in _arguments(node)) a.value]);
     }
     if (target.isExternal && _isForeign(target)) {
       return _foreignCall(target, given, node);

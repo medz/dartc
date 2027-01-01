@@ -209,9 +209,10 @@ String _share(Map<String, int> counts) {
   return all == 0 ? '' : '${(100 * passed / all).toStringAsFixed(1)}%';
 }
 
-/// The library that the test called [name] is for.
+/// The library that the test called [name] is for, or the language.
 String libraryOf(String name) => switch (name.split('/')) {
   ['corelib', ...] => 'dart:core',
+  ['language', ...] => 'the language',
   ['lib', final library, ...] => 'dart:$library',
   ['standalone', 'io', ...] => 'dart:io',
   _ => 'no single one',

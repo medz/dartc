@@ -35,7 +35,6 @@ extension on Inference {
         _all(arguments.values(_tree)),
         context,
         types: arguments.types(_tree),
-        declared: _calledBy(node, left),
       );
     }
     if (context == TypeId.unknown && node != _unused) _requireFinished(left);
@@ -116,23 +115,6 @@ extension on Inference {
     }
   }
 
-  /// The function that a call of [left] runs or that of another class below,
-  /// if there is one.
-  DeclarationId _calledBy(Node node, Node left) {
-    final own = body.meaning(node), of = body.meaning(left);
-    final meaning = own == Meaning.none ? of : own;
-    final isDeclared = switch (meaning.kind) {
-      .static || .instance || .extension => meaning.index > 0,
-      _ => false,
-    };
-    if (!isDeclared) return .none;
-    final id = meaning.declaration;
-    final isFunction =
-        _declarations.kind(id) == .function &&
-        !_declarations.modifiers(id).has(.getter);
-    return isFunction ? id : .none;
-  }
-
   TypeId _callValue(
     Node node,
     Node left,
@@ -159,7 +141,6 @@ extension on Inference {
         _all(arguments.values(_tree)),
         context,
         types: arguments.types(_tree),
-        declared: _calledBy(node, left),
       );
     }
     final types = arguments.types(_tree);
@@ -233,7 +214,7 @@ extension on Inference {
     _requireInstances(node, type.id);
     if (own != null) _setArguments(node, own);
     final values = _all(arguments.values(_tree));
-    return _applied(node, constructor, values, context, declared: type.id);
+    return _applied(node, constructor, values, context);
   }
 
   TypeId _create(Node node, TypeId context) {
@@ -303,7 +284,6 @@ extension on Inference {
     List<Node> arguments,
     TypeId context, {
     Place types = Place.none,
-    DeclarationId declared = .none,
     _Forwarded? forwarded,
   }) {
     var function = type;
@@ -317,7 +297,7 @@ extension on Inference {
       _setArguments(node, written);
       function = _types.instantiate(type, written);
     } else if (count > 0) {
-      return _appliedGeneric(node, type, arguments, context, declared);
+      return _appliedGeneric(node, type, arguments, context);
     }
     final shape = _types.shapeOf(function);
     final values = _pairs(node, arguments, shape, forwarded);
@@ -329,22 +309,6 @@ extension on Inference {
       _coerce(value.value, value.type, value.parameter);
     }
     return shape.result;
-  }
-
-  /// Requires that the type [arguments] keep to the bounds of the function
-  /// [type].
-  void _requireBounds(Node node, TypeId type, List<TypeId> arguments) {
-    final shape = _types.shapeOf(type);
-    for (final (index, argument) in arguments.indexed) {
-      final bound = _types.open(shape.bound(index), arguments);
-      if (!_subtypes.isSubtype(argument, bound)) {
-        final text = _text(argument);
-        _fail(
-          node,
-          'type argument $text does not match its bound ${_text(bound)}',
-        );
-      }
-    }
   }
 
   void _inferArgument(_Argument argument, TypeId context) {
@@ -420,7 +384,6 @@ extension on Inference {
     TypeId type,
     List<Node> arguments,
     TypeId context,
-    DeclarationId declared,
   ) {
     final (first, variables) = _program.opened(type);
     final count = variables.length;
@@ -448,18 +411,13 @@ extension on Inference {
         }
       }
       for (final value in stage) {
-        final call = _callOf(value.type, inPart(value.parameter));
-        final own = call == TypeId.none ? value.type : call;
+        final wanted = inPart(value.parameter);
+        final call = _callOf(value.type, wanted);
+        final own = call == TypeId.none ? value.type : _fitted(call, wanted);
         constraints.match(own, value.parameter);
       }
     }
-    solution = _allowed(
-      constraints.solve(
-        solution,
-        isBounded: (index) =>
-            declared != .none && _program.headers.isBounded(declared, index),
-      ),
-    );
+    solution = _allowed(constraints.solve(solution));
     _requireBounds(node, type, solution);
     _setArguments(node, solution);
     for (final value in values) {

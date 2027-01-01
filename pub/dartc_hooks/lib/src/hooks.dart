@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart';
+import 'package:dartc_packages/dartc_packages.dart'
+    show publish, replace, stagedFor;
 import 'package:dartc_packages/yaml.dart';
 
 import 'packages.dart';
@@ -183,10 +185,10 @@ final class _Hooks(
         return this.._compiled = record;
       }
     }
-    final staged = '${_executable.path}.tmp-$pid';
+    final staged = stagedFor(_executable.path).path;
     final source = File.fromUri(_kept.resolve('hooks.dart'))
-      ..createSync(recursive: true)
-      ..writeAsStringSync(_program);
+      ..parent.createSync(recursive: true);
+    replace(source, _program);
     final Map<String, List<String>> read;
     try {
       read = await compile(source.path, _packages.config.path, staged);
@@ -196,7 +198,7 @@ final class _Hooks(
         'Pass --no-hooks and --asset to supply their assets.',
       );
     }
-    File(staged).renameSync(_executable.path);
+    publish(File(staged), _executable.path);
     _compiled = _compiledFrom({
       for (final package in _order)
         package: read[_hookOf(_packages, package).toFilePath()]!,
@@ -227,9 +229,11 @@ final class _Hooks(
 
   /// For each package, the compiler, the fingerprint of each of the [files]
   /// of its hook, and how their imports resolve. A compiler that `dart` runs is
-  /// its script, and one that dartc built is the executable.
+  /// its script, and one that dartc built is the executable. As a library it is
+  /// neither, and has only its version.
   Map<String, Object> _compiledFrom(Map<String, List<String>> files) {
     final compiler = [
+      const String.fromEnvironment('dartc.version'),
       for (final path in [Platform.resolvedExecutable, Platform.script.path])
         '$path ${_versionOf(path)}',
     ];

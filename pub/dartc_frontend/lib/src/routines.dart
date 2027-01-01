@@ -50,6 +50,9 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 /// A class that has it [inherited] can make parameters covariant that are not
 /// where it is declared. Every call checks what it gives then.
 ///
+/// A [isForwarder] tells noSuchMethod of its call, whatever code the [element]
+/// has in a class that this one only implements.
+///
 /// Its code depends on the [shape] of the types alone, and so do its name and
 /// what is equal to it.
 /// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
@@ -60,6 +63,7 @@ final class _Routine(
   final TypeAliasElement? alias,
   final int nth = 0,
   final _Field? place,
+  final bool isForwarder = false,
 
   /// The type of a function object of this, if the class of the receiver makes
   /// more parameters covariant than the one that declares it.
@@ -109,6 +113,7 @@ final class _Routine(
     alias: alias,
     nth: nth,
     place: place,
+    isForwarder: isForwarder,
     inherited: inherited,
   );
 
@@ -133,6 +138,7 @@ final class _Routine(
           },
           alias: alias,
           nth: nth,
+          isForwarder: isForwarder,
           inherited: inherited,
         );
 
@@ -144,7 +150,7 @@ final class _Routine(
 
   DartType get returnType => resolve(element.returnType);
 
-  DartType typeOf(Parameter parameter) => resolve(parameter.type);
+  DartType typeOf(FormalParameterElement parameter) => resolve(parameter.taken);
 
   _Routine get body => _Routine(element, types, isBody: true);
 
@@ -157,11 +163,16 @@ final class _Routine(
         : '[${shape.map((t) => t.key).join(',')}]';
     final time = nth == 0 ? '' : '.$nth';
     final at = place == null ? '' : '@${place!.slot}';
-    return arguments.isEmpty && time.isEmpty && at.isEmpty && !isBody
+    final part = isBody
+        ? '.body'
+        : isForwarder
+        ? '.forwarder'
+        : '';
+    return arguments.isEmpty && time.isEmpty && at.isEmpty && part.isEmpty
         ? id
         : Declaration(
             library: id.library,
-            name: '${id.name}$arguments$time$at${isBody ? '.body' : ''}',
+            name: '${id.name}$arguments$time$at$part',
           );
   }
 
@@ -171,6 +182,7 @@ final class _Routine(
       other is _Routine &&
           other.element == element &&
           other.isBody == isBody &&
+          other.isForwarder == isForwarder &&
           other.alias == alias &&
           other.nth == nth &&
           other.place?.slot == place?.slot &&

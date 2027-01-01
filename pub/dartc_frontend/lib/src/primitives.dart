@@ -8,7 +8,8 @@ enum _MemoryType(final String name, final List<Lane> lanes) {
 
   /// The object that becomes the String.
   narrow('NarrowText', [.pointer]),
-  wide('WideText', [.pointer]);
+  wide('WideText', [.pointer]),
+  object('HeapObject', [.pointer]);
 
   static _MemoryType? named(String? name) =>
       values.where((type) => type.name == name).firstOrNull;
@@ -442,7 +443,7 @@ extension on _Builder {
       'stateWord' => _integer(_define(ReadField(args.single.word, 1))),
       'throwAgain' => _throwAgain(args),
       'runtimeType' => _runtimeType(args.single),
-      _ => _systemPrimitive(name, args),
+      _ => _memoryPrimitive(name, args) ?? _systemPrimitive(name, args),
     };
   }
 
@@ -479,9 +480,6 @@ extension on _Builder {
           ]),
         ),
       ),
-      'allocateMemory' => service(nativeAllocate, [word()]),
-      'freeMemory' => _command(StaticCall(nativeFree, [word()])),
-      'freeFunction' => _integer(_define(FunctionReference(nativeFree))),
       'makeThreadKey' => _command(
         StaticCall(makeThreadKey, [word(), _literal(0)]),
       ),
@@ -493,15 +491,12 @@ extension on _Builder {
         _define(_not(_isZero(_define(StaticCall(runningFinalizer, const []))))),
       ),
       'returnFromC' => _command(StaticCall(returnFromC, const [])),
-      'loadShared' => _integer(_define(ReadShared(word()))),
-      'compareExchange' => service(compareExchange, [
-        for (var i = 0; i < 3; i++) word(i),
-      ]),
       'signalReturn'
           when !sources.machine.isDarwin && !sources.machine.isWindows =>
         _integer(_define(FunctionReference(signalReturn))),
       'trampolines' => _integer(_define(FunctionReference(trampolines))),
       'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
+      'waitPlaces' => _integer(_define(FunctionReference(waitPlaces))),
       'featureSpace' => _ofFeatures(featureSpace),
       'featureTable' => _ofFeatures(featureTable),
       'featureLock' => _ofFeatures(featureLock),

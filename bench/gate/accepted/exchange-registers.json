@@ -1,0 +1,6 @@
+{
+  "why": "The allocator learns which registers a compare-exchange leaves, and counts the words that cross one apart when it chooses what goes to slots. Loops around one save no registers for it. The runtime written in Dart gives back more than this.",
+  "bytes": {
+    "dartc": 2756
+  }
+}

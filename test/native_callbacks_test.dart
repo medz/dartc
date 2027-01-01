@@ -42,11 +42,8 @@ void main() {
       Future<String> callsBack({bool optimize = true}) async {
         final exe = await build(
           file.path,
-          options: CompileOptions(
-            target: target,
-            collectsAlways: true,
-            optimize: optimize,
-          ),
+          options: CompileOptions(target: target, optimize: optimize),
+          collectsAlways: true,
         );
         await expectResult(exe, (
           exitCode: 0,

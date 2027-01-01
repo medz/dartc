@@ -203,6 +203,16 @@ final class _Lowering(
   /// last call, by array or first byte, then by index and size of an element.
   final _elements = <ValueId, Map<(ValueId, int), ValueId>>{};
 
+  /// For a value, an address so far from it that others are nearer to that, and
+  /// how far.
+  final _far = <ValueId, (ValueId, int)>{};
+
+  /// Leaves no address in a register across a call or into another block.
+  void _forgetPlaces() {
+    _elements.clear();
+    _far.clear();
+  }
+
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
   var _covered = <ValueId>{};
@@ -341,7 +351,7 @@ final class _Lowering(
     _begin(block.id, [...block.parameters, ?extra]);
     _bindingBase = null;
     _heapBase = null;
-    _elements.clear();
+    _forgetPlaces();
     if (entry case final entry? when first) {
       if (entry.prototype case final abi?) _receive(abi);
       _enter(entry);
@@ -392,7 +402,7 @@ final class _Lowering(
       if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
         // Those of the object that the call makes come after it.
         if (op is! NewInstance) _definitions.insertAll(before, _clearing());
-        _elements.clear();
+        _forgetPlaces();
         _calls[_sourceBlock] = ++_callCount;
       }
       if (i == failure) {

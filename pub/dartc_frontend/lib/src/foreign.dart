@@ -315,7 +315,11 @@ extension on _Builder {
     final prototype = sources.foreign?.prototype(target);
     final address = prototype == null ? null : _symbolAddress(target);
     if (address == null) throw const _OutsideSlice();
-    return _callForeign(address, prototype!, target.type, args);
+    // It has no body, which is where others are looked at.
+    if (!prototype!.leaf && _isHeapless(target)) {
+      sources.declarations[declarationOf(target)] = target;
+    }
+    return _callForeign(address, prototype, target.type, args);
   }
 
   /// Reads the external variable of [accessor], or writes [value] to it. The

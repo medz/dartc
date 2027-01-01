@@ -11,10 +11,18 @@ final class LeafInliner(
   /// Functions that something other than a call in a body can enter.
   final Set<Declaration> roots = const {},
 
+  /// Functions that become a part of all that call them.
+  final Set<Declaration> parts = const {},
+
   /// The functions of numbers alone, if threads can share their work. The
   /// planner of that takes a loop as a function, and a term of a recursive sum
   /// as one block, so those stay calls.
   final Set<Declaration> _scalars = const {},
+
+  /// Functions that keep what a later phase could add to in others: no other
+  /// one stands for them, and they become a part of a caller only without a
+  /// loop, a call and a copy.
+  final Set<Declaration> _apart = const {},
 
   /// What a function is loaded with, if it is not there from the start. Only
   /// functions with the same one stand for each other.
@@ -184,7 +192,11 @@ final class LeafInliner(
     }
     if (_isNeverEntered(body)) _never.add(id);
     if (_givesNull(body)) _nulls.add(id);
-    if (roots.contains(id) || _activatedOnes.contains(id)) return;
+    if (roots.contains(id) ||
+        _activatedOnes.contains(id) ||
+        _apart.contains(id)) {
+      return;
+    }
     final next = _passedOn(body), first = next ?? _forms.of(body);
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
@@ -227,11 +239,13 @@ final class LeafInliner(
   /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = bodyOf(target);
-    return body == null ||
-            _readsFrame(body) ||
-            body.callees.any((id) => (_equals[id] ?? id) == target)
-        ? null
-        : _Leaf(body);
+    if (body == null ||
+        _readsFrame(body) ||
+        body.callees.any((id) => (_equals[id] ?? id) == target)) {
+      return null;
+    }
+    final leaf = _Leaf(body);
+    return _apart.contains(target) && leaf.repeats ? null : leaf;
   });
 
   static bool _readsFrame(MirFunction body) => body.has(.frame);

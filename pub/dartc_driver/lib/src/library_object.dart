@@ -14,24 +14,19 @@ final _releaseSymbol = _serviceSymbol(_release);
 /// Only an empty chain permits releasing the heap.
 Fragment _releaseHeap(Target target, _ExportPlan plan, Set<String> imports) {
   final builder = WordBuilder(_release);
-  final isWindows = plan.host == .windows, isShared = plan.isShared;
+  final isWindows = plan.host == .windows;
   final first = builder.block(
-    plan.resources
-        ? endParameters(isWindows: isWindows, isShared: isShared)
-        : 0,
+    // The last argument of DllMain tells why the image goes.
+    plan.resources && isWindows && plan.isShared ? 3 : 0,
   );
   final acquired = builder.block(), done = builder.block();
   // What C gave for its objects can be gone at the end of the process.
-  final entry = plan.resources
-      ? ifUnloaded(
-          builder,
-          first,
-          done,
-          isWindows: isWindows,
-          isShared: isShared,
-          own: _exportMutex,
-        )
-      : first;
+  var entry = first;
+  if (plan.resources) {
+    entry = builder.block();
+    final reason = first.parameters.lastOrNull ?? first.number(0);
+    first.branch(first.call(isUnloaded, [reason]), entry, done);
+  }
   final lock = entry.data(_exportMutex);
   entry.branch(entry.status(_tryLock, [lock]), done, acquired);
   var release = acquired;
@@ -128,18 +123,23 @@ final class _ExportPlan(
   /// How the isolates of the library live, if there can be more than one.
   LibraryIsolates? get library => isolates == null
       ? null
-      : (
-          isPerThread: isPerThread,
-          isShared: isShared,
-          startsWorkers: startsWorkers,
-          hasHeap: heap,
-          mutex: _exportMutex,
-          lock: _lockOf(exportLock),
-          unlock: _lockOf(exportUnlock),
-          tryLock: _lockOf(_tryLock),
-          cleanup: cleanup,
-          release: _release,
-        );
+      : (isShared: isShared, startsWorkers: startsWorkers);
+
+  /// What the runtime names, and what a library with isolates has for it.
+  Map<String, String> hosts(Map<Declaration, String> symbols) => {
+    if (isolates != null)
+      for (final MapEntry(key: name, value: service) in servicesOfHosts(
+        lock: _lockOf(exportLock),
+        unlock: _lockOf(exportUnlock),
+        tryLock: _lockOf(_tryLock),
+        cleanup: cleanup,
+        hasResources: resources,
+        hasHeap: heap,
+        startsWorkers: startsWorkers,
+        keepsImage: isShared && host != .windows,
+      ).entries)
+        _serviceSymbol(name): symbols[service] ?? _serviceSymbol(service),
+  };
 
   bool get _watches =>
       host != .windows && (isolates != null || heap && resources);
@@ -312,6 +312,7 @@ final class _CEntries(
       _waitToPublish: 1,
       abortProcess: 0,
       openHost: 0,
+      openThreadHost: 0,
       reapWorkers: 0,
       threadValue: 1,
     });
@@ -335,10 +336,10 @@ extension on _Codegen {
             globals: bindings.roots,
           ),
           release: _releaseSymbol,
-          // A process has at most 512 GiB there, for the heaps of all threads.
-          space: plan.isPerThread && target.system.isMobile
-              ? const HeapSpace(30)
-              : const HeapSpace(),
+          space: _libraryUse(
+            isPerThread: plan.isPerThread,
+            isShared: plan.isShared,
+          ).space,
         );
 
   NativeObject _libraryObject(
@@ -347,6 +348,7 @@ extension on _Codegen {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
     required bool collectsAlways,
+    required List<Uint8List> runtime,
   }) {
     final isolates = entries.plan.isolates;
     final isolated = isolates?.offsets ?? const <String, int>{};
@@ -367,10 +369,12 @@ extension on _Codegen {
       heap: heap,
       hostLinked: true,
       isolated: isolated,
+      runtime: runtime,
+      hosts: entries.plan.hosts(symbols),
     );
     final initial = isolates == null
         ? (bindings.length > 0 ? bindings.storage() : null)
-        : bindings.template;
+        : bindings.template(isolates);
     called.addAll(initial?.references.values ?? const []);
     final (plain, pointers) = _constantData(target, called, _pool, {
       ...image.constants,
@@ -381,13 +385,13 @@ extension on _Codegen {
       exports: {for (final name in names) name: entries.names[name]!},
       finalizer:
           (heap != null || isolates != null) && hostOf(target).hasOwnServices
-          ? _releaseSymbol
+          ? _serviceSymbol(isolates == null ? _release : closeHosts)
           : null,
       constants: plain,
       tables: _tables,
       zeroFill: {...image.zeroFill, ...places, ..._runtimeStorage(called)},
       objects: {
-        isolates == null ? bindingData : bindingTemplate: ?initial,
+        isolates == null ? bindingData : isolateTemplate: ?initial,
         ...pointers,
         if (entries.plan.serialized)
           _exportMutex: DataFragment(

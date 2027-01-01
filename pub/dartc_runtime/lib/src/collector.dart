@@ -17,9 +17,10 @@ part of '../dartc_runtime.dart';
 final class _Collector(
   PageServices pages,
   final String anchor,
-  _Features features, {
+  _Features features,
+  final FeatureSpace? modules,
   final MarkingThreads? threads,
-}) extends _Settling {
+) extends _Settling {
   this : super(pages, features, _collectGarbage);
 
   HeapRoots get roots => features.plan.roots;
@@ -60,7 +61,7 @@ final class _Collector(
     var threshold = young.read(heap, _threshold);
     // Bound retained garbage even when the old generation stops growing.
     if (reuse) {
-      final spent = moves ? gone : young.read(heap, _spent);
+      final spent = moves ? gone : young.read(heap, heapSpent);
       final charge = young.divided(spent, young.number(8));
       threshold = young.minus(threshold, charge);
       // Zero would let an object that moves ask for another collection.
@@ -99,10 +100,7 @@ final class _Collector(
     if (threads != null) _allowAlone(setup);
     setup.end = Jump(_drain(drained).edge());
     if (moves) {
-      final young = drained.call(_settleHeap, [old, youngOnly!, full]);
-      final anew = drained.less(drained.number(1), young), done = f.block();
-      drained.branch(anew, again, done);
-      done.end = Return(young);
+      _settleMoved(drained, old, youngOnly!);
     } else {
       _resize(drained, old, youngOnly);
     }
@@ -153,14 +151,14 @@ final class _Collector(
     mapped.write(heap, _end, last);
     mapped.write(heap, _epoch, mapped.number(1));
     if (reuse) {
-      mapped.write(heap, _spent, mapped.number(_chunk));
+      mapped.write(heap, heapSpent, mapped.number(_chunk));
     }
     mapped.write(heap, _workTop, mapped.offset(block, space.workStart));
     for (final (slot, base) in features.vectors) {
       mapped.write(heap, slot, mapped.offset(block, base));
     }
     final chunk = mapped.number(_chunk);
-    mapped.write(heap, _budget, chunk);
+    mapped.write(heap, heapBudget, chunk);
     mapped.end = Return(mapped.number(0));
   }
 
@@ -346,7 +344,7 @@ final class _Collector(
     final between = two.offset(two.distance(from, to), -1);
     two.fork(between, inner.edge(), next);
     // One word stands for all between the ends, however large the object.
-    inner.write(at, -8, inner.offset(between, _wideMark));
+    inner.write(at, -8, inner.offset(between, wideMark));
     inner.end = Jump(next);
   }
 
@@ -422,7 +420,7 @@ final class _Collector(
     }
     final move = f.block(), settled = f.block(1);
     marked.fork(pins, move.edge(), settled.edge([reference]));
-    final now = move.call(_move, [address, reference]);
+    final now = move.call(moveObject, [address, reference]);
     move.fork(now, settled.edge([now]), next);
     final result = settled.parameters.single;
     settled.store(result, markedHeader, .half, _armed);

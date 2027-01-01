@@ -17,6 +17,7 @@ extension _BindingPlan on ObjectPlan {
         ..._front.lazy.keys,
         ..._front.failures.keys,
         ..._front.entries.keys,
+        ..._code._heapless,
       },
       home: (id) => features?[id],
     );
@@ -28,6 +29,9 @@ extension _BindingPlan on ObjectPlan {
     Iterable<Declaration> roots, {
     Declaration? start,
   }) {
+    _code
+      .._heapless = _heaplessFunctions(_functions, _front)
+      .._marked = {..._front.heapless.keys};
     final throws = Throws(_united(roots));
     _functions.clear();
     final candidates = _reachable(
@@ -152,9 +156,9 @@ final class _Bindings(
   (DataFragment?, _Bindings?) commandData(
     Target target,
     _Arguments mode, {
-    required bool isCopied,
+    required IsolateLayout? isolates,
   }) {
-    if (isCopied) return (template, null);
+    if (isolates != null) return (template(isolates), null);
     if (_areZero) return (null, null);
     if (mode != .direct &&
         target.kernel == .darwin &&
@@ -169,10 +173,24 @@ final class _Bindings(
     return (storage(spacing: spacing), null);
   }
 
-  /// What each isolate starts with, unless that is only zeros.
-  DataFragment? get template => _areZero ? null : storage(writable: false);
+  /// What each isolate starts with, after the numbers of [isolates].
+  DataFragment template(IsolateLayout isolates) {
+    final first = _areZero ? null : storage();
+    final numbers = isolates.template(first?.bytes.length ?? 0);
+    final start = numbers.lengthInBytes;
+    return DataFragment(
+      Uint8List.fromList([...numbers.buffer.asUint8List(), ...?first?.bytes]),
+      {
+        for (final MapEntry(key: at, value: symbol)
+            in first?.references.entries ?? const <MapEntry<int, String>>[])
+          start + at: symbol,
+      },
+      alignment: 8,
+      writable: false,
+    );
+  }
 
-  DataFragment storage({int spacing = 0, bool writable = true}) {
+  DataFragment storage({int spacing = 0}) {
     final data = ByteData(length);
     final references = <int, String>{};
     forEachWord((at, word) {
@@ -184,7 +202,7 @@ final class _Bindings(
       references,
       alignment: 8,
       spacing: spacing,
-      writable: writable,
+      writable: true,
     );
   }
 }

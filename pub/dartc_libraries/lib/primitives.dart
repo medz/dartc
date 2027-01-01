@@ -8,6 +8,7 @@
 library;
 
 part 'trace_primitives.dart';
+part 'memory_primitives.dart';
 
 /// An array of [length] values, each in the representation of [E]. A slot
 /// starts as null if [E] has null. Another slot must be written before it is
@@ -140,25 +141,6 @@ external Halves chooseBits(Halves mask, Halves yes, Halves no);
 /// Two lanes of 32 bits from [a] and then two from [b]. Two bits of [order] for
 /// each tell which, the lowest for the first.
 external Halves shuffleLanes(Halves a, Halves b, int order);
-
-/// Values in memory that no object owns, at [address] in the byte order of the
-/// machine.
-external int loadInt8(int address);
-external int loadUint8(int address);
-external int loadInt16(int address);
-external int loadUint16(int address);
-external int loadInt32(int address);
-external int loadUint32(int address);
-external int loadInt64(int address);
-external double loadFloat32(int address);
-external double loadFloat64(int address);
-
-external void store8(int address, int value);
-external void store16(int address, int value);
-external void store32(int address, int value);
-external void store64(int address, int value);
-external void storeFloat32(int address, double value);
-external void storeFloat64(int address, double value);
 
 /// Text under construction, with one byte for each unit. Its
 /// units are undefined until they are written. [finish] makes it a String
@@ -305,6 +287,9 @@ external (int, E?) restOf<E>(Iterator<E> walked, int length);
 external int swapped16(int value);
 external int swapped32(int value);
 external int swapped64(int value);
+
+/// Any object, for the runtime, which cannot know its class.
+final class HeapObject._();
 
 /// The number of zero bits before and after the ones of [value], or 64.
 external int leadingZeros(int value);
@@ -459,29 +444,12 @@ external int collections();
 external int monotonicNanoseconds();
 external int wallMicroseconds();
 
-/// Stores [value] at the [address] of a word that eight divides if [expected]
-/// is there. Gives what was there. Another thread that finds the value with
-/// this also finds everything written before it.
-external int compareExchange(int address, int expected, int value);
-
-/// The word at [address], which eight divides. Who finds the value of a
-/// [compareExchange] with this also finds everything written before it. No such
-/// read comes before an earlier [compareExchange] of the same thread.
-external int loadShared(int address);
-
 /// Whether an isolate can end before the process, or another one can end it as
 /// it runs, and whether some code lets C send objects or have handles.
 external bool endsEarly();
 external bool interrupts();
 external bool receivesFromC();
 external bool servesHandles();
-
-/// Memory of C, which stays until [freeMemory].
-external int allocateMemory(int bytes);
-external void freeMemory(int address);
-
-/// The address of [freeMemory] for C.
-external int freeFunction();
 
 /// Stores the key of a new word for each thread at [address].
 external void makeThreadKey(int address);
@@ -509,22 +477,29 @@ external int callFunction(
 ]);
 
 /// The address of a function of C with the native type [T] that calls the
-/// static [function] with the words that it gets. That must not touch an object
-/// or a variable, since the thread can be one that no isolate knows. Of C it
-/// must call only leaf functions, since the others note where the isolate left
-/// the program.
+/// static [function] with the words that it gets. The compiler sees to it that
+/// this does without objects and variables and cannot throw, for no isolate may
+/// know the thread. Of C it calls only leaf functions, since the others note
+/// where the isolate left the program.
 external int codeForThreads<T extends Function>(Function function);
 
-/// The address of the code that a handler of a signal of Linux returns to.
-external int signalReturn();
+/// As [codeForThreads] for what handles a signal. That neither takes nor gives
+/// back memory, as the thread can be in the middle of that.
+external int codeForSignals<T extends Function>(Function function);
 
-/// The address of the code that `Trampoline` copies.
+/// The addresses of the code that a handler of a signal of Linux returns to and
+/// of what `Trampoline` copies.
+external int signalReturn();
 external int trampolines();
 
 /// The address of what the isolate has for itself, in a program that starts any,
 /// and that of the words that all isolates share. They start with zeros.
 external int currentIsolate();
 external int sharedWord();
+
+/// The address of the places of `system/word_waits.dart`, which are zeros at
+/// first, in a program for Apple's systems.
+external int waitPlaces();
 
 /// In a split program, the places of its modules, what tells which of them each
 /// feature needs, a word for who loads one, and what all of one build start

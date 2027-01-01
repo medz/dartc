@@ -314,7 +314,7 @@ final class Interfaces(final Program _program) {
     if (count == 0) return '';
     return '<${[for (var i = 0; i < count; i++)
       if (VariableId(first.index + i) case final variable) '${_program.names.text(_types.nameOf(variable))}'
-            '${_headers.isBounded(id, i) ? ' extends ${_type(_types.boundOf(variable))}' : ''}'].join(', ')}>';
+            '${_types.writtenBoundOf(variable) != _headers.objectOrNull ? ' extends ${_type(_types.boundOf(variable))}' : ''}'].join(', ')}>';
   }
 
   /// The first public supertype stands for a private class.

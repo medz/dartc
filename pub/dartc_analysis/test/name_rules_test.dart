@@ -10,6 +10,7 @@ void main() {
   test('members above', _testAbove);
   test('constructors', _testConstructors);
   test('extensions', _testExtensions);
+  test('members that hide types', _testHidden);
   test('variables that are set once', _testFinal);
 }
 
@@ -125,6 +126,37 @@ class Called {
   int Function() get call => () => 1;
 }
 int called() => Called()(); //! 'call' is not a method
+final int Function() torn = Called(); //! expected int Function(), found Called
+final Function held = Called().call;
+extension on Box {
+  void call() {}
+}
+class Box {}
+void ofBox() => Box()();
+final void Function() ofExtension = Box(); //! expected void Function(), found Box
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21242-L21252)
+void _testHidden() => expectRules('''
+import 'dart:math' as math;
+class Hides {
+  int get String => 1;
+  static void math() {}
+  Object of(String value) => value; //! 'String' is not a type
+  Object by(math.Point value) => value; //! 'math' is not a type
+  void inside() {
+    String text; //! 'String' is not a type
+  }
+}
+class Below extends Hides {
+  String text = '';
+}
+class Named {
+  Named.String();
+  String text = '';
+  set Object(int value) {}
+  Object? any;
+}
 ''');
 
 void _testFinal() => expectRules('''

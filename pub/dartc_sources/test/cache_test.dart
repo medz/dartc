@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure;
+import 'package:dartc/compiler.dart' show CompileFailure;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
@@ -34,7 +34,7 @@ void main() {
     final checkout = Directory('pub').existsSync()
         ? Directory.current.uri
         : Directory.current.uri.resolve('../../');
-    _packed = packLibraries(checkout);
+    _packed = packLibraries(checkout, Uint8List(0));
   });
   setUp(() {
     final made = Directory.systemTemp.createTempSync('dartc-cache-');

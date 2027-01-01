@@ -63,6 +63,20 @@ void main() {
     );
   });
 
+  test('isolates share memory outside of their heaps', () async {
+    await expectRuns(
+      await buildByCommand('test/isolates/memory.dart'),
+      output: '(240000, 80000, -80000)\n[0, 0]\n[0, 0]\n(7, true)\n',
+    );
+  });
+
+  test('isolates sleep until another one wakes them', () async {
+    await expectRuns(
+      await buildByCommand('test/isolates/locks.dart'),
+      output: '(800000, -400000)\n4999950000\n10001\n(true, false)\n0\n',
+    );
+  });
+
   test('messages to an isolate that has ended reach no other', () async {
     await expectRuns(await buildByCommand('test/isolates/late.dart'));
   });
@@ -91,7 +105,7 @@ void main() {
     final result = await runTestProgram(program);
     if (result == null) return;
     expect((result.stdout, result.stderr), ('', 'No memory for the heap.\n'));
-    expect(result.exitCode, target.kernel == .windows ? 3 : 1);
+    expect(result.exitCode, target.system == .windows ? 3 : 1);
   });
 
   test('a heap returns the memory of a peak that is over', () async {

@@ -44,124 +44,97 @@ const heapSafepoints = 'dartc.safepoints';
 // A processor can forward a word just stored only to a load of that word.
 // What the program reads with the cursor lies away from it, so that no load
 // of a pair waits for every allocation to reach the cache.
-const _grant = 0, _start = 8, _end = 16;
+const _start = heapStart, _end = heapEnd;
 
 // The words of a grant. In a chunk the second one names the first free span
 // that comes after it. Elsewhere the search for narrow spans goes on there.
-const _cursor = 24, _spans = 32, _scan = _spans, _limit = 40;
-// Charge grants, independent of a region restoring an earlier cursor.
-const _spent = 48;
-const _grantWords = 4;
+const _cursor = heapCursor, _scan = heapScan, _limit = heapLimit;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;
-const youngGrant = _grant;
+const youngGrant = heapGrant;
 
 extension on WordBlock {
+  /// What the program was granted before the grant in use.
+  ValueId grantedSoFar(ValueId heap) =>
+      sum(read(heap, _granted), read(heap, heapSpent));
+
   /// Tells the array that is waiting for it that memory from [end] on is new.
   /// What a larger arena had may still hold what was there.
   void adds(ValueId heap, ValueId end) {
     final fresh = larger(end, former(heap));
-    final first = smaller(add(LoadWord(heap, .word, _added)), fresh);
-    add(StoreWord(heap, first, .word, _added));
+    final first = smaller(add(LoadWord(heap, .word, heapAdded)), fresh);
+    add(StoreWord(heap, first, .word, heapAdded));
   }
 
   void grant(ValueId heap, ValueId cursor) {
-    final sequence = add(LoadWord(heap, .word, _grant));
+    final sequence = add(LoadWord(heap, .word, heapGrant));
     add(StoreWord(heap, cursor, .word, _cursor));
-    add(StoreWord(heap, offset(sequence, 1), .word, _grant));
+    add(StoreWord(heap, offset(sequence, 1), .word, heapGrant));
   }
 }
 
-const _workTop = 56, _epoch = 64, _old = 72, _threshold = 80;
-const _budget = 88;
+const _workTop = 56, _epoch = 64, _old = heapOld, _threshold = heapThreshold;
 // The bytes that this collection read apart from the objects it marked.
-const _scanned = 96;
-// A displacement below 128 takes one byte on x86-64.
-const _top = 104;
-// How much of the arena the program does without. A collection comes before it
-// uses that too.
-const _idle = 112;
-// Where the arena began to grow for the array being made. What it adds is
-// still zero.
-const _added = 120;
+const _scanned = heapScanned;
 // The bytes of the marked objects in which there are no references.
-const _untraced = 128;
-// Not zero while the grant in use is in a chunk. It is more than any budget.
-const _mode = 136, _inChunks = 1 << 40;
-// Where nothing moves, the end of the last mark of a collection. What follows
-// was granted at once.
-const _tail = _mode, _collections = 144;
+const _untraced = heapUntraced;
+const _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
 // how much of that came before the program last needed all that it may use, or
 // less than zero in a frugal program.
-const _largest = 152, _granted = 160, _needed = 168;
+const _largest = heapLargest, _granted = heapGranted, _needed = heapNeeded;
 // What a collection marks before other threads help.
 const _alone = 176;
 
 const _heapStateBytes = _nurseryEnd;
 // In an isolate, the memory for its heap, before it uses that too.
 const _held = _heapStateBytes;
-const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
-const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
-const _walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
-const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
-const _minimum = 16, _granule = 8;
-// A word of marks that starts free, busy, free would name an object of one
-// granule. It tells instead for how many words of marks its object goes on.
-const _wideMark = 1 << 62;
+const _minimum = 16, _granule = 1 << granuleBits;
 // A span this wide covers a whole word of marks wherever it begins.
-const _wideBits = 10, _wide = 1 << _wideBits;
-// The shortest span that is worth a search. An object in a shorter one than a
-// line of the cache shares it with others anyway.
-const _line = 64;
+const _wideBits = wideBits;
 
-/// The address space of a heap for objects of up to 1 << [_bits] bytes. It is
+/// The address space of a heap for objects of up to 1 << [bits] bytes. It is
 /// reserved once. Occupancy bits run backwards from the work stack.
 /// The marks of an object tell which granules it covers.
 /// Between collections it holds remembered owners. During tracing an
 /// object is either waiting for its strong scan or has had that scan
 /// and may be waiting for its weak decision at the opposite end.
-final class const HeapSpace([final int _bits = 33]) {
-  int get objects => 1 << _bits;
+final class const HeapSpace([final int bits = 33]) {
+  /// A process of a mobile system has at most 512 GiB, for the heaps of all its
+  /// threads.
+  static const mobile = HeapSpace(30);
 
-  // The gap below the bitmap holds one mask and 64 heads per row. There is one
+  int get objects => 1 << bits;
+
+  // The gap below the bitmap holds 64 heads and one mask per row. There is one
   // for each exponent of a wide size.
-  int get _rows => _bits - _wideBits + 1;
+  int get _rows => bits - _wideBits + 1;
   int get _indexBytes => _rows * 65 * 8;
 
   /// After the index comes a word for each chunk, which is zero unless new
   /// objects go there, and else one more than the objects that stay.
-  int get _nooks => objects + (1 << 14);
-  int get _nookBytes => objects ~/ _nook * 4 + (1 << 16);
+  int get _nooks => nooksPlace(bits);
 
   /// From the work stack back to those words, which takes no register.
   int get _nookPlace => _nooks - workStart;
 
   /// Where the objects wait that a collection has yet to visit. There is a word
   /// for each that could live, but few are ever in use.
-  int get workStart =>
-      objects + objects ~/ (8 * _granule) + _chunk + _nookBytes;
+  int get workStart => marksEnd(bits);
   int get workEnd => workStart + objects ~/ _minimum * 8;
 }
 
 /// The heap's first size.
-const _chunk = 1 << 16;
+const _chunk = chunkBytes;
 const _minimumWindow = 8 * _chunk;
-
-/// Up to 16 MiB of traced objects have at least as much room as they take, and
-/// more than that have less. A program that moves objects has half of that until
-/// it was granted [_longRun]. One that ends before would pay more for new pages
-/// than it saves by tracing less.
-const _rootScale = stressesCollector ? 1 << 6 : 1 << 12;
-const _longRun = stressesCollector ? 1 << 20 : 1 << 28;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.
-const _armed = 4, _color = 5;
+const _armed = 4, _color = markPlace;
 
 /// The system calls that map pages and that end the process.
 ///
@@ -170,6 +143,9 @@ const _armed = 4, _color = 5;
 /// handler when its process exits or the image that holds it is unloaded.
 typedef PageServices = ({
   Declaration map,
+
+  /// What maps new usable memory of a size, if the program has that.
+  Declaration? mapNew,
   Declaration end,
 
   /// What [end] tells the caller of a command, as when the stack is exhausted.
@@ -248,7 +224,7 @@ final class HeapPlan(
 
   int get bytes {
     if (_rootless) return youngLimit + 8;
-    if (indexed || counted) return _heapStateBytes;
+    if (indexed || counted || everyAllocation) return _heapStateBytes;
     if (_native) return _externalLimit + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _scanned + 8;
@@ -259,7 +235,6 @@ final class HeapPlan(
   List<LirFunction> services(
     PageServices pages, {
     required String anchor,
-    int instructionBytes = 4,
     required Set<Declaration> entries,
     InitialGrant? grant,
     bool ownsCursor = false,
@@ -285,7 +260,6 @@ final class HeapPlan(
     final shared = arrays.where((id) => id != allocateUnset).length == 2;
     // In this order the loops of small programs need the least padding.
     return [
-      _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -301,21 +275,18 @@ final class HeapPlan(
           plan: this,
         ),
       if (shared) _cleared(this),
-      _Collector(pages, anchor, features, threads: threads).build(),
+      _Collector(pages, anchor, features, modules, threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
         _rememberPart(this, whole: entries.contains(rememberStore)),
-      if (indexed) ...[
-        _Refill(space, moves: moves).build(),
-        if (moves) ..._nurseryServices(pages, features),
-        _gather(pages, space, moves: moves),
-        _insert(space, moves: moves),
-      ],
-      if (entries.contains(releaseStorage)) _releaseArray(features),
+      if (indexed && moves) ..._nurseryServices(pages, features),
       _reportExhausted(pages),
       if (!indexed && !_rootless) _hole(space),
       if (threads != null) ..._sharedTracing(this, features, threads),
-      if (pages.commit case final commit?) _extend(features, commit),
+      if (pages.commit case final commit?) ...[
+        _extend(features, commit),
+        if (moves) _emptied(this),
+      ],
       ..._lifetimeServices(features),
       if (entries.contains(countCollections)) _countCollections(),
       if (entries.contains(wordOfReference))
@@ -511,17 +482,19 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     ValueId tag,
   ) {
     short.branch(start, later, again);
-    final found = later.call(plan.moves ? _renew : _reuse, [bytes]);
+    final found = later.call(plan.moves ? renewGrant : refillOld, [bytes]);
     final ready = f.block();
     later.branch(found, ready, exhausted);
     _tag(ready, found, tag);
     final enough = exhausted.less(
       exhausted.sum(
         // Where chunks are full, a collection comes first.
-        plan.moves ? exhausted.sum(bytes, exhausted.read(heap, _mode)) : bytes,
-        exhausted.read(heap, _spent),
+        plan.moves
+            ? exhausted.sum(bytes, exhausted.read(heap, heapMode))
+            : bytes,
+        exhausted.read(heap, heapSpent),
       ),
-      exhausted.read(heap, _budget),
+      exhausted.read(heap, heapBudget),
     );
     final pressure = f.block();
     exhausted.branch(
@@ -530,7 +503,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       pressure,
     );
     final threshold = pressure.read(heap, _threshold);
-    final budget = pressure.read(heap, _budget);
+    final budget = pressure.read(heap, heapBudget);
     final large = pressure.less(budget, pressure.scaled(bytes, 2));
     final occupied = pressure.read(heap, _old);
     final roomy = pressure.less(
@@ -550,7 +523,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final base = grow.read(heap, _cursor);
     final wanted = grow.distance(start, grow.sum(base, bytes));
     final failed = f.block(), grown = f.block(), stop = f.block();
-    final beyond = grow.shiftedRight(wanted, plan.space._bits);
+    final beyond = grow.shiftedRight(wanted, plan.space.bits);
     grow.branch(beyond, failed, grown);
     // Retry a partial trace once with the remembered generation included.
     failed.write(heap, _threshold, failed.number(0));

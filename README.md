@@ -97,9 +97,7 @@ dart pub add dartc
 dart run dartc build hello.dart -o hello
 ```
 
-The package includes a compiler library built by dartc for each supported host. The Dart SDK prepares the launcher and loads the host library. The compiler includes its standard libraries and can produce output for any supported target.
-
-`dart pub global activate dartc` does not work: it does not run the build hook that bundles the library. If you activated dartc that way, run `dart pub global deactivate dartc` and use `dart install dartc`.
+The package is small and holds no compiler. It starts the `dartc` of its own version: the one that the install scripts put on your machine, or else one that it downloads once from the release on GitHub, checks and keeps in the cache directory of dartc. `DARTC` names another one to start, and `DARTC_MIRROR` a server that has the files of the releases.
 
 To compile from an application running on the Dart SDK:
 
@@ -107,8 +105,7 @@ To compile from an application running on the Dart SDK:
 import 'package:dartc/compiler.dart';
 
 Future<void> main() async {
-  final bytes = await compileProgram('hello.dart');
-  writeProgram(bytes, 'hello');
+  await compileProgram('hello.dart', 'hello');
 }
 ```
 
@@ -191,8 +188,22 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
-`dartc create hello` starts a project with a program, a library and a test. In a
-directory that has code already, `dartc create` only adds what makes it a project.
+`dartc init hello` starts a project with a program, a library and a test. In a
+directory that has code already, `dartc init` only adds what makes it a project.
+`dartc create` starts one from a template:
+
+```sh
+dartc create user/repo shop           # a repository on GitHub
+dartc create user/repo/examples/web   # a directory in it
+dartc create user/repo#v1.2.0 shop    # a branch, tag or commit
+dartc create ../template shop         # a directory here
+dartc create jaspr shop               # a package with a bin/create.dart
+```
+
+Every project is a template. dartc copies its files and puts the new name in place
+of the old one, in `pubspec.yaml`, in imports and in the names of files. It runs
+nothing from there. A package runs its own program, so dartc asks before the first
+time, or does not with `--yes`.
 
 dartc brings the packages of a project too, and needs no Dart SDK for that:
 
@@ -344,6 +355,49 @@ it is done. `exit` of `dart:io` and an uncaught error still end the process.
 
 </details>
 
+<details>
+<summary><strong>Memory outside of the heap · An experiment</strong></summary>
+
+`package:dartc/memory.dart` reads and writes memory that no collector looks
+after. A later version may change it. Isolates can work on the same memory:
+
+```dart
+import 'dart:isolate';
+import 'package:dartc/memory.dart';
+
+Future<void> main() async {
+  final count = Address.allocate(8)..int64 = 0;
+  final at = count.value;
+  await [
+    for (var i = 0; i < 4; i++)
+      Isolate.run(() => Address(at).fetchAddInt64(1)),
+  ].wait;
+  print(count.int64); // 4
+  count.free();
+}
+```
+
+An `Arena` is for many small pieces that are done with together. It gives each
+with `allocate`, and takes all of them back with `close`.
+
+`@heapless` before a function says that it gets by with such memory and with
+numbers. dartc then refuses to compile it where it, or anything that it calls,
+makes or uses an object.
+
+`package:dartc/thread.dart` lets isolates sleep until another one has changed such
+memory: `waitInt64` and `wake` for a word, and a `Mutex` in one. A sleeping isolate
+takes no messages. In a library, that needs `--isolate-per-thread` if a later call
+is to wake it.
+
+Nothing is checked, as for a pointer of C: a wrong address can end the process or
+change other values. Like `package:dartc/ffi.dart`, it is a library that dartc
+brings itself, `dartc:memory`. With the official `dart`, it works through
+`dart:ffi`, except for the four operations that threads can use on one word at
+the same time. `bool.fromEnvironment('dartc.library.memory')` tells whether those
+are there.
+
+</details>
+
 ## 🧩 Fit your build
 
 An executable is ready to run. Libraries let you bring compiled Dart functions into another application.
@@ -359,6 +413,25 @@ Use `.so` for shared-library filenames on Linux. Add `--header math.h` to genera
 On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with the import library that callers link. A program that links an object or a static library also names the system libraries that its Dart code uses: `ws2_32`, `iphlpapi` and `dnsapi` for the network, `bcrypt` for random numbers, and `ntdll` for the version of the system.
 
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
+
+### The compiler as a library
+
+A program can compile Dart without starting `dartc`. Each
+[release](https://github.com/medz/dartc/releases/latest) has
+`libdartc-<system>_<processor>.tar.xz` with dartc as an object, a static and a
+shared library, the header `dartc.h` and an example in C. It has one function,
+which takes the arguments of `dartc build` or `dartc check`:
+
+```c
+const char *arguments[] = {"build", "main.dart", "-o", "main"};
+int32_t exit_code;
+dartc_run(4, arguments, print, NULL, &exit_code);
+```
+
+Several threads can call it at once. The library needs no Dart SDK and no other
+file, and on Linux a system with glibc. For other commands, or to be able to
+stop a compilation, start the program `dartc`.
+[What the library needs of your process](tool/library/dartc.h)
 
 ### The cache
 
@@ -663,7 +736,8 @@ Pass `--release` to have the new compiler build the standalone releases and
 shared compiler libraries for every system that runs dartc, or
 `--release=windows-x64` for one of them. The build writes the shared libraries
 to `pub/dartc/native/` and the executables under `build/standalone/`. It uses
-`xz` to write the archives with fixed tar metadata. The accompanying JSON
+`xz` to write the archives with fixed tar metadata. A `.gz` beside each holds
+the executable alone, which a Dart program can unpack. The accompanying JSON
 records the archive SHA-256 and the build ID and SHA-256 of each binary. Pub
 packaging, testing and publishing remain separate from the native build.
 

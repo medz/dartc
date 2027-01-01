@@ -40,6 +40,7 @@ Run the last command again whenever dependencies change.
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
 | `dart run tool/sdk_tests.dart [<test>...]` | Runs the [tests of the Dart SDK](#tests-of-the-dart-sdk) for the standard libraries, on Linux. |
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
+| `cd pub/dartc && DARTC=<dartc> dart test` | Runs the tests of the published package, which starts that dartc. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
 | `dart tool/build.dart --checkout=. --for-tests --stress=8 build/dartc` | Builds a dartc whose programs collect garbage all the time, to run the tests with after a change to the collector. The Stress workflow does it every day. |
 | `dart tool/build.dart --checkout=. --for-tests --shares=all build/dartc` | Builds a dartc whose programs share code between all type arguments, to run the tests with after a change to generic functions. The Stress workflow does it every day. |
@@ -156,15 +157,17 @@ closed until the upstream has more.
 
 ### Tests of the Dart SDK
 
-The Dart SDK has tests of its standard libraries, which show where dartc
-differs. They do not say who is right. `tool/sdk_tests.dart` downloads those
-of the latest stable release and runs them, and this repository holds no copy.
+The Dart SDK has tests of the language and of its standard libraries, which show
+where dartc differs. They do not say who is right. `tool/sdk_tests.dart`
+downloads those of the latest stable release and runs them, and this repository
+holds no copy.
 
 The [SDK tests](.github/workflows/sdk-tests.yml) workflow looks for a new
 release once a day and runs the tests that changed. A change to a library on
-`main` runs the tests of that library, and those that failed last and have an
-issue. Before a minor or major release, all of them run by hand on the commit to
-release, as [Releases](#releases) says.
+`main` runs the tests of that library, one to the front of the compiler those of
+the language, and both those that failed last and have an issue. Before a minor
+or major release, all of them run by hand on the commit to release, as
+[Releases](#releases) says.
 
 A failure that the official `dart` shares on the same host counts for neither
 side. Any other gets an issue with the label `needs verdict`. A test has one
@@ -185,8 +188,8 @@ clause or the comment that decides. A verdict ends when the test or its first
 failure changes, and the issue of the test opens again, as it does for a test
 that passed and fails again. Remove the entry of a test that passes.
 
-The report gives for each library the share that passes of the tests that
-apply: those that pass, the defects and those not judged yet.
+The report gives for the language and for each library the share that passes of
+the tests that apply: those that pass, the defects and those not judged yet.
 
 ## Changes to speed, size or compile time
 
@@ -270,7 +273,8 @@ or of a maintenance branch. No other branch lasts.
    run names its commit. If `main` has moved past the one to release, run them
    on a temporary branch at that commit and delete the branch afterwards.
 4. When they pass, push the tag `v<version>` to that commit. It publishes what
-   Release packaged. If they fail, fix `main` and release a later commit, with
+   Release packaged: first the files here, as a prerelease and never changed
+   again, then the package, then the release as the latest. If they fail, fix `main` and release a later commit, with
    what `changes/` then holds added to the section.
 
 ### Earlier versions

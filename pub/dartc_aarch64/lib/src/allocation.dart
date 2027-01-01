@@ -46,6 +46,8 @@ RegisterFile _bank(List<int> doubles) => RegisterFile(
   resultArea: 8,
   context: 15,
   wordResults: _wordArguments,
+  // LSE has the old word in x1 before x0.
+  exchange: (changes: 5, kept: {2}, inPlace: false),
   floatingResults: _floatingArguments,
 );
 
