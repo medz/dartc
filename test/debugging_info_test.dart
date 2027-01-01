@@ -1,7 +1,9 @@
 /// The file that `--save-debugging-info` writes beside a program.
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:test/test.dart';
 
@@ -126,22 +128,32 @@ void main() {
     expect(file.readAsBytesSync().take(4), [0x7f, ...'ELF'.codeUnits]);
   });
 
-  test('tools read the lines of a trace from the file', () async {
-    final file = '${work.path}/lines', program = '${work.path}/program.exe';
-    await buildTo(program, source(_failing), ['-S', file]);
+  test('the file has the line of each call in a trace', () async {
+    final file = File('${work.path}/lines'), program = '${work.path}/app.exe';
+    await buildTo(program, source(_failing), ['-S', file.path]);
     final run = await runTestProgram(program);
     if (run == null) return;
     final trace = RegExp(
       r'^#\d+ (.*) \((0x[0-9a-f]+)\)$',
       multiLine: true,
     ).allMatches(run.stdout).toList();
+    final lines = _linesOf(file.readAsBytesSync());
     expect(
-      [for (final line in trace) line[1]],
-      ['fail', 'fail', 'check', 'main.<anonymous closure>', 'main'],
+      [for (final line in trace) (line[1], lines[int.parse(line[2]!)])],
+      [
+        ('fail', 'main.dart:3'),
+        ('fail', 'main.dart:2'),
+        ('check', 'main.dart:9'),
+        ('main.<anonymous closure>', 'main.dart:23'),
+        // This became part of the function that the trace names.
+        ('main', 'main.dart:15'),
+      ],
+      reason: run.stdout,
     );
+    if (!Platform.isLinux) return;
     final read = await Process.run('addr2line', [
       '-ipfe',
-      file,
+      file.path,
       for (final line in trace) line[2]!,
     ]);
     expect((read.stdout as String).trim().split('\n'), [
@@ -152,5 +164,80 @@ void main() {
       'show at ./main.dart:15',
       ' (inlined by) main at ./main.dart:23',
     ], reason: '${run.stdout}${read.stderr}');
-  }, testOn: 'linux');
+  }, tags: 'native');
+}
+
+/// The file and line that the line program of the ELF file [elf] gives to each
+/// address where a row starts.
+/// [DWARF 5](https://dwarfstd.org/dwarf5std.html), section 6.2.
+Map<int, String> _linesOf(Uint8List elf) {
+  final data = ByteData.sublistView(elf);
+  int word(int at) => data.getUint64(at, .little);
+  final sections = word(40), count = data.getUint16(60, .little);
+  (int, int) section(int i) =>
+      (word(sections + 64 * i + 24), word(sections + 64 * i + 32));
+  final (names, _) = section(count - 1);
+  var at = 0;
+  String text() {
+    final start = at;
+    while (elf[at] != 0) {
+      at++;
+    }
+    return utf8.decode(elf.sublist(start, at++));
+  }
+
+  int number() {
+    var value = 0, shift = 0;
+    do {
+      value |= (elf[at] & 127) << shift;
+      shift += 7;
+    } while (elf[at++] > 127);
+    return value;
+  }
+
+  var end = 0;
+  for (var i = 1; i < count; i++) {
+    at = names + data.getUint32(sections + 64 * i, .little);
+    if (text() != '.debug_line') continue;
+    final (start, bytes) = section(i);
+    at = start;
+    end = start + bytes;
+    break;
+  }
+  expect(data.getUint32(at, .little), end - at - 4);
+  expect(data.getUint16(at + 4, .little), 5);
+  final program = at + 12 + data.getUint32(at + 8, .little);
+  at += 17;
+  at += elf[at];
+  List<String> paths() {
+    for (var formats = elf[at++]; formats > 0; formats--) {
+      expect((number(), number()), (1, 8));
+    }
+    return [for (var left = number(); left > 0; left--) text()];
+  }
+
+  expect(paths(), ['.']);
+  final files = paths(), rows = <int, String>{};
+  expect(at, program);
+  var address = 0, file = 1, line = 1;
+  while (at < end) {
+    switch (elf[at++]) {
+      case 0:
+        final length = number();
+        if (elf[at] == 2) address = word(at + 1);
+        at += length;
+      case 1:
+        rows[address] = '${files[file]}:$line';
+      case 2:
+        address += number();
+      case 3:
+        final start = at, value = number(), bits = 7 * (at - start);
+        line += value.toSigned(bits);
+      case 4:
+        file = number();
+      case final other:
+        fail('No operation $other is expected.');
+    }
+  }
+  return rows;
 }
