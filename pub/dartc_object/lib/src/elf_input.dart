@@ -92,15 +92,16 @@ final class _ElfInput(
         if (isWeak) optional.add(text);
       } else if (section == _common) {
         final size = _data.getUint64(at + 16, .little);
-        symbols[text] = InputSymbol(
-          _count + _commons.length,
-          0,
-          isWeak: true,
-          sharedBytes: size,
+        final place = InputSection(
+          .data,
+          Uint8List(0),
+          size,
+          value,
+          () => const [],
         );
-        _commons.add(
-          InputSection(.data, Uint8List(0), size, value, () => const []),
-        );
+        final number = _count + _commons.length;
+        symbols[text] = InputSymbol(number, 0, isWeak: true, shared: place);
+        _commons.add(place);
       } else {
         symbols[text] = InputSymbol(section, value, isWeak: isWeak);
       }

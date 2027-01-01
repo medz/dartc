@@ -112,15 +112,16 @@ final class _MachoInput(
       case undefined when value != 0:
         // Several objects can declare it.
         final alignment = 1 << (flags >> 8 & 15);
-        symbols[text] = InputSymbol(
-          _headers.length + _commons.length,
-          0,
-          isWeak: true,
-          sharedBytes: value,
+        final place = InputSection(
+          .data,
+          Uint8List(0),
+          value,
+          alignment,
+          () => const [],
         );
-        _commons.add(
-          InputSection(.data, Uint8List(0), value, alignment, () => const []),
-        );
+        final number = _headers.length + _commons.length;
+        symbols[text] = InputSymbol(number, 0, isWeak: true, shared: place);
+        _commons.add(place);
       case undefined:
         if (flags & weakUse != 0) optional.add(text);
       case inSection:

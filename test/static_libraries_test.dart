@@ -207,6 +207,7 @@ void main() async => print([value(), await Isolate.run(() => value())]);
       for (final (first, second) in [
         ('__attribute__((weak)) int x = 7; $use', 'int x; $other'),
         ('int x; $use', 'int x[9]; int other(void) { return ++x[8]; }'),
+        ('int x; $use', '__attribute__((aligned(64))) int x; $other'),
       ]) {
         final built = await build(first, second);
         expect(built.code, 1);

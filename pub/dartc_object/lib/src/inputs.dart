@@ -61,15 +61,17 @@ final class InputSymbol(
   final int offset, {
   required final bool isWeak,
 
-  /// The size of a variable that several objects can declare without a value,
-  /// or else 0. One of them holds it if nothing else defines it for good.
-  final int sharedBytes = 0,
+  /// The place for a variable that several objects can declare without a value.
+  /// One of them gives it if nothing else defines the variable for good.
+  final InputSection? shared,
 }) {
-  int get _strength => !isWeak
-      ? 2
-      : sharedBytes > 0
-      ? 1
-      : 0;
+  /// Whether linkers take this where [other] is known already.
+  bool _replaces(InputSymbol other) {
+    if (!isWeak || !other.isWeak) return other.isWeak;
+    final (own, known) = (shared, other.shared);
+    if (own == null || known == null) return own != null;
+    return own.zeroBytes > known.zeroBytes || own.alignment > known.alignment;
+  }
 }
 
 /// What a compiler for C made of one source, of a library called [name].
@@ -130,10 +132,7 @@ final class InputLibrary(
       final other = _symbols[name];
       if (other == null) {
         _symbols[name] = (object, symbol);
-      } else if (symbol._strength > other.$2._strength ||
-          symbol.isWeak &&
-              symbol.sharedBytes > other.$2.sharedBytes &&
-              other.$2.sharedBytes > 0) {
+      } else if (symbol._replaces(other.$2)) {
         // What was found before could be in use already.
         throw ImageError(
           'not supported yet: ${object.name} replaces $name of '
