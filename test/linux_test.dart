@@ -137,6 +137,11 @@ void main() {
     );
   });
 
+  test('a crash writes what a heap holds and not what it reserves', () async {
+    final program = await build('test/isolates/dumped.dart');
+    await expectRuns(program, output: 'true\ntrue\n');
+  });
+
   test(
     'a failed command reaps the worker before leaving the process',
     () async {

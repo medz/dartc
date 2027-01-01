@@ -6,7 +6,7 @@ part of '../dartc_runtime.dart';
 final class _Arena(
   final WordBuilder f,
   WordBlock entry,
-  PageServices pages,
+  final PageServices pages,
   final int mapped, {
   required bool handsOn,
 }) {
@@ -21,14 +21,21 @@ final class _Arena(
     start = entry.read(heap, _start);
     entry.branch(start, prior, first);
     address = opened.parameters.single;
-    var map = first;
+    var map = first, fresh = opened;
     if (handsOn) {
       final held = first.read(heap, _held);
       map = f.block();
+      fresh = f.block(1);
       first.fork(held, opened.edge([held]), map.edge());
       opened.write(heap, _held, address);
     }
-    _openArena(map, pages, map.number(mapped), failed, opened);
+    _openArena(map, pages, map.number(mapped), failed, fresh);
+    if (pages.unsaved case final advice?) {
+      final rest = fresh.offset(fresh.parameters.single, _chunk);
+      final bytes = fresh.number(mapped - _chunk);
+      fresh.call(discardPages, [rest, bytes, fresh.number(advice)]);
+    }
+    if (handsOn) fresh.jump(opened, [fresh.parameters.single]);
     opened.write(heap, _start, address);
     if (pages.release case final release?) {
       opened.call(releaseAtUnload, [opened.data(release)]);
@@ -36,23 +43,27 @@ final class _Arena(
     if (pages.watch case final watch?) opened.call(watch, []);
   }
 
-  (WordBlock, ValueId) base() {
-    final ready = f.block(1);
+  /// The start of the arena, which has room for [bytes] there.
+  (WordBlock, ValueId) base(ValueId bytes) {
+    opened.write(heap, _limit, opened.offset(address, _chunk));
+    final ready = f.block(1), more = f.block(), done = f.block();
     opened.jump(ready, [address]);
     prior.jump(ready, [start]);
-    return (ready, ready.parameters.single);
+    final base = ready.parameters.single, after = ready.sum(base, bytes);
+    final limit = ready.read(heap, _limit);
+    ready.branch(ready.less(limit, after), more, done);
+    _extendTo(more, pages, base, limit, after);
+    more.write(heap, _limit, after);
+    more.end = Jump(done.edge());
+    return (done, base);
   }
 
   /// Only the bounds and grant number can outlive this operation.
   (WordBlock, ValueId) reissue(ValueId bytes) {
-    opened.write(heap, _limit, opened.offset(address, _chunk));
-    final (ready, base) = this.base();
+    final (ready, base) = this.base(bytes);
     final claim = f.block();
     ready.branch(ready.less(ready.number(mapped), bytes), failed, claim);
-    final after = claim.sum(base, bytes);
-    final high = claim.larger(after, claim.read(heap, _limit));
-    claim.write(heap, _limit, high);
-    claim.grant(heap, after);
+    claim.grant(heap, claim.sum(base, bytes));
     return (claim, base);
   }
 }

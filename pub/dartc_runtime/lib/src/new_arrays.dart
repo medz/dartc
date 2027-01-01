@@ -46,7 +46,7 @@ LirFunction _array(
       pages,
       plan.space.objects,
       handsOn: plan.handsOn,
-    ).base();
+    ).base(bytes);
     b.write(result, 0, tag);
   } else {
     if (plan._bumps) {

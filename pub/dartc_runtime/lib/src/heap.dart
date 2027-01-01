@@ -168,6 +168,11 @@ typedef PageServices = ({
   /// The advice of [discardPages] that asks for large pages, if there is one. The
   /// next number refuses them. A kernel that has none fails, which does no harm.
   int? large,
+
+  /// The advice of [discardPages] that leaves pages out of the file that the
+  /// system writes of a crash, if it would read all that is mapped. The next
+  /// number takes them in again.
+  int? unsaved,
   String? release,
 
   /// What the first mapping calls after that, as [watchProcess].
@@ -535,7 +540,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       grown.charge(heap, end, rounded);
       grown.adds(heap, end);
     }
-    if (pages.commit != null) grown.call(_extendHeap, [start, end, rounded]);
+    _extendTo(grown, pages, start, end, rounded);
     grown.write(heap, _end, rounded);
     grown.write(heap, _limit, rounded);
     grown.end = Jump(retry);
