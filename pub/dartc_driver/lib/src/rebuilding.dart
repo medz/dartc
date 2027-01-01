@@ -226,6 +226,7 @@ final class CommandBuilder(
           surroundings,
         );
         _mark('patched');
+        _names(base.named);
         return .ofBytes(bytes);
       } on _NeedsLink catch (error) {
         _mark('LINK ${error.why}');
@@ -287,11 +288,22 @@ final class CommandBuilder(
       _ => null,
     };
     isAnew = _base != null;
+    if (_base case final base?) _names(base._sites.addresses);
     lastImage = null;
     keepsPlaces = false;
     _store();
     _mark('base');
     return image;
+  }
+
+  void _names(Map<String, int> all) {
+    if (Platform.environment['DARTC_NAMES'] case final path?) {
+      final ids = {for (final e in _code.symbols.entries) e.value: '${e.key}'};
+      File(path).writeAsStringSync([
+        for (final e in all.entries)
+          '${e.value.toRadixString(16)} ${e.key} ${ids[e.key] ?? ''}',
+      ].join('\n'));
+    }
   }
 
   /// Puts the code where it takes the least.

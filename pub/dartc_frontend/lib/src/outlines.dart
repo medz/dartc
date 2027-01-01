@@ -11,6 +11,9 @@ final class _Changes(
 
   /// All declarations that do, each with its library and class.
   final Set<String> members,
+
+  /// The classes whose objects are others now, each with its library.
+  final Set<String> classes,
 );
 
 /// Tells that only the whole program answers what a function asks.
@@ -30,179 +33,27 @@ final class _Stored(
 
   /// How to ask for the instances of generic functions.
   final Map<Declaration, _Recipe> recipes,
+
+  /// By the library and the name of the class of each type, or nothing.
+  final Map<String, List<_Question>> questions,
+  final _General general,
+
+  /// The function objects by their tags, the boxes, and the functions that show.
+  final Map<int, _StoredTarget> targets,
+  final List<_StoredBox> boxes,
+  final List<List<String>> shows,
+  final List<_StoredMade> made,
+  final Map<int, int> shapes,
 );
 
-/// Names a function of a library, with the [types] that stand for its type
-/// parameters as a [_TypeWriter] says them.
-final class _Recipe(
-  final String library,
-  final String owner,
-  final String name,
-  final List<List<String>> types, {
-  required final int sort,
-  required final bool isBody,
-  required final int nth,
+/// What can be a general word: instances by the types of their classes and by
+/// those that they have, numbers, and whether types show as they are.
+typedef _General = ({
+  List<List<String>> classes,
+  List<List<String>> types,
+  Set<Scalar> scalars,
+  Set<bool> shown,
 });
-
-/// Writes types as words that mean the same in the next program.
-final class _TypeWriter(final Model model) {
-  final words = <String>[];
-
-  void add(DartType type) {
-    if (type == model.someType) return words.add('some');
-    if (type == model.otherType) return words.add('other');
-    if (type.plain == model.anyType) {
-      return words.add(type.isNullable ? 'any?' : 'any');
-    }
-    final sort = type.isNullable ? '?' : '';
-    switch (type) {
-      case DynamicType():
-        words.add('dynamic');
-      case VoidType():
-        words.add('void');
-      case NeverType():
-        words.add('never');
-      case InterfaceType(:final element, :final typeArguments):
-        words.addAll([
-          'class$sort',
-          '${element.library.uri}',
-          element.name,
-          '${typeArguments.length}',
-        ]);
-        typeArguments.forEach(add);
-      case RecordType(:final positionalFields, :final namedFields):
-        words.addAll([
-          'record$sort',
-          '${positionalFields.length}',
-          '${namedFields.length}',
-          for (final f in namedFields) f.name!,
-        ]);
-        for (final f in positionalFields) {
-          add(f.type);
-        }
-        for (final f in namedFields) {
-          add(f.type);
-        }
-      case FunctionType(:final formalParameters, :final returnType)
-          when type.typeParameters.isEmpty &&
-              formalParameters.every((p) => p.isRequiredPositional):
-        words.addAll(['function$sort', '${formalParameters.length}']);
-        add(returnType);
-        for (final p in formalParameters) {
-          add(p.type);
-        }
-      default:
-        words.add('unknown ${type.key}');
-    }
-  }
-}
-
-/// Reads what a [_TypeWriter] wrote.
-final class _TypeReader(final LibraryMir sources) {
-  Model get model => sources.model;
-  late final _libraries = {
-    for (final l in [...sources.libraries.own, ...sources.libraries.standard])
-      '${l.uri}': l,
-  };
-  final _classes = <(String, String), InterfaceElement>{};
-  late List<String> _words;
-  int _at = 0;
-
-  DartType read(List<String> words) {
-    _words = words;
-    _at = 0;
-    return _next();
-  }
-
-  String _word() => _words[_at++];
-
-  DartType _next() {
-    final word = _word(), isNullable = word.endsWith('?');
-    final type = switch (isNullable
-        ? word.substring(0, word.length - 1)
-        : word) {
-      'some' => model.someType,
-      'other' => model.otherType,
-      'any' => model.anyType,
-      'dynamic' => model.dynamicType,
-      'void' => model.voidType,
-      'never' => model.neverType,
-      'class' => _class(),
-      'record' => _record(),
-      'function' => _function(),
-      _ => throw NeedsWhole('type $word'),
-    };
-    return isNullable ? type.orNull : type;
-  }
-
-  InterfaceElement _classOf(String uri, String name) =>
-      _classes[(uri, name)] ??=
-          [
-            for (final e in _libraries[uri]?.declarations ?? const <Element>[])
-              if (e is InterfaceElement && e.name == name) e,
-          ].firstOrNull ??
-          (throw NeedsWhole('no class $uri $name'));
-
-  static int sortOf(ExecutableElement e) => switch (e) {
-    GetterElement() => 1,
-    SetterElement() => 2,
-    ConstructorElement() => 3,
-    _ => 0,
-  };
-
-  /// The function that [recipe] names, or null if there is none any more.
-  _Routine? routine(_Recipe recipe) {
-    final _Recipe(:library, :owner, :name, :sort) = recipe;
-    final within = [
-      for (final e in _libraries[library]?.declarations ?? const <Element>[])
-        if (owner.isNotEmpty && e is InstanceElement && e.name == owner) ...[
-          ...e.members,
-          if (e is InterfaceElement) ?e.getConstructor(name),
-        ] else if (owner.isEmpty)
-          e,
-    ];
-    final found = [
-      for (final e in within)
-        for (final f in [
-          if (e is ExecutableElement) e,
-          if (e is PropertyInducingElement) ...[e.getter, ?e.setter],
-        ])
-          if (f.name == name && sortOf(f) == sort) f,
-    ].firstOrNull;
-    return found == null
-        ? null
-        : _Routine(
-            found,
-            ownTypes(_Routine._parametersOf(found), [
-              for (final t in recipe.types) read(t),
-            ]),
-            isBody: recipe.isBody,
-            nth: recipe.nth,
-          );
-  }
-
-  InterfaceType _class() {
-    final element = _classOf(_word(), _word());
-    final count = int.parse(_word());
-    return element.instantiate([for (var i = 0; i < count; i++) _next()]);
-  }
-
-  FunctionType _function() {
-    final count = int.parse(_word()), result = _next();
-    return model.functionType(result, [
-      for (var i = 0; i < count; i++) _next(),
-    ]);
-  }
-
-  RecordType _record() {
-    final positional = int.parse(_word()), named = int.parse(_word());
-    final names = [for (var i = 0; i < named; i++) _word()];
-    return model.recordType(
-      [for (var i = 0; i < positional; i++) _next()],
-      {for (final name in names) name: _next()},
-    );
-  }
-}
 
 extension LibraryMirStored on LibraryMir {
   static Map<String, List<Tree>> _treesOf(LibrarySources libraries) => {
@@ -214,6 +65,7 @@ extension LibraryMirStored on LibraryMir {
   _Changes _changesSince(_Stored old) {
     final now = _treesOf(libraries);
     final touched = <String>{}, names = <String>{}, members = <String>{};
+    final classes = <String>{};
     var isSeen = old.trees.keys.any((uri) => !now.containsKey(uri));
     now.forEach((uri, trees) {
       final before = old.trees[uri];
@@ -230,14 +82,21 @@ extension LibraryMirStored on LibraryMir {
           if (a[key] == b[key]) continue;
           isSeen = true;
           final isNew = a[key] == null, name = key.split('.').last;
-          if (!key.startsWith('f ') && !key.startsWith('v .')) {
-            // A new class matters once there are objects of it.
-            final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
-            if (a.containsKey('$owner{')) throw NeedsWhole('class: $key');
-            if (!isNew) throw NeedsWhole('declaration: $key');
-          } else {
+          final shown = a[key] ?? b[key]!;
+          final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
+          if (key.endsWith('{') && !key.contains(' ')) {
+            if (a[key] != null)
+              classes.add('$uri ${key.substring(0, key.length - 1)}');
+            continue;
+          }
+          if (key.startsWith('v ') &&
+              owner.isNotEmpty &&
+              !shown.startsWith('static ') &&
+              !shown.startsWith('const ')) {
+            classes.add('$uri $owner');
+          }
+          {
             final plain = name.replaceAll('=', '');
-            final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
             if (owner.isNotEmpty) {
               names.add(plain.startsWith('_') ? '$uri $plain' : plain);
             }
@@ -263,7 +122,28 @@ extension LibraryMirStored on LibraryMir {
         }
       }
     }
-    return _Changes(touched, names, members);
+    return _Changes(touched, names, members, _newVersions(classes));
+  }
+
+  /// Takes all of [changed] and the classes below them for new ones.
+  Set<String> _newVersions(Set<String> changed) {
+    if (changed.isEmpty) return const {};
+    String nameOf(InterfaceElement e) => '${e.library.uri} ${e.name}';
+    final found = {
+      for (final l in libraries.own)
+        for (final e in l.declarations)
+          if (e is InterfaceElement &&
+              (changed.contains(nameOf(e)) ||
+                  e.allSupertypes.any(
+                    (t) => changed.contains(nameOf(t.element)),
+                  )))
+            nameOf(e),
+    };
+    final versions = numbering!._versions;
+    for (final name in found) {
+      versions[name] = '#${int.parse(versions[name]?.substring(1) ?? '0') + 1}';
+    }
+    return {...found, ...changed};
   }
 
   /// All that functions which are only made at the end follow from, as names.
@@ -275,6 +155,9 @@ extension LibraryMirStored on LibraryMir {
     for (final k in _generalKinds) 'general ${k.key}',
     for (final s in _generalScalars) 'scalar $s',
     for (final k in _runtimeTypes.keys) 'type $k',
+    for (final (symbol: _, sort: _, key: _, :type) in _forms)
+      if (type is InterfaceType)
+        'form ${type.element.library.uri} ${type.element.name}',
     for (final k in _boxes.keys) 'box $k',
     for (final MapEntry(:key, :value) in _reached.entries)
       for (final t in value.types)
@@ -297,10 +180,43 @@ extension LibraryMirStored on LibraryMir {
       ('redirectsPrint', _redirectsPrint),
       ('general', _general != null),
       ('imports', _imports.isNotEmpty),
-      ('failures', false),
+      ('schedules', _usesEvents),
+      ('interrupts', _usesInterrupts),
     ])
       if (isSo) name,
   };
+
+  /// Takes what was so in the last program for what is.
+  void _know(_Stored old) {
+    _known = old.world;
+    bool has(String name) => _known.contains(name);
+    readsTraces |= has('readsTraces');
+    servesHandles |= has('servesHandles');
+    receivesFromC |= has('receivesFromC');
+    startsIsolates |= has('startsIsolates');
+    endsIsolates |= has('endsIsolates');
+    _readsNames |= has('readsNames');
+    _testsTypes |= has('testsTypes');
+    _makesTypes |= has('makesTypes');
+    _namesGenericFunctions |= has('namesGeneric');
+    _namesFutureOr |= has('namesFutureOr');
+    _asksRecords |= has('asksRecords');
+    _redirectsPrint |= has('redirectsPrint');
+    _constants.old = old.made;
+    _oldShapes = old.shapes;
+    _generalScalars.addAll(old.general.scalars);
+    _typesShown.addAll(old.general.shown);
+  }
+
+  _General _generalOf() {
+    List<String> words(DartType type) => (_TypeWriter(model)..add(type)).words;
+    return (
+      classes: [for (final c in _generalInstances.classes) words(c.shape)],
+      types: [for (final t in _generalInstances.types) words(t)],
+      scalars: {..._generalScalars},
+      shown: {..._typesShown},
+    );
+  }
 
   /// The program after [changes], with what [old] has of all others. Throws
   /// [NeedsWhole] if more than the functions of those libraries follows.
@@ -340,12 +256,67 @@ extension LibraryMirStored on LibraryMir {
     final bodies = <Declaration, BuiltFunction>{}, reached = <Declaration>{};
     final reader = _TypeReader(this);
     var isLoaded = false;
+    final loaded = <_Class>{};
+    var general = const <_Class>{};
+    final recall = _recall = _Recall(this, old, reader, changes);
+    _know(old);
     void load() {
       if (isLoaded) return;
       isLoaded = true;
       for (final words in old.classes) {
-        _objects.create(_objects.at(reader.read(words) as InterfaceType));
+        if (reader.find(words, except: changes.classes) case final type?) {
+          final c = _objects.at(type as InterfaceType);
+          loaded.add(c);
+          _objects.create(c);
+        }
       }
+      List<DartType> found(List<List<String>> all) => [
+        for (final words in all) ?reader.find(words, except: changes.classes),
+      ];
+      final classes = {
+        for (final t in found(old.general.classes))
+          _objects.at(t as InterfaceType),
+      }.toList()..sort((a, b) => a.tag.compareTo(b.tag));
+      _generalInstances = _generalInstances.union(
+        _Instances(
+          classes,
+          types: [for (final t in found(old.general.types)) t as InterfaceType],
+        ),
+      );
+      general = {..._objects.all(_generalInstances)};
+      recall.others();
+    }
+
+    // The classes that the last program has are known to those that stay.
+    final seen = <_Class>{};
+    final declared = <String>{...changes.touched};
+    late final callers = () {
+      final result = <Declaration, List<Declaration>>{};
+      kept.forEach((id, body) {
+        for (final c in body.callees) {
+          (result[c] ??= []).add(id);
+        }
+      });
+      return result;
+    }();
+
+    /// Has [ids] be made again, and what calls them if only that tells how.
+    /// Gives those of them that are in the program.
+    List<Declaration> renew(Iterable<Declaration> ids) {
+      final next = [...ids], result = <Declaration>[];
+      while (next.isNotEmpty) {
+        final id = next.removeLast();
+        if (!kept.containsKey(id) || !stale.add(id)) continue;
+        if (changes.touched.contains(id.library)) continue;
+        if (reached.remove(id)) result.add(id);
+        if (id.library.startsWith('dartc:') &&
+            !id.library.startsWith('dartc:_')) {
+          next.addAll(callers[id] ?? const []);
+        } else if (declared.add(id.library)) {
+          _allOf(id.library);
+        }
+      }
+      return result;
     }
 
     final asked = <_Target>{};
@@ -420,6 +391,44 @@ extension LibraryMirStored on LibraryMir {
             _ownMembers(changes.touched);
             continue;
           }
+          final outdated = [
+            for (final id in made)
+              if (_deferred[id] case final call?
+                  when reached.contains(id) &&
+                      call.body != null &&
+                      !call.isCurrent)
+                id,
+          ];
+          if (outdated.isNotEmpty) {
+            reached.removeAll(outdated);
+            next.addAll(outdated);
+            continue;
+          }
+          final fresh = _objects.created.difference(seen);
+          seen.addAll(fresh);
+          final changed = renew([
+            for (final c in fresh)
+              if (!loaded.contains(c)) ..._changedBy(c, old, reader, changes),
+            if (_objects.all(_generalInstances) case final all
+                when !general.containsAll(all)) ...[
+              if ((general = {...all}).isNotEmpty)
+                for (final q in old.questions['general'] ?? const <_Question>[])
+                  ...q.functions,
+            ],
+            ...recall.changed(),
+          ]);
+          // What they call is gone.
+          final others = changed.isEmpty
+              ? renew([for (final id in later) ...?callers[id]])
+              : changed;
+          if (changed.isEmpty && others.isNotEmpty) {
+            reached.removeAll(later);
+            later.clear();
+          }
+          if (others.isNotEmpty) {
+            next.addAll(others);
+            continue;
+          }
           break;
         }
         later.removeAll(again);
@@ -450,9 +459,6 @@ extension LibraryMirStored on LibraryMir {
           load();
           body = call.body = _packed(_complete(call));
         }
-        if (call.answers!.any((a) => !a.isOfClasses)) {
-          throw NeedsWhole(_why('new', id, from, kept));
-        }
       } else if (_tableBodies[id] case final table?) {
         made.add(id);
         body = table;
@@ -469,8 +475,20 @@ extension LibraryMirStored on LibraryMir {
     if (later.isNotEmpty)
       throw NeedsWhole(_why('no source', later.first, from, kept));
     _finishConstants();
+    final hasTypes = _runtimeTypes.keys.any((k) => !_known.contains('type $k'));
+    if (hasTypes) {
+      load();
+      _checkForms(reader);
+      _describeForms();
+      if (bodies.containsKey(_typeTextGeneral)) _showTypes();
+    }
+    final events = '${_events?.uri}';
+    if (!_usesInterrupts && bodies.containsKey(interruptIsolate) ||
+        !_usesEvents && bodies.keys.any((id) => id.library == events)) {
+      throw NeedsWhole('events');
+    }
     for (final key in _worldOf()) {
-      if (!old.world.contains(key)) {
+      if (!_grows.contains(key.split(' ').first) && !old.world.contains(key)) {
         final tag = int.tryParse(key.split(' ').last);
         final name = [
           for (final MapEntry(:key, :value)
@@ -482,6 +500,7 @@ extension LibraryMirStored on LibraryMir {
     }
     _tags.settle();
     if ((_tags as _LastingTags).moved) throw NeedsWhole('tags');
+    if (hasTypes) _coverTypes();
     final edges = Map.of(layouts);
     layouts.clear();
     edges.forEach((tag, own) => layouts[_tags[tag]] = own);
@@ -500,6 +519,73 @@ extension LibraryMirStored on LibraryMir {
     final facts = _joined(old.facts, _facts(own, const {}), bodies);
     stderr.writeln('PARTLY ${made.length} of ${bodies.length}');
     return MirProgram(facts, numbering!._settled, [...bodies.values]);
+  }
+
+  /// The deferred functions of [old] that change with objects of [c].
+  Iterable<Declaration> _changedBy(
+    _Class c,
+    _Stored old,
+    _TypeReader reader,
+    _Changes changes,
+  ) sync* {
+    final shape = c.shape;
+    for (final e in {
+      c.element,
+      for (final t in c.type.allSupertypes) t.element,
+    }) {
+      for (final q
+          in old.questions['${e.library.uri} ${e.name}'] ??
+              const <_Question>[]) {
+        final type = reader.find(q.type!, except: changes.classes);
+        if (type is! InterfaceType) continue;
+        if (q.about == .ownClasses
+            ? hasOwnShape(shape, type)
+            : hasShape(shape, type)) {
+          yield* q.functions;
+        }
+      }
+    }
+    for (final q in old.questions[''] ?? const <_Question>[]) {
+      yield* q.functions;
+    }
+  }
+
+  /// What a program can have more of, by the first words that [_worldOf] has.
+  static const _grows = {
+    'class',
+    'general',
+    'function',
+    'opened',
+    'shown',
+    'box',
+    'type',
+    'form',
+    'made',
+  };
+
+  /// Throws [NeedsWhole] if a type that is new is one of a type before it, which
+  /// does not tell that.
+  void _checkForms(_TypeReader reader) {
+    final fresh = {
+      for (final (symbol: _, sort: _, key: _, :type) in _forms)
+        if (type is InterfaceType &&
+            !_known.contains(
+              'form ${type.element.library.uri} ${type.element.name}',
+            ))
+          type.element,
+    };
+    if (fresh.isEmpty) return;
+    for (final key in _known) {
+      if (!key.startsWith('form ')) continue;
+      final [_, uri, name] = key.split(' ');
+      for (final t
+          in reader._find(uri, name)?.allSupertypes ??
+              const <InterfaceType>[]) {
+        if (fresh.contains(t.element)) {
+          throw NeedsWhole('form ${t.element.name} of $name');
+        }
+      }
+    }
   }
 
   /// Asks for the members that generic classes and mixins in [touched] have for
@@ -563,21 +649,11 @@ extension LibraryMirStored on LibraryMir {
   Map<Declaration, _Recipe> _recipes() => {
     for (final _Instance(:id, :routine) in _instances.values)
       if (routine.types.isNotEmpty &&
-          routine.place == null &&
-          routine.alias == null &&
-          routine.inherited == null &&
-          !routine.isForwarder &&
           !id.library.startsWith('dart') &&
-          routine.element is! LocalFunctionElement)
-        id: _Recipe(
-          '${routine.library.uri}',
-          routine.element.enclosingElement?.name ?? '',
-          routine.element.name,
-          [for (final t in routine.shape) (_TypeWriter(model)..add(t)).words],
-          sort: _TypeReader.sortOf(routine.element),
-          isBody: routine.isBody,
-          nth: routine.nth,
-        ),
+          routine.element is! LocalFunctionElement &&
+          routine.inherited == null &&
+          routine.alias == null)
+        id: ?_Recipe.of(routine),
   };
 
   String _why(

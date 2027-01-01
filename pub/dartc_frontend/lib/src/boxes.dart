@@ -8,6 +8,15 @@ part of '../dartc_frontend.dart';
 /// int, and in one with two general words where it was made as an
 /// `(Object, Object)`. They are equal and have the same types.
 final class _RecordBox(final _Record kind, final int tag) {
+  /// Takes what one of the last program had.
+  void merge(_Record record, List<int> values) {
+    made ??= record;
+    if (made != record) made = kind;
+    for (final (i, value) in values.indexed) {
+      _values[i] |= value;
+    }
+  }
+
   /// What the fields have at every construction, widened to the storage
   /// representation when two constructions disagree.
   _Record? made;
@@ -285,7 +294,8 @@ extension on LibraryMir {
   _RecordBox _makeBox(_Record kind) => _boxOf(kind)..add(kind);
 
   /// A later construction can change this answer without adding a box.
-  _Record _madeAs(_RecordBox box) => _ask(() => [box.made!]).single;
+  _Record _madeAs(_RecordBox box) =>
+      _ask(() => [box.made!], .boxes, box.kind.shape).single;
 
   /// All boxes that the program makes, in the order of their tags.
   List<_RecordBox> get _madeBoxes => _ask(
@@ -293,6 +303,7 @@ extension on LibraryMir {
       for (final box in _boxes.values)
         if (box.made != null) box,
     ]),
+    .boxes,
   );
 
   /// The boxes that can have a record of [kind].
@@ -301,6 +312,8 @@ extension on LibraryMir {
       for (final box in _boxes.values)
         if (box.kind.shape == kind.shape && box.holds(kind)) box,
     ]),
+    .boxes,
+    kind.shape,
   );
 
   static List<_RecordBox> _byTag(List<_RecordBox> boxes) =>

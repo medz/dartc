@@ -19,6 +19,9 @@ final class Numbering({required final bool keepsLines}) {
   final _settled = <MirOp>[];
   var _functions = <Declaration, BuiltFunction>{};
 
+  /// See [Model.versions], and what they were at the last [mark].
+  var _versions = <String, String>{}, _oldVersions = const <String, String>{};
+
   /// The last program, if the next one can go on from it.
   _Stored? _stored;
 
@@ -27,7 +30,6 @@ final class Numbering({required final bool keepsLines}) {
     final operations = _packs.operations;
     for (var i = _settled.length; i < operations.length; i++) {
       final op = operations[i];
-      if (op is _SoleBox) throw NeedsWhole('records');
       _settled.add(sources._settled(op));
     }
     return [
@@ -68,6 +70,7 @@ final class Numbering({required final bool keepsLines}) {
     _next = _nextStored = null;
     _goesOn = true;
     isOther = false;
+    _oldVersions = {..._versions};
     _tags.mark();
     _marked = (
       operations: _packs.operations.length,
@@ -82,11 +85,14 @@ final class Numbering({required final bool keepsLines}) {
     final (:operations, :constants, :tables) = _marked!;
     _next = _nextStored = null;
     _goesOn = true;
+    _versions = {..._oldVersions};
     _tags.reset();
     _packs.shorten(operations);
     if (_settled.length > operations) _settled.length = operations;
     _shorten(_constants._keys, constants);
-    _constants._reserved.removeWhere((s) => int.parse(s.split(".").last) >= constants);
+    _constants._reserved.removeWhere(
+      (s) => int.parse(s.split(".").last) >= constants,
+    );
     _shorten(_tables, tables);
   }
 
@@ -260,11 +266,10 @@ final class _LastingTags() extends _Tags {
   @override
   int take(Object name, [Object? family, _Tagged tagged = .generic]) {
     final Object? text = family == null ? null : _textOf(family);
-    final row = text == null
-        ? 0
-        : _families[(tagged, text)] ??= tagged.firstRow + _families.length;
+    final row = text == null ? 0 : _rowOf(tagged, text);
     return _take('${tagged.index} ${_textOf(name)}', () {
-      if (_unused[row] case [..., final last] && final unused) {
+      if (_unused[row] case [..., final last] && final unused
+          when _marked == null) {
         unused.removeLast();
         return last;
       }
@@ -275,9 +280,30 @@ final class _LastingTags() extends _Tags {
     });
   }
 
+  /// The row of a family. What is new since the last [mark] has rows of its own
+  /// at the end of all, which no range in code that stays goes over.
+  int _rowOf(_Tagged tagged, Object text) {
+    int add(Object text) =>
+        _families[(tagged, text)] ??= tagged.firstRow + _families.length;
+    final old = _marked?.families;
+    if (old == null) return add(text);
+    final row = _families[(tagged, text)];
+    return row != null && row - tagged.firstRow < old
+        ? add((text, old))
+        : add(text);
+  }
+
+  // New rows of a kind come between it and the next one.
+  @override
+  bool _endsBetween(int last, int end) {
+    final row = last >> _Tags._row, next = end >> _Tags._row;
+    return row != next && (row == 0 || _kindOf(row) != _kindOf(next));
+  }
+
   /// The tag of [e], which the program declares without type parameters.
   int ofClass(InterfaceElement e) => _take(_textOf(e), () {
-    final tag = _gone.isEmpty ? _free++ : _gone.first;
+    // Code that stays can take one that is gone for one of its own.
+    final tag = _gone.isEmpty || _marked != null ? _free++ : _gone.first;
     _gone.remove(tag);
     _classes.add(tag);
     return tag;
@@ -299,7 +325,10 @@ final class _LastingTags() extends _Tags {
   }
 
   static String _textOf(Object name) => switch (name) {
-    InterfaceElement() => '${name.library.uri} ${name.name}',
+    InterfaceElement(:final library, name: final own, :final model) =>
+      switch ('${library.uri} $own') {
+        final name => '$name${model.versions[name] ?? ''}',
+      },
     // Most closures come after others whose lines change.
     (final _Routine code, final _Kind? bound, final DartType type) =>
       '${code.declaration} ${bound?.key} ${type.key}',
@@ -352,7 +381,8 @@ final class _LastingTags() extends _Tags {
       final kind = _kindOf(row);
       // Ranges of tags need the rows of a kind in order.
       if (_ends.keys.any((r) => r > row && _kindOf(r) == kind)) return false;
-      final first = _spare[kind]!, next = first + _roomFor(count);
+      final first = _spare[kind]!;
+      final next = first + (_marked == null ? _roomFor(count) : count + 2);
       if (next > _spareEnds[kind]!) return false;
       _starts[row] = first;
       _ends[row] = next;

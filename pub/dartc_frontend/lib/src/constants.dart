@@ -32,6 +32,9 @@ final class _Constants() {
   /// The functions that make the other objects when they are first asked for.
   final made = <Constant, Declaration>{};
 
+  /// Those that the last program had.
+  var old = const <_StoredMade>[];
+
   /// The symbol of the data that comes later for [key], which no field is.
   String reserve(String key) => _keys.putIfAbsent((-1, key), () {
     final symbol = 'dartc.constant.${_keys.length}';

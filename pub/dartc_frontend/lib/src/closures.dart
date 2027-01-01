@@ -125,7 +125,25 @@ final class _Closures(final LibraryMir sources) {
   }
 
   /// The functions of [type] that a value can be, once all are known.
-  List<_Target> within(DartType type) => sources._ask(() => _within.of(type));
+  List<_Target> within(DartType type) => sources._ask(
+    () {
+      sources._recall?.functions(type);
+      return _within.of(type);
+    },
+    .functions,
+    type,
+  );
+
+  /// The tags of all opened functions.
+  List<int> get openTags => sources._ask(
+    () => {
+      ...opened.keys,
+      for (final MapEntry(key: tag, :value)
+          in (sources._recall?.old.targets ?? const {}).entries)
+        if (value.isOpened) tag,
+    }.toList(),
+    .functionTags,
+  );
 
   _CapturePlan plan(Element e) {
     final root = _rootOf(e);
@@ -233,11 +251,7 @@ final class _Closures(final LibraryMir sources) {
       (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
     );
     final canonical = routine.canonical, type = _typeOf(canonical);
-    final tag = sources._tags.take(
-      (canonical, bound, type),
-      type,
-      .function,
-    );
+    final tag = sources._tags.take((canonical, bound, type), type, .function);
     final made = _Target(
       canonical,
       bound,

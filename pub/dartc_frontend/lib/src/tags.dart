@@ -69,10 +69,14 @@ base class _Tags(var int _free) {
     return _after[row]! << _row;
   }
 
+  /// Whether no range can go on from [last] to [end].
+  bool _endsBetween(int last, int end) => false;
+
   /// The fewest ranges that have all of [tags] and others only if [free].
   List<(int, int)> ranges(Iterable<int> tags, [bool Function(int)? free]) {
     final result = <(int, int)>[];
     bool isFree(int last, int end) {
+      if (_endsBetween(last, end)) return false;
       for (var tag = _next(last); tag < end; tag = _next(tag)) {
         if (free == null || !free(tag)) return false;
       }
@@ -162,6 +166,8 @@ extension on LibraryMir {
     _TagNumber(:final value, :final from) => IntLiteral(
       _tags[value] - _tags[from],
     ),
+    // The next program can have more.
+    _SoleBox() when numbering != null => IntLiteral(0),
     _SoleBox() => IntLiteral(switch (_soleBoxes[op]) {
       (final own, final kind) =>
         _boxesOf(kind).every((box) => box == own) ? 1 : 0,

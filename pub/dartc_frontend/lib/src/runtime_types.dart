@@ -373,6 +373,9 @@ extension on _Builder {
   /// supertype.
   bool _isTold(_Class c) {
     final type = sources._typeOf(c);
+    final known = sources._known;
+    // The types of the last program do not say that objects of [c] have them.
+    if (known.isNotEmpty && !known.contains('class ${c.tag}')) return false;
     return type.typeArguments.isEmpty &&
         type.allSupertypes.every((t) => t.typeArguments.isEmpty);
   }

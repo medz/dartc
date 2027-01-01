@@ -109,6 +109,8 @@ part 'src/switches.dart';
 part 'src/cascades.dart';
 part 'src/asserts.dart';
 part 'src/outlines.dart';
+part 'src/recalling.dart';
+part 'src/stored_words.dart';
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
@@ -238,17 +240,29 @@ final class LibraryMir(
 
   /// What [entry] reaches.
   MirProgram command() {
+    if (numbering case final numbering?) model.versions = numbering._versions;
     if (numbering case Numbering(_goesOn: true, _stored: final old?)) {
       try {
         final changes = _changesSince(old);
         final result = _partly(start!, old, changes);
         numbering!._nextStored = _Stored(
           LibraryMirStored._treesOf(libraries),
-          old.world,
+          {...old.world, ..._worldOf()},
           result.facts,
           old.idle,
-          old.classes,
+          [
+            ...old.classes,
+            for (final c in _objects.created)
+              (_TypeWriter(model)..add(c.shape)).words,
+          ],
           {...old.recipes, ..._recipes()},
+          _joinedQuestions(old),
+          _generalOf(),
+          _targetsStored(old.targets),
+          _boxesStored(),
+          _showsStored(),
+          _madeStored(),
+          _shapes,
         );
         return result;
       } on NeedsWhole catch (problem) {
@@ -271,10 +285,7 @@ final class LibraryMir(
     start!,
     main,
     _Demand(const []),
-    [
-      if (entry!.formalParameters.any((p) => p.isPositional))
-        _Value.arguments,
-    ],
+    [if (entry!.formalParameters.any((p) => p.isPositional)) _Value.arguments],
     _Value.nullValue,
     (f, given) => f._callMain(given),
   );
@@ -312,6 +323,13 @@ final class LibraryMir(
   ];
 
   final _generalScalars = <Scalar>{};
+
+  /// What the last program had, as [_worldOf] says it, if this goes on from it.
+  Set<String> _known = const {};
+  _Recall? _recall;
+
+  /// The [_shapes] of the last program.
+  Map<int, int> _oldShapes = const {};
   final _deferred = <Declaration, _Deferred>{};
   final _signatures = <CallSignature, CallSignature>{};
   final _shortSignatures = <int, CallSignature>{};
@@ -383,7 +401,9 @@ final class LibraryMir(
       _classesSeen = 0;
       _reach(roots, reached, exports);
       if (_only != null) {
-        stderr.writeln('ONLY ${_clock.elapsedMicroseconds} us ${reached.length}');
+        stderr.writeln(
+          'ONLY ${_clock.elapsedMicroseconds} us ${reached.length}',
+        );
         if (_dumpPath == null) exit(0);
         _Dump(this).write();
       }
@@ -414,6 +434,8 @@ final class LibraryMir(
           if (i.waits) i.id,
       };
       final recipes = numbering == null ? null : _recipes();
+      final world = numbering == null ? null : _worldOf();
+      final questions = numbering == null ? null : _questions(reached);
       // Whoever gets them decides how long they last.
       _instances.clear();
       _copies.clear();
@@ -426,7 +448,7 @@ final class LibraryMir(
         final facts = _facts(known, exports);
         numbering._nextStored = _Stored(
           LibraryMirStored._treesOf(libraries),
-          _worldOf(),
+          world!,
           facts,
           idle,
           [
@@ -434,6 +456,13 @@ final class LibraryMir(
               (_TypeWriter(model)..add(c.shape)).words,
           ],
           recipes!,
+          questions!,
+          _generalOf(),
+          _targetsStored(),
+          _boxesStored(),
+          _showsStored(),
+          _madeStored(),
+          _shapes,
         );
         _constants.leave();
         return MirProgram(facts, numbering._settled, known);

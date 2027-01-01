@@ -132,7 +132,13 @@ extension on LibraryMir {
     final values = [
       for (final c in _objects.created) ([c.tag], _boundOf(c)),
       ([for (final box in _madeBoxes) box.tag], model.recordClass),
-      ([for (final t in _closures.targets) t.tag], model.functionClass),
+      (
+        [
+          for (final t in _closures.targets) t.tag,
+          ...?_recall?.old.targets.keys,
+        ],
+        model.functionClass,
+      ),
       if (_general case final tags?) ...[
         ([tags.none], model.nullType),
         ([tags.integer], model.intType),

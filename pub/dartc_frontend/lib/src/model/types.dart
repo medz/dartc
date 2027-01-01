@@ -224,7 +224,8 @@ final class InterfaceType(
     final InterfaceElement(:name, :library) = element;
     // Two libraries can have private classes of one name.
     final isKnown = library.isInSdk && !name.startsWith('_');
-    final from = isKnown ? '' : '@${library.uri}';
+    final version = model.versions['${library.uri} $name'] ?? '';
+    final from = isKnown ? '' : '@${library.uri}$version';
     final arguments = typeArguments.isEmpty
         ? ''
         : '<${_keysOf(typeArguments, bound)}>';

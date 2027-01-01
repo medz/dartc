@@ -40,19 +40,30 @@ extension on LibraryMir {
             ]);
       final limits = _limitsOf(routine);
       if (limits.skip(1).any((k) => k == null)) continue;
-      found.add(_request(routine, [_Functions([t]), for (final k in limits.skip(1)) k!]));
+      found.add(
+        _request(routine, [
+          _Functions([t]),
+          for (final k in limits.skip(1)) k!,
+        ]),
+      );
     }
     return found;
   }
 
   /// Everything that [uri] declares, for the kinds of its declaration.
   List<Declaration> _allOf(String uri) {
-    final library = libraries.own.firstWhere((l) => '${l.uri}' == uri);
+    final library = [
+      ...libraries.own,
+      ...libraries.standard,
+    ].where((l) => '${l.uri}' == uri).firstOrNull;
+    if (library == null) return const [];
     final found = <Declaration>[];
     void add(ExecutableElement e) {
       if (e.isExternal ||
           e is ConstructorElement && e.enclosingElement is EnumElement ||
-          e is! PropertyAccessorElement && e.body.isNone && e is! ConstructorElement) {
+          e is! PropertyAccessorElement &&
+              e.body.isNone &&
+              e is! ConstructorElement) {
         return;
       }
       _Field? place;
@@ -61,7 +72,9 @@ extension on LibraryMir {
         if (!_nonlocal(variable)) {
           final owner = e.enclosingElement;
           if (owner is! ClassElement || owner.typeParameters.isNotEmpty) return;
-          place = _objects.plainAt(owner).fields[_FieldOf(variable as FieldElement)];
+          place = _objects
+              .plainAt(owner)
+              .fields[_FieldOf(variable as FieldElement)];
           if (place == null) return;
         }
         if (variable.isConst) return;
@@ -70,10 +83,15 @@ extension on LibraryMir {
       }
       final parameters = _Routine._parametersOf(e);
       final own = [for (final p in parameters) p.own.type];
-      final routine = _Routine(e, ownTypes(parameters, shapesOf(parameters, own)), place: place);
+      final routine = _Routine(
+        e,
+        ownTypes(parameters, shapesOf(parameters, own)),
+        place: place,
+      );
       for (final r in [
         routine,
-        if (e is ConstructorElement && !e.isFactory && _hasStatements(e)) routine.body,
+        if (e is ConstructorElement && !e.isFactory && _hasStatements(e))
+          routine.body,
       ]) {
         try {
           if (!_supports(r)) continue;
@@ -140,7 +158,8 @@ final class _Dump(final LibraryMir m) {
     if (c == null) return 'missing';
     final own = _instances[s];
     final fields = own == null ? c.fields : c.fields.take(own.size);
-    final r = 'C(${tag(c.tag)} ${c.text} ${[for (final f in fields) f.reference == null ? '${f.bits}' : constant(f.reference!)].join(',')} ${own?.types.map((t) => t.key)})';
+    final r =
+        'C(${tag(c.tag)} ${c.text} ${[for (final f in fields) f.reference == null ? '${f.bits}' : constant(f.reference!)].join(',')} ${own?.types.map((t) => t.key)})';
     return r.length > 200 ? 'C#${_digest(r)}' : r;
   }();
 
@@ -150,8 +169,7 @@ final class _Dump(final LibraryMir m) {
     _ => '$d',
   };
 
-  String signature(CallSignature s) =>
-      '${m._signatureText(s)}';
+  String signature(CallSignature s) => '${m._signatureText(s)}';
 
   String op(MirOp o) => switch (o) {
     _TagNumber(:final value, :final from) =>
@@ -159,20 +177,32 @@ final class _Dump(final LibraryMir m) {
     _SoleBox(:final _keys) => 'sole $_keys',
     IntLiteral(:final value) => 'int $value',
     ConstantReference(:final symbol) => 'const ${constant(symbol)}',
-    NewInstance(:final classTag, :final fields, :final storage, :final traced) =>
+    NewInstance(
+      :final classTag,
+      :final fields,
+      :final storage,
+      :final traced,
+    ) =>
       'new ${tag(classTag)} $fields ${storage.index} $traced',
     NewChain(:final classTag, :final link, :final values) =>
       'chain ${tag(classTag)} $link $values',
     ClassTag(:final usual) => 'class ${tag(usual)}',
     FunctionReference(:final target) => 'ref ${name(target)}',
-    SelectedFunction(:final table) => 'select ${table.library == 'dartc:tables' ? this.table(table) : name(table)}',
-    SelectedConstant(:final table) => 'pick ${table.library == 'dartc:tables' ? this.table(table) : name(table)}',
+    SelectedFunction(:final table) =>
+      'select ${table.library == 'dartc:tables' ? this.table(table) : name(table)}',
+    SelectedConstant(:final table) =>
+      'pick ${table.library == 'dartc:tables' ? this.table(table) : name(table)}',
     TableOp<Object>() => 'table',
     Invoke(:final signature) => 'invoke ${this.signature(signature)}',
     Activate(:final target, :final classTag) =>
       'activate ${name(target)} ${tag(classTag)}',
     Suspend(:final toOne) => 'suspend $toOne',
-    StaticCall(:final target, :final signature, :final classTag, :final fails) =>
+    StaticCall(
+      :final target,
+      :final signature,
+      :final classTag,
+      :final fails,
+    ) =>
       'call ${name(target)} ${this.signature(signature)} ${tag(classTag)} $fails',
     NewByteList o => 'bytes ${tag(o.classTag)} ${o.storage.index} ${o.cleared}',
     NewArray o => 'array ${tag(o.classTag)} ${o.reference} ${o.cleared}',
@@ -186,27 +216,38 @@ final class _Dump(final LibraryMir m) {
   }
 
   void write() {
-    final out = StringBuffer(), text = _dumpText == null ? null : StringBuffer();
+    final out = StringBuffer(),
+        text = _dumpText == null ? null : StringBuffer();
     m._tables.forEach((t, id) => _tables[id] = t);
     final operations = m._packs.operations;
     void all(String kind, Declaration id, BuiltFunction? body) {
       if (body == null) return;
-      final f = body.code.open(operations), b = StringBuffer(signature(f.signature));
+      final f = body.code.open(operations),
+          b = StringBuffer(signature(f.signature));
       for (final block in f.blocks) {
-        b.write('\n b${block.id.index}(${[for (final p in block.parameters) p.index].join(',')})${block.cold ? ' cold' : ''}');
+        b.write(
+          '\n b${block.id.index}(${[for (final p in block.parameters) p.index].join(',')})${block.cold ? ' cold' : ''}',
+        );
         for (final (id, o) in block.definitions) {
-          b.write('\n  ${id.index} = ${op(o)} ${[for (final v in o.inputs) v.index].join(',')}');
+          b.write(
+            '\n  ${id.index} = ${op(o)} ${[for (final v in o.inputs) v.index].join(',')}',
+          );
         }
         final e = block.end;
-        b.write('\n  ${e.runtimeType} ${[for (final v in e.inputs) v.index].join(',')} -> ${[for (final x in e.edges) '${x.block.index}:${x.arguments.length}'].join(',')}');
+        b.write(
+          '\n  ${e.runtimeType} ${[for (final v in e.inputs) v.index].join(',')} -> ${[for (final x in e.edges) '${x.block.index}:${x.arguments.length}'].join(',')}',
+        );
       }
       final s = '$b';
       var h = 0xcbf29ce484222;
       for (var i = 0; i < s.length; i++) {
         h = (h ^ s.codeUnitAt(i)) * 0x100000001b3;
       }
-      out.writeln('$kind\t${id.library}\t${name(id)}\t${h.toRadixString(16)}\t${f.blocks.fold(0, (n, x) => n + x.definitions.length)}');
-      if (text != null && s.length < 20000) text.writeln('#### $kind ${name(id)}\n$s');
+      out.writeln(
+        '$kind\t${id.library}\t${name(id)}\t${h.toRadixString(16)}\t${f.blocks.fold(0, (n, x) => n + x.definitions.length)}',
+      );
+      if (text != null && s.length < 20000)
+        text.writeln('#### $kind ${name(id)}\n$s');
     }
 
     for (final i in m._instances.values) {
@@ -219,7 +260,10 @@ final class _Dump(final LibraryMir m) {
       out.writeln('x\t${id.library}\t${name(id)}\t0\t0');
     }
     for (final MapEntry(:key, :value) in m._refusals.entries) {
-      final (line, _) = m.model.lineOf(value.source.file, value.source.tree.start(value.node));
+      final (line, _) = m.model.lineOf(
+        value.source.file,
+        value.source.tree.start(value.node),
+      );
       out.writeln('r\t${key.library}\t${name(key)}\t$line\t0');
     }
     File(_dumpPath!).writeAsStringSync('$out');

@@ -211,7 +211,7 @@ extension on _Builder {
   /// are small numbers, or all that [tag] can be.
   ValueId _isAmong(ValueId tag, Iterable<int> tags) {
     final own = tags.toList(), all = sources._tags;
-    return _isWithin(tag, sources._ask(() => all.ranges(own), ofClasses: true));
+    return _isWithin(tag, sources._ask(() => all.ranges(own), .classes));
   }
 
   /// Whether [tag] is in one of [ranges]. Each comparison halves what is left.
@@ -271,12 +271,13 @@ extension on _Builder {
   /// The function values that compare what they hold.
   List<_Target> get _boundWithEquals {
     final opened = closures.opened;
-    return sources._ask(
-      () => [
+    return sources._ask(() {
+      sources._recall?.equalFunctions();
+      return [
         for (final t in opened.values)
           if (t.comparesFields) t,
-      ],
-    );
+      ];
+    }, .equalFunctions);
   }
 
   List<(int, Scalar)> get _generalNumbers => [

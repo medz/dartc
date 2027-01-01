@@ -155,10 +155,8 @@ extension on _Builder {
 
   /// The number of a constant that this isolate has made, or -1.
   _Typed _numberOf(ValueId object) {
-    for (final (number, value) in sources._madeConstants.indexed) {
-      final made = _define(ReadBinding(
-        _keptWord(sources._constants.made[value]!),
-      ));
+    for (final (number, (id, _)) in sources._madeConstants.indexed) {
+      final made = _define(ReadBinding(_keptWord(id)));
       _onTrue(
         _define(WordEquals(made, object)),
         () => _exit(_integer(_literal(number))),
@@ -168,8 +166,16 @@ extension on _Builder {
   }
 
   _Typed _constantNumbered(ValueId number) {
-    for (final (i, value) in sources._madeConstants.indexed) {
-      _onTag(number, [i], () => _exit(_toGeneral(_madeConstant(value))));
+    for (final (i, (id, value)) in sources._madeConstants.indexed) {
+      _onTag(number, [i], () {
+        _exit(
+          _toGeneral(
+            value == null
+                ? .of(const _Memory(.object), _define(StaticCall(id, const [])))
+                : _madeConstant(value),
+          ),
+        );
+      });
     }
     return _toGeneral(_null);
   }
@@ -177,25 +183,47 @@ extension on _Builder {
 
 extension on LibraryMir {
   /// Whether some code can end another isolate while that runs.
-  bool get _interrupts =>
-      _ask(() => [_instances.containsKey(interruptIsolate)]).single;
+  bool get _interrupts => _ask(() => [_usesInterrupts]).single;
 
-  List<Constant> get _madeConstants => _ask(_constants.made.keys.toList);
+  bool get _usesInterrupts => _known.isEmpty
+      ? _instances.containsKey(interruptIsolate)
+      : _known.contains('interrupts');
 
-  List<(int tag, int shape)> get _messageShapes => _ask(() {
+  /// The constants that are made when they are first read. This program tells
+  /// the value of only those that it has asked for.
+  List<(Declaration, Constant?)> get _madeConstants => _ask(() {
+    final now = {
+      for (final MapEntry(:key, :value) in _constants.made.entries) value: key,
+    };
+    return [
+      for (final (id, _) in _constants.old) (id, now.remove(id)),
+      for (final MapEntry(key: id, :value) in now.entries) (id, value),
+    ];
+  }, .constants);
+
+  List<(int tag, int shape)> get _messageShapes => _ask(
+    () => [for (final MapEntry(:key, :value) in _shapes.entries) (key, value)],
+    .shapes,
+  );
+
+  Map<int, int> get _shapes {
     final made = {
       for (final value in _constants.made.keys)
         _constantOwner(value, _constantType(value) as InterfaceType).tag,
+      for (final MapEntry(:key, :value) in _oldShapes.entries)
+        if (value > 0 && value & 1 != 0) key,
     };
-    return [
-      for (final tag in _activationTags.values) (tag, -1),
+    return {
+      ..._oldShapes,
+      for (final tag in _activationTags.values) tag: -1,
       for (final c in _objects.created)
-        if (_isUnsendable(c.element)) (c.tag, -1),
+        if (_isUnsendable(c.element)) c.tag: -1,
       for (final MapEntry(key: tag, value: slots) in _borrowed.entries)
-        if (slots != 0 && !made.contains(tag)) (tag, slots << 1),
-      for (final tag in made) (tag, (_borrowed[tag] ?? 0) << 1 | 1),
-    ];
-  });
+        if (slots != 0 && !made.contains(tag)) tag: slots << 1,
+      for (final tag in made)
+        tag: (_borrowed[tag] ?? (_oldShapes[tag] ?? 0) >> 1) << 1 | 1,
+    };
+  }
 
   /// Whether [type] or one of its supertypes says so.
   bool _isUnsendable(InterfaceElement type) => _unsendable[type] ??=

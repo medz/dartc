@@ -49,6 +49,8 @@ final class _LinkedBase(
   /// that is not here.
   final _before = <Declaration, _KeptCode?>{};
 
+  Map<String, int> named = {};
+
   /// Has [kept] be as it was here.
   void leave(Map<Declaration, _KeptCode> kept) {
     _before.forEach((id, own) {
@@ -327,6 +329,7 @@ final class _LinkedBase(
       for (final offset in module.readOnly.pointers.keys) objectsAt + offset,
     });
     own.remove(_roomSymbol);
+    if (Platform.environment['DARTC_NAMES'] != null) named = {...addresses, ...own};
     _redirect(words, own, symbols);
   }
 

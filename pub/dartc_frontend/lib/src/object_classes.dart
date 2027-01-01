@@ -195,13 +195,13 @@ final class _Objects(final LibraryMir sources) {
   /// The classes that an instance of [type] can have, once the whole program
   /// is built.
   List<_Class> within(InterfaceType type) =>
-      sources._ask(() => _within.of(type), ofClasses: true);
+      sources._ask(() => _within.of(type), .classes, type);
 
   late final _within = _ClassesWithin();
 
   /// The classes whose objects can run the code that a class has for [type].
   List<_Class> _owned(InterfaceType type) =>
-      sources._ask(() => _within.own.of(type), ofClasses: true);
+      sources._ask(() => _within.own.of(type), .ownClasses, type);
 
   /// The classes of the objects that the types of [kind] tell of.
   Iterable<_Class> typed(_Instances kind) =>
