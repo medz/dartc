@@ -318,6 +318,26 @@ void _reuse() {
 }
 
 void _configurations() {
+  test('what tells of the packages is known before it is read', () async {
+    await _workspace({'bundles': _bundles});
+    final tool = '${work.path}/.dart_tool';
+    for (final name in ['package_graph.json', 'package_config.json']) {
+      File('$tool/$name').deleteSync();
+      final files = <String>{};
+      await expectLater(
+        runBuildHooks(
+          '${work.path}/main.dart',
+          'linux_x64',
+          const {},
+          _compile,
+          files: files,
+        ),
+        throwsException,
+      );
+      expect(files, contains('$tool/$name'));
+    }
+  });
+
   test('only tests need the hooks of dev dependencies', () async {
     await _workspace({'bundles': _bundles}, forTests: true);
     expect((await _run()).supplies, isEmpty);

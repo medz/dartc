@@ -58,13 +58,16 @@ Future<HookAssets> runBuildHooks(
   int? threads,
   bool isTest = false,
 }) async {
-  final packages = packagesOf(program, configuration, isTest: isTest);
+  final packages = packagesOf(
+    program,
+    configuration,
+    isTest: isTest,
+    files: files,
+  );
   if (packages == null) return HookAssets(given, const []);
   final reached = packages.reachedFrom(packages.app).toList();
   files?.addAll(
     [
-      packages.config.uri,
-      packages.config.uri.resolve('package_graph.json'),
       packages.workspace.resolve('pubspec.yaml'),
       for (final package in reached) _hookOf(packages, package),
     ].map((u) => u.toFilePath()),
