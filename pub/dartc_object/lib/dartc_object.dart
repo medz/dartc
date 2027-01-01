@@ -48,6 +48,9 @@ extension type const AddressSite._(
 /// code is shared and has the lines of each, first those of what it is from.
 typedef CallLine = ({int offset, Object line, bool isNoted});
 
+/// Fragments that [Fragment.packAll] put together, and each line of their calls.
+typedef PackedCode = ({Uint8List bytes, List<Object> lines});
+
 /// The machine code of one function, with calls of others by their symbols.
 final class Fragment._(
   final String symbol,
@@ -162,6 +165,28 @@ final class Fragment._(
 
   /// All of this in few bytes, to keep and read again on its own.
   Uint8List get packed => (_CodeWriter()..fragment(this)).bytes;
+
+  /// All [fragments] with the lines of their calls, as few objects.
+  static PackedCode packAll(List<Fragment> fragments) {
+    final writer = _CodeWriter(), lines = writer.fragments(fragments);
+    return (bytes: writer.bytes, lines: lines);
+  }
+
+  static List<Fragment> unpackAll(PackedCode code) =>
+      _CodeReader(code.bytes).fragments(code.lines);
+
+  Fragment _withLines(List<CallLine> lines) => lines.isEmpty
+      ? this
+      : Fragment._(
+          symbol,
+          code,
+          relocations,
+          safepoints,
+          loops: loops,
+          exit: exit,
+          frames: frames,
+          lines: lines,
+        );
 
   /// This function with [rest] behind it, to which its end leads. Constants
   /// behind its code keep the branch.

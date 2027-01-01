@@ -166,8 +166,6 @@ typedef LinkedPlace = ({int address, int offset});
 
 /// What a tool needs to change parts of an image that is linked.
 abstract interface class LinkedPlaces() {
-  NativeObject get object;
-  Map<String, int> get addresses;
   LinkedPlace get text;
   LinkedPlace get constants;
   LinkedPlace get objects;
@@ -181,11 +179,18 @@ abstract interface class LinkedPlaces() {
   void setAddress(ByteData words, int address, int target);
 }
 
-/// Whether the next image that is linked tells its [lastPlaces].
+/// An image that was linked, and where its parts are.
+typedef LinkedImage = ({
+  NativeObject object,
+  Map<String, int> addresses,
+  LinkedPlaces places,
+});
+
+/// Whether the next image that is linked becomes the [lastImage].
 bool keepsPlaces = false;
 
-/// The places of the image that was linked last, if its system tells them.
-LinkedPlaces? lastPlaces;
+/// The image that was linked last, if its system tells the places.
+LinkedImage? lastImage;
 
 /// Writes at the place [local] of [words] what the code at the address [at] has
 /// for its reference [site], on x64.

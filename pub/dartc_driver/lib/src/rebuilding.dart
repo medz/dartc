@@ -1,33 +1,5 @@
 part of '../dartc_driver.dart';
 
-/// The code of one function, and what has to be known of it to put a program
-/// together.
-final class _KeptCode({
-  /// What it was made of, or null for one that C enters, which also follows
-  /// from how C does that.
-  required final BuiltFunction? source,
-
-  /// Its class tag if something starts it, and the tags of what it starts.
-  required final int? startedAs,
-  required final Map<Declaration, int> starts,
-
-  /// The references in its activation, if something starts it.
-  required final InstanceEdges? activation,
-
-  /// The functions whose calls can end it, and those of them that leave its
-  /// frame in place.
-  required final Set<Declaration?> last,
-  required final Set<Declaration?> framed,
-  required final List<Declaration> callees,
-  required final Set<BindingWord> words,
-  required final List<HeapShape> shapes,
-  required final TableOp<Object>? table,
-  required final bool entersC,
-}) {
-  late final List<Fragment> code;
-  late final List<String> imports;
-}
-
 /// What holds for all code of a program and is only known once its functions
 /// are. Code for anything else is of no use.
 typedef _Surroundings = ({
@@ -79,6 +51,9 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   _LinkedBase? _base;
   var _last = _LastTime();
 
+  /// Whether the last program was linked whole, and those after it start there.
+  bool isAnew = false;
+
   /// How many functions are translated for a program before the next ones start
   /// from that one.
   int get _most => 1000 + _kept.length ~/ 10;
@@ -128,6 +103,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     if (_isWhole || (assets?.linked.isNotEmpty ?? false)) return await whole();
     if (_numbering.isWorn) _start();
     _mark('read, check, run');
+    isAnew = false;
     if (_base case final base?) _goBack(base);
     try {
       await _plan.readCommand(program, numbering: _numbering);
@@ -138,7 +114,8 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     }
     _mark('translate');
     if (_numbering.isOther ||
-        _numbering.isWhole || _numbering.translated > _most) {
+        _numbering.isWhole ||
+        _numbering.translated > _most) {
       // The next ones would have to do as much again.
       _base = null;
     }
@@ -255,7 +232,6 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       imports: {...emission.imports, for (final f in live) ...f.imports},
     );
     _mark('gather ${live.length}');
-    if (Platform.environment['DARTC_PARTS'] != null) _tellSizes(read);
     keepsPlaces = true;
     final image = await _code._image(
       root,
@@ -278,16 +254,13 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     );
     _mark('link and write');
     _numbering.mark();
-    _base = switch (lastPlaces) {
-      final places? => _LinkedBase(
+    _base = switch (lastImage) {
+      final linked? => _LinkedBase(
         image.bytes,
-        places,
+        linked.places,
+        _Sites(linked),
         _layouts(live, facts.layouts),
-        (
-          literals: {..._code._literals},
-          constants: {..._code.constants},
-          tables: {..._code._tables},
-        ),
+        {..._code.constants},
         _arguments,
         surroundings,
         bindings._words,
@@ -299,8 +272,12 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       ),
       _ => null,
     };
-    lastPlaces = null;
+    isAnew = _base != null;
+    lastImage = null;
     keepsPlaces = false;
+    for (final own in live) {
+      own.packed;
+    }
     _mark('base');
     return image;
   }
@@ -312,56 +289,6 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         _code._placeTable(id, table, emission.symbol);
       }
     });
-  }
-
-  void _tellSizes(MirProgram read) {
-    final sizes = <String, List<int>>{},
-        own = {for (final r in _kept.keys) r.library};
-    final kinds = <String, String>{}, kindOf = <String, String>{};
-    final root = Platform.environment['DARTC_OWN'] ?? 'package:dartdoc/';
-    for (final id in own) {
-      kindOf[id] = id.startsWith('dartc:') && !id.startsWith('dartc:_')
-          ? 'late'
-          : id.startsWith('dart')
-          ? 'sdk'
-          : id.startsWith(root) || id.startsWith('file:')
-          ? 'own'
-          : 'dep';
-    }
-    _kept.forEach((id, k) {
-      final kind = kindOf[id.library]!;
-      for (final f in k.code) {
-        kinds[f.symbol] = kind;
-      }
-    });
-    _kept.forEach((id, k) {
-      final s = sizes[kindOf[id.library]!] ??= List.filled(12, 0);
-      s[0]++;
-      if (k.table != null) s[1]++;
-      s[2] += k.source?.code.size ?? 0;
-      for (final f in k.code) {
-        s[3] += f.code.length;
-        s[4] += f.relocations.length;
-        s[5] += f.safepoints.length;
-        for (final r in f.relocations) {
-          final to = kinds[r.symbol];
-          s[switch (to) {
-            'own' => 6,
-            'dep' => 7,
-            'sdk' => 8,
-            'late' => 9,
-            _ => 10,
-          }]++;
-        }
-      }
-    });
-    stderr.writeln(
-      'SIZES kind functions tables mir code relocations safepoints '
-      'to own, dep, sdk, late, other',
-    );
-    sizes.forEach((k, v) => stderr.writeln('SIZES $k ${v.join(' ')}'));
-    stderr.writeln('SIZES rss ${ProcessInfo.currentRss >> 20}');
-    collectNext();
   }
 
   /// The [functions] that do without the heap.
@@ -385,7 +312,14 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   }
 
   /// Gives back the memory that only the last build needed.
-  void rest() => collectNext();
+  void rest() {
+    collectNext();
+    // It looks at that only when something needs memory, and nothing does now.
+    for (var i = 0; i < 6144; i++) {
+      Uint8List(1 << 14);
+    }
+    _mark('rest, rss ${ProcessInfo.currentRss >> 20}');
+  }
 
   /// What holds for the program once it has what [changed].
   _Surroundings _around(
@@ -668,12 +602,11 @@ final class _Changed(
       made[id] = _KeptCode(
         source: _read.facts.entries.containsKey(id) ? null : _functions[id],
         startedAs: started[id],
-        starts: _starts[id]!,
+        starts: _starts[id]!.isEmpty ? const {} : _starts[id]!,
         activation: edges[started[id]],
-        last: _plan.tracesErrors ? lastCallees(body) : const {},
-        framed: {},
+        last: _plan.tracesErrors ? [...lastCallees(body)] : const [],
         callees: body.callees,
-        words: {...body.bindingWords},
+        words: _setOf(body.bindingWords),
         shapes: [
           for (final block in body.blocks)
             for (final (_, op) in block.definitions) ...op.effects.allocates,
@@ -691,36 +624,35 @@ final class _Changed(
     // No circle goes through what does not end in a call itself.
     bool isNoWay(Declaration? id) =>
         id != null && ((made[id] ?? _kept[id])?.last.isEmpty ?? true);
-    bool hasSame(Set<Declaration?> a, Set<Declaration?> b) =>
-        a.difference(b).every(isNoWay) && b.difference(a).every(isNoWay);
+    bool has(List<Declaration?> all, List<Declaration?> those) =>
+        those.every((id) => all.contains(id) || isNoWay(id));
+    bool hasSame(List<Declaration?> a, List<Declaration?> b) =>
+        has(a, b) && has(b, a);
     final last = _last.circles;
     final isSame =
         last != null &&
         made.entries.every(
-          (e) => hasSame(e.value.last, _kept[e.key]?.last ?? const {}),
+          (e) => hasSame(e.value.last, _kept[e.key]?.last ?? const []),
         );
     final circles = _last.circles = isSame
         ? last
         : circlesOf({for (final id in _functions.keys) id: codeOf(id).last});
-    Set<Declaration?> framed(Declaration id) => {
-      for (final callee in codeOf(id).last)
-        if (circles[callee] != circles[id]) callee,
-    };
+    // Whether the calls that kept the frame before are those that do now.
+    bool isAsBefore(Declaration id) => codeOf(id).last.every(
+      (callee) =>
+          (circles[callee] == circles[id]) == (last![callee] == last[id]),
+    );
     for (final id in made.keys) {
       circles[id] ??= -1 - circles.length;
     }
     final more = [
       if (!isSame)
         for (final id in _functions.keys)
-          if (!made.containsKey(id) && !_isSame(framed(id), _kept[id]!.framed))
-            id,
+          if (!made.containsKey(id) && !isAsBefore(id)) id,
     ];
     more.forEach(_open);
     _finish(started, more);
-    bodies.updateAll((id, body) {
-      made[id]!.framed.addAll(framed(id));
-      return keepFrame(body, circles);
-    });
+    bodies.updateAll((_, body) => keepFrame(body, circles));
   }
 }
 

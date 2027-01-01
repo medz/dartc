@@ -5,7 +5,7 @@ library;
 import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue, UnmodifiableMapBase;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
-import 'dart:io' show ProcessInfo, Platform, stderr;
+import 'dart:io' show Platform, ProcessInfo, stderr;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -24,7 +24,13 @@ import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_linker/dartc_linker.dart'
-    show ImageSections, LinkedPlaces, bindText, keepsPlaces, lastPlaces;
+    show
+        ImageSections,
+        LinkedImage,
+        LinkedPlaces,
+        bindText,
+        keepsPlaces,
+        lastImage;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/dwarf.dart';
@@ -89,6 +95,7 @@ part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/rebuilding.dart';
 part 'src/linked_base.dart';
+part 'src/kept_code.dart';
 part 'src/traces.dart';
 part 'src/runtime_code.dart';
 

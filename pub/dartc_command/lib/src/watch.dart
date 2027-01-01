@@ -6,6 +6,7 @@ import 'package:dartc_driver/dartc_driver.dart'
 import 'package:dartc_sources/dartc_sources.dart' show StandardLibraries;
 
 import 'build.dart';
+import 'build_isolate.dart';
 import 'files.dart';
 import 'options.dart';
 
@@ -29,11 +30,13 @@ final class Watch(
   /// Where it says what it does.
   required final StringSink _tells,
 }) {
-  late final _builds = Rebuilds(
-    _options.source,
-    _libraries,
-    _options.compile,
-    packages: _options.entry.configuration,
+  late final _builds = BuildIsolate(
+    Rebuilds(
+      _options.source,
+      _libraries,
+      _options.compile,
+      packages: _options.entry.configuration,
+    ),
   );
 
   /// Where the programs are. Until there is one, a signal ends dartc, as nothing
@@ -71,6 +74,7 @@ final class Watch(
       return 128 + (code?.abs() ?? _stop!.signalNumber);
     } finally {
       _running?.process.kill();
+      _builds.close();
       if (_directory case final made?) await deleteSoon(made);
       for (final signal in _signals) {
         await signal.cancel();
@@ -105,8 +109,9 @@ final class Watch(
     try {
       final hooks = await _runHooks(hookFiles);
       _hookFiles = hookFiles;
-      final demands = AssetDemands(hooks?.supplies ?? _options.supplies);
-      final image = await _builds.build(assets: demands);
+      final (image, demands) = await _builds.build(
+        AssetDemands(hooks?.supplies ?? _options.supplies),
+      );
       place = Directory('${(_directory ??= _begin()).path}/${_count++}')
         ..createSync();
       final end = Platform.isWindows ? '.exe' : '';

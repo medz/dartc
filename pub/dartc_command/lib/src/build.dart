@@ -102,6 +102,9 @@ final class Rebuilds(
   /// errors it has, also those that are missing.
   Set<String> get files => {path, ..._earlier.paths};
 
+  /// Whether the last build started from nothing, as the next does not.
+  bool get isAnew => _builder.isAnew;
+
   /// Compiles the program as it is now.
   Future<CommandImage> build({AssetDemands? assets}) async {
     // Its frame ends before the code is made, and the analysis with it.

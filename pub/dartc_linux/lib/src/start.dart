@@ -31,8 +31,12 @@ ByteImage linkLinuxCommand(
     namesFunctions: namesFunctions,
     threadBytes: hasThreadWord ? 8 : 0,
   );
-  lastPlaces = keepsPlaces && machine == ElfMachine.x64
-      ? _Places(result)
+  lastImage = keepsPlaces && machine == ElfMachine.x64
+      ? (
+          object: image,
+          addresses: result.addresses,
+          places: result._linkedPlaces,
+        )
       : null;
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();
@@ -85,51 +89,41 @@ TextSection _x64Start(String main, {required bool keepsStack}) {
   return a.finish().text;
 }
 
-final class _Places(final _ElfImage _image) implements LinkedPlaces {
-  LinkedPlace _of(String part) {
-    final ElfPart(:address, :offset) = _image.layout[part];
-    return (address: address, offset: offset);
-  }
+final class _Places({
+  @override required final LinkedPlace text,
+  @override required final LinkedPlace constants,
+  @override required final LinkedPlace objects,
+  @override required final LinkedPlace data,
 
-  @override
-  NativeObject get object => _image.code;
-  @override
-  late final Map<String, int> addresses = _image.addresses;
-  @override
-  late final LinkedPlace text = _of('text');
-  @override
-  late final LinkedPlace constants = _of('constants');
-  @override
-  late final LinkedPlace objects = _of('constObjects');
-  @override
-  late final LinkedPlace data = _of('data');
+  /// The bits that tell the program itself where addresses are, or null if the
+  /// loader fills them in.
+  required final ({int offset, int end})? _relative,
 
-  /// The entry of the loader's table for each address that it fills in.
-  late final _entries = () {
-    final first = _image._imported.length + _image.code.copies.length;
-    final at = _image.layout['rela'].offset;
-    return {
-      for (final (i, fixup) in _image._fixups.indexed)
-        _image._fixupAddress(fixup):
-            at + (first + i) * ElfHeaders.relocationBytes,
-    };
-  }();
-
+  /// The addresses that the loader fills in, in order, and the entry of its
+  /// table for each.
+  required final Int64List _filled,
+  required final Int64List _entries,
+}) implements LinkedPlaces {
   @override
   void setAddress(ByteData words, int address, int target) {
-    if (_image._standalone) {
+    if (_relative != null) {
       final place = address < data.address ? objects : data;
       words.setUint64(address - place.address + place.offset, target, .little);
     } else {
-      words.setUint64(_entries[address]! + 16, target, .little);
+      var low = 0, high = _filled.length - 1;
+      while (low < high) {
+        final middle = (low + high) >> 1;
+        _filled[middle] < address ? low = middle + 1 : high = middle;
+      }
+      words.setUint64(_entries[low] + 16, target, .little);
     }
   }
 
   @override
   void markAddresses(ByteData words, int start, int bytes, Set<int> wanted) {
     // The loader fills in all of them, with what does no harm.
-    if (!_image._standalone) return;
-    final relative = _image.layout['relative'];
+    final relative = _relative;
+    if (relative == null) return;
     var from = 0;
     for (var at = relative.offset; at < relative.end; at += 8) {
       final word = words.getUint64(at, .little);
@@ -149,5 +143,39 @@ final class _Places(final _ElfImage _image) implements LinkedPlaces {
       }
       from += 8 * _placesPerWord;
     }
+  }
+}
+
+extension on _ElfImage {
+  _Places get _linkedPlaces {
+    LinkedPlace place(String part) {
+      final ElfPart(:address, :offset) = layout[part];
+      return (address: address, offset: offset);
+    }
+
+    final filled = <(int, int)>[];
+    if (!_standalone) {
+      final first = layout['rela'].offset;
+      var number = _imported.length + code.copies.length;
+      for (final fixup in _fixups) {
+        filled.add((
+          _fixupAddress(fixup),
+          first + number++ * ElfHeaders.relocationBytes,
+        ));
+      }
+      filled.sort((a, b) => a.$1.compareTo(b.$1));
+    }
+    return _Places(
+      text: place('text'),
+      constants: place('constants'),
+      objects: place('constObjects'),
+      data: place('data'),
+      relative: switch (_standalone ? layout['relative'] : null) {
+        final part? => (offset: part.offset, end: part.end),
+        null => null,
+      },
+      filled: .fromList([for (final (address, _) in filled) address]),
+      entries: .fromList([for (final (_, entry) in filled) entry]),
+    );
   }
 }

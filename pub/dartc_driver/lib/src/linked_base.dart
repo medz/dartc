@@ -31,8 +31,9 @@ final class _NeedsLink(final String why) implements Exception;
 final class _LinkedBase(
   final Uint8List _file,
   final LinkedPlaces _places,
+  final _Sites _sites,
   final Map<int, HeapLayout> _layouts,
-  final _Pool _pool,
+  final Map<String, ConstantData> _constants,
   final _Arguments arguments,
   final _Surroundings surroundings,
   final List<({int bits, String? reference})> _words,
@@ -44,8 +45,6 @@ final class _LinkedBase(
   final int _textCount,
   final _WordPlaces _wordPlaces,
 ) {
-  NativeObject get _object => _places.object;
-
   /// The code here of each function that has been another since, or null for one
   /// that is not here.
   final _before = <Declaration, _KeptCode?>{};
@@ -85,10 +84,9 @@ final class _LinkedBase(
     final pool = code._pool;
     final data = [
       for (final symbol in reserved)
-        if (_places.addresses.containsKey(symbol) &&
+        if (_sites.addresses.containsKey(symbol) &&
             pool.constants.containsKey(symbol) &&
-            _textOf(pool.constants[symbol]!) !=
-                _textOf(_pool.constants[symbol]!))
+            _textOf(pool.constants[symbol]!) != _textOf(_constants[symbol]!))
           symbol,
     ];
     if (Platform.environment['DARTC_CHECK'] != null) {
@@ -128,7 +126,7 @@ final class _LinkedBase(
   List<Declaration> _changed(Map<Declaration, _KeptCode> kept) {
     final others = {
       for (final MapEntry(key: id, value: own) in _before.entries)
-        if (!_isSameCode(own, kept[id]!)) id,
+        if (own == null || !own.hasSameCode(kept[id]!)) id,
     };
     // What only those before this needed stays out.
     final reached = _references(
@@ -147,31 +145,17 @@ final class _LinkedBase(
   void _checkPool(_Pool pool, Set<String> changed) {
     final others = [
       for (final MapEntry(:key, :value) in pool.constants.entries)
-        if (_pool.constants[key] case final old?
+        if (_constants[key] case final old?
             when !identical(old, value) &&
                 !changed.contains(key) &&
                 _textOf(old) != _textOf(value))
           key,
     ];
     if (others.isNotEmpty) {
-      throw _NeedsLink('${others.length} other constants, ${others.first} ${_textOf(_pool.constants[others.first]!)} now ${_textOf(pool.constants[others.first]!)}');
+      throw _NeedsLink(
+        '${others.length} other constants, ${others.first} ${_textOf(_constants[others.first]!)} now ${_textOf(pool.constants[others.first]!)}',
+      );
     }
-  }
-
-  static bool _isSameCode(_KeptCode? a, _KeptCode b) {
-    if (identical(a, b)) return true;
-    if (a == null || a.code.length != b.code.length) return false;
-    if (a.table != null || b.table != null) return false;
-    for (final (i, f) in a.code.indexed) {
-      final g = b.code[i];
-      if (!_areSame(f.packed, g.packed) ||
-          f.lines.length != g.lines.length ||
-          [for (final (i, line) in f.lines.indexed) line != g.lines[i]]
-              .contains(true)) {
-        return false;
-      }
-    }
-    return true;
   }
 
   /// The layouts of all objects if the functions [changed] need others.
@@ -254,7 +238,7 @@ final class _LinkedBase(
     final pool = code._pool,
         ours = {...text.symbols.keys, ...tables.keys, ...data};
     bool has(String symbol) =>
-        ours.contains(symbol) || !_places.addresses.containsKey(symbol);
+        ours.contains(symbol) || !_sites.addresses.containsKey(symbol);
     final named = {
       ...data,
       for (final f in fragments)
@@ -288,7 +272,7 @@ final class _LinkedBase(
   static const _names = 'dartc.room.names';
 
   void _place(Uint8List result, NativeObject module) {
-    final addresses = _places.addresses;
+    final addresses = _sites.addresses;
     final start = addresses[_roomSymbol]!;
     final constantsAt = aligned(
       // A throw reads the word behind a call.
@@ -352,36 +336,30 @@ final class _LinkedBase(
     Map<String, int> own,
     Map<String, int> symbols,
   ) {
-    final text = _places.text;
-    for (final site in _object.text.relocations) {
-      if (!own.containsKey(site.symbol)) continue;
-      bindText(
-        words,
-        text.offset + site.offset,
-        text.address + site.offset,
-        site,
-        symbols,
-      );
-    }
-    final constants = _places.constants;
-    for (final (:offset, :base, :target) in _object.constants.differences) {
-      if (!own.containsKey(target)) continue;
-      words.setInt32(
-        constants.offset + offset,
-        symbols[target]! - _places.addresses[base]!,
-        .little,
-      );
-    }
-    for (final (section, place) in [
-      (_object.readOnly, _places.objects),
-      (_object.data, _places.data),
-    ]) {
-      section.pointers.forEach((offset, target) {
-        if (own[target] case final at?) {
-          _places.setAddress(words, place.address + offset, at);
-        }
+    final numbers = {
+      for (final symbol in own.keys) ?_sites.addresses.numberOf(symbol): symbol,
+    };
+    final text = _places.text, constants = _places.constants;
+    _sites
+      ..inText.forEach(numbers, (offset, symbol, i) {
+        bindText(
+          words,
+          text.offset + offset,
+          text.address + offset,
+          Relocation(offset, _sites.kindOf(i), symbol, _sites.addends[i]),
+          symbols,
+        );
+      })
+      ..inConstants.forEach(numbers, (offset, symbol, i) {
+        words.setInt32(
+          constants.offset + offset,
+          symbols[symbol]! - _sites.bases[i],
+          .little,
+        );
+      })
+      ..inObjects.forEach(numbers, (address, symbol, _) {
+        _places.setAddress(words, address, symbols[symbol]!);
       });
-    }
   }
 }
 

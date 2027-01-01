@@ -62,6 +62,22 @@ final class _CodeWriter() {
     });
   }
 
+  /// All [fragments], and what the lines of their calls are: each only once.
+  List<Object> fragments(List<Fragment> fragments) {
+    final lines = <Object, int>{};
+    _all(fragments, (f) {
+      fragment(f);
+      _all(f.lines, (call) {
+        _number(call.offset);
+        _number(
+          lines.putIfAbsent(call.line, () => lines.length) << 1 |
+              (call.isNoted ? 1 : 0),
+        );
+      });
+    });
+    return lines.isEmpty ? const [] : [...lines.keys];
+  }
+
   void _step(FrameStep step) {
     final (kind, numbers) = switch (step) {
       PushStep(:final register) => (0, [register]),
@@ -140,6 +156,20 @@ final class _CodeReader(final Uint8List _bytes) {
       ],
     );
   }
+
+  List<Fragment> fragments(List<Object> lines) => [
+    for (var i = _number(); i > 0; i--)
+      fragment(Fragment._asNamed)._withLines([
+        for (var i = _number(); i > 0; i--)
+          switch ((_number(), _number())) {
+            (final offset, final line) => (
+              offset: offset,
+              line: lines[line >> 1],
+              isNoted: line.isOdd,
+            ),
+          },
+      ]),
+  ];
 
   FrameStep _step() {
     final end = _number(), kind = _number();
