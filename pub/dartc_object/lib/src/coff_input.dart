@@ -142,21 +142,21 @@ final class _CoffInput(
       );
     } else if (use == _external && section == 0 && value != 0) {
       // Several objects can declare it.
+      final place = InputSection(
+        .data,
+        Uint8List(0),
+        value,
+        value < 16 ? 1 << (value - 1).bitLength : 16,
+        () => const [],
+      );
+      final number = _count + 1 + _commons.length;
       symbols[_symbolName(at)] = InputSymbol(
-        _count + 1 + _commons.length,
+        number,
         0,
         isWeak: true,
-        sharedBytes: value,
+        shared: place,
       );
-      _commons.add(
-        InputSection(
-          .data,
-          Uint8List(0),
-          value,
-          value < 16 ? 1 << (value - 1).bitLength : 16,
-          () => const [],
-        ),
-      );
+      _commons.add(place);
     } else if (use == _weakExternal) {
       // The next entry tells what it means if no other object defines it.
       final other = _symbolsAt + _long(at + _symbolBytes) * _symbolBytes;
