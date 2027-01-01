@@ -331,14 +331,13 @@ final class _Lowering(
     _definitions = [];
   }
 
-  /// What [call], which never returns, needs of the frame. A call with a line is
-  /// in a program that records traces, which may show where it stands. A throw
-  /// has its trace before it.
+  /// What [call], which never returns, needs of the frame. A throw has its trace
+  /// before it.
   StopFrame _frameAt(StaticCall call) =>
       function.declaration.library == tracedThrows
       ? .left
       : call.target.library == tracedThrows ||
-            call.line != null && call.target != throwObject
+            (call.line?.keepsFrame ?? false) && call.target != throwObject
       ? .kept
       : .any;
 

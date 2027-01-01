@@ -1,6 +1,6 @@
 ### ⚠️ Breaking changes
 
-- **`dartc app.dart` runs the program.** It built it before. To build it, write `dartc build app.dart -o app`.
+- **`dartc app.dart` runs the program.** It built it before. To build it, write `dartc build app.dart -o app`. dartc says so on standard error if the old command is used.
 
 ### ✨ New
 

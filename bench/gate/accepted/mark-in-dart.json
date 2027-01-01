@@ -1,6 +1,0 @@
-{
-  "why": "The loop that marks with one thread is in Dart now, and dartc holds its code for each system. Small programs still get the loop by hand, which stays in dartc until they use this one too.",
-  "bytes": {
-    "dartc": 6000
-  }
-}

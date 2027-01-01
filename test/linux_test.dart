@@ -137,6 +137,28 @@ void main() {
     );
   });
 
+  test('a crash writes what a heap holds and not what it reserves', () async {
+    final program = await build('test/isolates/dumped.dart');
+    await expectRuns(program, output: 'true\ntrue\n');
+  });
+
+  test('a crash writes the whole array of a program with only one', () async {
+    final program = await build('test/isolates/longer_arrays.dart');
+    final process = await startProgram(program);
+    addTearDown(process.kill);
+    final lines = process.stdout.transform(utf8.decoder);
+    await lines.transform(const LineSplitter()).take(2).drain<void>();
+    final maps = File('/proc/${process.pid}/smaps').readAsStringSync();
+    // The kernel leaves out the maps with the flag dd.
+    final sizes = [
+      for (final map in maps.split(RegExp(r'^(?=[0-9a-f]+-)', multiLine: true)))
+        if (RegExp(r'^Size: +(\d+)', multiLine: true).firstMatch(map)
+            case final size? when !map.contains(' dd'))
+          int.parse(size[1]!),
+    ];
+    expect(sizes, contains(inInclusiveRange(170003 >> 10, 400)));
+  });
+
   test(
     'a failed command reaps the worker before leaving the process',
     () async {

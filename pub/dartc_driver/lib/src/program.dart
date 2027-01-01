@@ -571,6 +571,7 @@ PageServices _pages(
   // What macOS takes with madvise counts as resident until others need it.
   discard: host == .darwin ? null : discardPages,
   large: host == .linux ? 14 : null, // MADV_HUGEPAGE, before MADV_NOHUGEPAGE
+  unsaved: host == .linux ? 16 : null, // MADV_DONTDUMP, before MADV_DODUMP
   release: release,
   watch: watch,
 );

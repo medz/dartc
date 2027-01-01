@@ -132,7 +132,33 @@ void hidden(List<Maker> makers) {
   print([refuses(() => cs.addAll(wide)), refuses(() => c.take(other))]);
 }
 
+class Child<T> extends Box<T> {
+  Child(super.value);
+
+  /// No check on this object, whose argument is [T], but one on [other].
+  void both(Box<T> other, T v) {
+    set(v);
+    other.set(v);
+  }
+}
+
+/// Calls [Box.set] on objects that only code which is reached late creates, so
+/// what the call has to check is not known when it is first translated.
+void late() {
+  void write(Box<num> b) => b.set(1.5);
+  for (final b in [Box<num>(1), again(3), again(4)]) {
+    print([refuses(() => write(b)), b.value]);
+  }
+  final ints = Child<int>(1), nums = Child<num>(1);
+  print([refuses(() => nums.both(ints, 1.5)), nums.value, ints.value]);
+}
+
+Box<num> again(int n) => n.isEven ? Child<int>(n) : make<double>(.5);
+
+Box<num> make<T extends num>(T v) => Child<T>(v);
+
 void main() {
+  late();
   hidden([Boxes(), Lists()]);
   final ints = [1];
   widened(ints, 2);
