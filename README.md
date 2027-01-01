@@ -169,8 +169,8 @@ outside a project is deleted then.
 An error that nothing catches ends the program with its text and, with `dartc run`
 and `dartc test`, its stack trace. A program from `dartc build` prints the trace too
 if it records traces anyway, as one with `async` functions or `catch (error, trace)`
-does. A failed cast or null check may still print only its text there. Any other
-program prints only the text, which keeps it small.
+does. A failed cast or null check may still print only its text there, unless it is
+built with `-S`. Any other program prints only the text, which keeps it small.
 
 With `dartc run` and `dartc test`, a stack trace names the file and line of each
 call. After an `await` it goes on with the bodies that wait. That of a program from
@@ -196,9 +196,10 @@ The file is DWARF 5 in ELF for every target, so other tools read it too, as in
 `addr2line -ipfe app.debug 0x1a2b`. They tell one place for each call, and line `?`
 if it could be another of the same function. Paths count from the project. Only calls
 have lines, so it serves traces, and not to step through the program or to see which
-lines take time. Apart from the addresses in traces, a program that records traces
-anyway has the same code as without `-S`. So a function whose last call was compiled
-to a jump is missing, and so are the bodies that wait after an `await`.
+lines take time. Apart from the addresses in traces and the trace of a failed check,
+a program that records traces anyway has the same code as without `-S`. So a function
+whose last call was compiled to a jump is missing, and so are the bodies that wait
+after an `await`.
 
 `dartc test` compiles the tests of a package, which use `package:test`, and runs
 each file in a process of its own:

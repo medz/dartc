@@ -28,6 +28,9 @@ void main() {
     final both = at(1).or(at(2)).or(at(1)).or(at(2).or(at(3)));
     expect(both, at(1));
     expect(both.others, [at(2), at(3)]);
+    final nested = at(1).or(at(2).or(at(3))).others;
+    expect(nested, [at(2), at(3)]);
+    expect(nested.expand((line) => line.others), isEmpty);
     const call = SourceLine(7);
     final moved = both.movedInto(_outer, call);
     expect(moved.others, [

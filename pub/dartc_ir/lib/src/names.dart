@@ -78,8 +78,14 @@ final class const SourceLine(
   /// This line for a call that also stands for one at [other].
   SourceLine or(SourceLine? other) {
     if (other == null || others.length == _mostOthers) return this;
+    final own = SourceLine(
+      other.line,
+      function: other.function,
+      within: other.within,
+      isNoted: isNoted,
+    );
     final more = [
-      for (final line in [other, ...other.others])
+      for (final line in [own, ...other.others])
         if (line != this && !others.contains(line)) line,
     ];
     return more.isEmpty

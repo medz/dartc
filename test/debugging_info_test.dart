@@ -37,23 +37,21 @@ void main(List<String> arguments) {
 }
 ''';
 
-/// Four functions with the same code, which fail in a call.
-final _equal =
+/// Functions with [names] and the same code, which fail in a call.
+String _equal(List<String> names) =>
     '''
 int fail(List<int> list, int n) => n > 9 ? fail(list, 1) + 1 : throw '\$n';
-${[
-      for (final name in ['one', 'two', 'three', 'four']) '''
+${[for (final name in names) '''
 int $name(List<int> list, int n) {
   if (n < 9) return fail(list, n) + list.length;
   if (n > 99) return $name(list, n - 1) + 1;
   return list.length;
 }
 
-''',
-    ].join()}
+'''].join()}
 void main(List<String> arguments) {
   final list = [arguments.length, 2], n = arguments.length;
-  for (final run in [one, two, three, four]) {
+  for (final run in [${names.join(', ')}]) {
     try {
       print(run(list, n));
     } catch (_, trace) {
@@ -228,27 +226,61 @@ void main() {
     ], reason: '${run.stdout}${read.stderr}');
   }, tags: 'native');
 
-  test('a trace has all places of code that became one', () async {
+  test('a failed check that nothing catches tells its line', () async {
     final file = File('${work.path}/lines'), program = '${work.path}/app.exe';
-    await buildTo(program, source(_equal), ['-S', file.path]);
+    await buildTo(
+      program,
+      source(r'''
+int length(List<int>? list, int n) {
+  if (n > 9) return length(list, n - 1) + 1;
+  return list!.length + n;
+}
+
+void main(List<String> arguments) {
+  final n = arguments.length;
+  print(length(n > 9 ? [n] : null, n));
+}
+'''),
+      ['-S', file.path],
+    );
     final run = await runTestProgram(program);
     if (run == null) return;
-    final (text, missed) = await _symbolized(file, run.stdout);
-    expect(
-      text,
-      contains('''
+    expect(await _symbolized(file, run.stderr), (
+      '''
+Unhandled exception:
+TypeError
+#0 length (main.dart:3)
+#1 main (main.dart:8)
+
+''',
+      false,
+    ));
+  }, tags: 'native');
+
+  test('a trace has all places of code that became one', () async {
+    final file = File('${work.path}/lines'), program = '${work.path}/app.exe';
+    const places = '''
 #1 one (main.dart:3)
    or two (main.dart:9)
    or three (main.dart:15)
-   or elsewhere
-'''),
-      reason: run.stdout,
-    );
-    expect(missed, isFalse);
+''';
+    var trace = '';
+    for (final (names, told) in [
+      (['one', 'two', 'three'], '$places#2 main'),
+      (['one', 'two', 'three', 'four'], '$places   or elsewhere\n#2 main'),
+    ]) {
+      await buildTo(program, source(_equal(names)), ['-S', file.path]);
+      final ran = await runTestProgram(program);
+      if (ran == null) return;
+      final (text, missed) = await _symbolized(file, ran.stdout);
+      expect(text, contains(told), reason: ran.stdout);
+      expect(missed, isFalse);
+      trace = ran.stdout;
+    }
 
     // The file of another program.
     await buildTo(program, source(_failing), ['-S', file.path]);
-    expect(await _symbolized(file, run.stdout), (run.stdout, true));
+    expect(await _symbolized(file, trace), (trace, true));
   }, tags: 'native');
 }
 

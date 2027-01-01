@@ -123,6 +123,10 @@ final class ObjectPlan({
   /// a command gives one. Apart from that it only records traces.
   final String? linesRoot,
 
+  /// Whether traces tell where calls are in the code, which the report of any
+  /// failed check then has too.
+  final bool tellsPlaces = false,
+
   /// Whether a command loads what it imports deferred from files.
   final bool splits = false,
 }) {

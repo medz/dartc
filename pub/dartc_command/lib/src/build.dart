@@ -148,6 +148,7 @@ ObjectPlan _plan(
   isolatePerThread: isLibrary && options.isolatePerThread,
   tracesErrors: tracesErrors,
   linesRoot: linesRoot,
+  tellsPlaces: options.define.containsKey('dartc.addresses'),
   splits: splits,
 );
 

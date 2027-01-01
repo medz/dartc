@@ -69,8 +69,8 @@ bool _comparesNumbers(MirOp op) => switch (op) {
 /// stands for one of [b].
 bool _sameEffect(MirOp a, MirOp b, ValueId Function(ValueId) use) {
   if (a.form != b.form) return false;
-  final line = a.sourceLine;
-  if (line != b.sourceLine && !(line?.isNoted ?? true)) return false;
+  final line = a.sourceLine, other = b.sourceLine;
+  if (line != other && !(line ?? other)!.isNoted) return false;
   final left = a.inputs, right = b.inputs;
   return [for (final (i, v) in left.indexed) use(v) == use(right[i])]
       .every((same) => same);
