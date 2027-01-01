@@ -312,6 +312,20 @@ void _cancellations() {
     );
   });
 
+  test('no zone holds up who asks later for a cancellation', () {
+    expect(
+      run((log) {
+        final canceled = _holding([]).run(() {
+          final controller = StreamController<int>(onCancel: () {})
+            ..addStream(StreamController<int>().stream);
+          return controller.stream.listen(null).cancel();
+        });
+        Timer.run(() => canceled.then((_) => log('canceled')));
+      }),
+      ['canceled'],
+    );
+  });
+
   test('a stream can be closed while it is canceled', () {
     expect(
       run((log) {
