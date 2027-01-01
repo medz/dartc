@@ -74,6 +74,8 @@ int stackExhausted(int signal, int information, int context) {
   // __darwin_*_exception_state64.
   final address = isDarwin ? 24 : 16;
   final pointer = isDarwin ? (isArm64 ? 264 : 72) : (isArm64 ? 432 : 160);
+  // Of these systems only Darwin on x64 has other registers in between.
+  final counter = isDarwin && !isArm64 ? 144 : pointer + 8;
   final isolate = isDarwin ? (isArm64 ? 240 : 136) : (isArm64 ? 408 : 96);
   const reach = 64 * 1024;
   final registers = isDarwin ? loadInt64(context + 48) : context;
@@ -99,7 +101,7 @@ int stackExhausted(int signal, int information, int context) {
       final top = loadInt64(block + isolateStackBase) + (isArm64 ? 0 : 8) - 80;
       store64(registers + pointer, top);
       store64(registers + isolate, block);
-      store64(registers + pointer + 8, isolateExhaustedCode());
+      store64(registers + counter, isolateExhaustedCode());
       return 0;
     }
   }
