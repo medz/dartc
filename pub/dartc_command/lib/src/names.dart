@@ -56,6 +56,26 @@ void heedMistake(String name) {
   }
 }
 
+/// Tells [errors] how to compile if [arguments] run a program but compiled it
+/// before dartc 0.10.0, when `build` was the command without a name.
+void adviseToBuild(List<String> arguments, Arguments given, StringSink errors) {
+  final name = given.sources.firstOrNull;
+  if (given.isNamed || name == null || !name.endsWith('.dart')) return;
+  final Arguments build;
+  try {
+    build = Arguments([Command.build.name, ...arguments]);
+  } on UsageError {
+    return;
+  }
+  if (!build.has(.output) || build.sources.length > 1) return;
+  final all = arguments.join(' ');
+  errors.writeln(
+    'This runs the program and passes what follows its name to it.\n'
+    'To compile it, run "dartc build $all".\n'
+    'To run it without this message, write "dartc run $all".',
+  );
+}
+
 /// Whether one letter that is missing, extra or another one, or two that are
 /// swapped, is all that tells [a] from [b].
 bool isNear(String a, String b) {
