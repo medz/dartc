@@ -29,8 +29,10 @@ int _threadStack() {
     return spare;
   }
   final stack = mapPages(0, isolateStackBytes, 3, 0x4022, -1, 0);
-  protectPages(stack, stackGuardBytes, 0);
-  return stack;
+  if (stack == -1 || protectPages(stack, stackGuardBytes, 0) == 0) return stack;
+  // Without the guard a thread would write over what lies below.
+  unmapPages(stack, isolateStackBytes);
+  return -1;
 }
 
 /// Waits until the kernel has cleared the half word at [word], since the thread

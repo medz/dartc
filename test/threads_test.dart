@@ -23,6 +23,16 @@ const _refused = [
     "3:6: error: 'f' runs in a thread, but catches what is thrown",
   ),
   (
+    "void f(int n) { print(n); throw 'bad'; }",
+    "3:6: error: 'f' runs in a thread, but prints when it is about to fail",
+  ),
+  (
+    "void f(int n) { final text = n.toString(); g(n); throw text; } "
+        "void g(int n) { Thread.start(h, n); } void h(int n) {}",
+    "3:6: error: 'f' runs in a thread, but starts or joins a thread "
+        'when it is about to fail',
+  ),
+  (
     'void f(int n) => n;',
     "3:6: error: 'f' runs in a thread, but makes an object of its result",
   ),
