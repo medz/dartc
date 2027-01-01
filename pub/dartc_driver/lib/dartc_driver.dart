@@ -186,7 +186,7 @@ final class ObjectPlan({
   }
 
   /// Whether neither [bodies] nor the runtime has the function [id].
-  bool _isMissing(Declaration id, Map<Declaration, MirFunction> bodies) =>
+  bool _isMissing(Declaration id, Map<Declaration, Object> bodies) =>
       !bodies.containsKey(id) &&
       id != throwObject &&
       id != uncaughtObject &&

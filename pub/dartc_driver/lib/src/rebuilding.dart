@@ -148,6 +148,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       _kept = {};
     }
     _surroundings = surroundings;
+    final reached = changed.reachedFrom(root);
     if (changed.bodies[root] case final body?) _arguments = _argumentsOf(body);
     final bindings = surroundings.words.bindings(facts.initial);
     final isolates = surroundings.isolates
@@ -156,18 +157,10 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     final emission = _emissionOf(surroundings, functions, bindings, isolates);
     await _emit(emission, changed);
     _kept = {
-      for (final id in functions.keys) id: (changed.made[id] ?? _kept[id])!,
+      for (final id in functions.keys)
+        if (reached.contains(id)) id: (changed.made[id] ?? _kept[id])!,
     };
-    final reached = _references((id) => _kept[id]?.callees, [root]);
-    for (final id in reached) {
-      if (!_kept.containsKey(id) && _plan._isMissing(id, const {})) {
-        throw facts.refusals[id]!;
-      }
-    }
-    final live = [
-      for (final MapEntry(key: id, value: kept) in _kept.entries)
-        if (reached.contains(id)) kept,
-    ];
+    final live = _kept.values;
     _code._tables.clear();
     for (final _KeptCode(:table, :source) in live) {
       if (table != null) {
@@ -368,6 +361,19 @@ final class _Changed(
     }
     _finish(started, _opened.keys.toList());
     if (_plan.tracesErrors) _keepFrames(started);
+  }
+
+  /// What the program runs from [root] on. Nothing else becomes code, which
+  /// could then refer to what has none yet.
+  Set<Declaration> reachedFrom(Declaration root) {
+    final reached = _references((id) => (made[id] ?? _kept[id])?.callees, [
+      root,
+    ]);
+    for (final id in reached) {
+      if (_plan._isMissing(id, _functions)) throw _read.facts.refusals[id]!;
+    }
+    bodies.removeWhere((id, _) => !reached.contains(id));
+    return reached;
   }
 
   void _open(Declaration id) {

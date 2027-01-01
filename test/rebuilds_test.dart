@@ -11,6 +11,8 @@ import 'support/compile.dart';
 
 late Directory _directory;
 
+const _user = "import 'a.dart'; void main() => print(use());";
+
 /// Checks that one builder makes the program of each of the [steps], which are
 /// files to write and what the program then prints, or the errors that it has.
 /// An empty file is none.
@@ -107,12 +109,29 @@ class Large extends Square { Large() : super(10); }
     ({'a.dart': 'final a = <int, List<String>>{1: ["y"]};'}, '{1: [y]}'),
   ]);
 
+  _steps('what has no code comes to have some', [
+    (
+      {
+        'main.dart': _user,
+        'a.dart': '''
+import 'dart:ffi';
+void f() {}
+Object use() {
+  NativeCallable<Void Function()>.isolateGroupBound(f).close();
+  return 1;
+}
+''',
+      },
+      'not supported yet: calling NativeCallable.isolateGroupBound',
+    ),
+    ({'a.dart': 'Object use() => 1;'}, '1'),
+  ]);
+
   // Nothing mentions what changes in each of these.
-  const user = "import 'a.dart'; void main() => print(use());";
   _steps('what a function follows from is elsewhere', [
     (
       {
-        'main.dart': user,
+        'main.dart': _user,
         'a.dart': 'final v = 1; Object use() => [v].runtimeType;',
       },
       'List<int>',

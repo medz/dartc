@@ -95,8 +95,10 @@ final class Watch(
     final watch = Stopwatch()..start(), begin = DateTime.now();
     final Directory place;
     final String program;
+    final hookFiles = <String>{};
     try {
-      final hooks = await _runHooks(_hookFiles = {});
+      final hooks = await _runHooks(hookFiles);
+      _hookFiles = hookFiles;
       final demands = AssetDemands(hooks?.supplies ?? _options.supplies);
       final image = await _builds.build(assets: demands);
       place = Directory('${(_directory ??= _begin()).path}/${_count++}')
@@ -107,6 +109,8 @@ final class Watch(
           .assemble(_options.compile.target.label)
           .placeBeside(program, () => writeExecutable(image.stream, program));
     } on Exception catch (problem) {
+      // A hook that fails does not tell what it depends on.
+      _hookFiles = {..._hookFiles, ...hookFiles};
       _report(problem);
       _tells.writeln('Waiting for a change.');
       return _note(begin);
