@@ -171,9 +171,12 @@ extension _Observations on _Collector {
         return;
       }
       // What is new gets another place, as the one element of a list does.
-      final live = value.alive(slot);
-      final told = f.block(), found = f.block();
-      value.branch(live, told, found);
+      final now = value.read(slot, 0);
+      final live = value.call(_liveReference, [now]);
+      final told = f.block(), lost = f.block(), found = f.block();
+      value.branch(live, told, lost);
+      // An entry without a value has zero.
+      lost.fork(now, found.edge(), next);
       told.write(slot, 0, live);
       told.end = Jump(next);
       final above = found.read(heap, _workTop);
