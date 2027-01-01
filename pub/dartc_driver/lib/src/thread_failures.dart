@@ -116,7 +116,7 @@ final class _ThreadFunctions(
   /// What others would see of the code of [body] from [ends] on, if anything. A
   /// thread leaves that out, and may leave out only how an error is made.
   String? _lostOf(MirFunction body, Map<BlockId, int> ends) {
-    final seen = {body.declaration}, after = <BlockId>{};
+    final seen = <Declaration>{}, after = <BlockId>{};
     String? lost(MirFunction body, Iterable<(ValueId, MirOp)> definitions) {
       for (final (_, op) in definitions) {
         if (_seenOf(body, op) case final what?) return what;
@@ -146,7 +146,6 @@ final class _ThreadFunctions(
   /// What others see of [op] in [body]. The libraries also ask the system and
   /// call functions of objects to make the text of an error.
   static String? _seenOf(MirFunction body, MirOp op) {
-    bool isBare(ValueId owner) => body.operations[owner] is NullLiteral;
     final isOwn = _isOfProgram(body.declaration);
     final writes = isOwn || _ofMemory.contains(body.declaration.library)
         ? 'writes to memory'
@@ -156,10 +155,13 @@ final class _ThreadFunctions(
       StaticCall(target: consoleLine) || WriteString(error: false) => 'prints',
       StaticCall(target: openThread || awaitThread) =>
         'starts or joins a thread',
-      WriteSpan(:final owner) ||
-      FillSpan(:final owner) ||
-      CopySpan(:final owner) when isBare(owner) => writes,
-      WriteShared() || StaticCall(target: compareExchange) => writes,
+      // Other objects can have the memory here too, as a struct does.
+      WriteSpan() || FillSpan() || CopySpan() || WriteShared() => writes,
+      StaticCall(target: compareExchange) => writes,
+      // The name goes on with how the arguments come.
+      StaticCall(target: Declaration(library: 'dart:ffi', :final name))
+          when name.startsWith('_externalBuffer') =>
+        'makes a list on memory',
       StaticCall(target: Declaration(:final library))
           when isOwn && const {'dart:io', 'dart:isolate'}.contains(library) =>
         'uses $library',

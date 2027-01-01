@@ -31,6 +31,22 @@ const _refused = [
     "3:6: error: 'f' runs in a thread, but prints when it is about to fail",
   ),
   (
+    "void f(int n) { final text = n.toString(); "
+        "Pointer<Uint8>.fromAddress(n).asTypedList(1)[0] = 7; throw text; }",
+    "3:6: error: 'f' runs in a thread, but makes a list on memory when",
+  ),
+  (
+    "final class S extends Struct { @Int64() external int x; } "
+        "void f(int n) { final text = n.toString(); "
+        "Pointer<S>.fromAddress(n).ref.x = 7; throw text; }",
+    "3:64: error: 'f' runs in a thread, but writes to memory when",
+  ),
+  (
+    "void f(int n) { Address(n & ~7).int64 = n; if (n.isOdd) { "
+        "final text = n.toString(); f(n + 7); throw text; } }",
+    "3:6: error: 'f' runs in a thread, but writes to memory when",
+  ),
+  (
     "void f(int n) { final text = n.toString(); g(n); throw text; } "
         "void g(int n) { Thread.start(h, n); } void h(int n) {}",
     "3:6: error: 'f' runs in a thread, but starts or joins a thread "
@@ -60,7 +76,7 @@ void main() {
       addTearDown(() => work.deleteSync(recursive: true));
       final source = File('${work.path}/main.dart')
         ..writeAsStringSync(
-          "import 'dartc:thread';\n"
+          "import 'dart:ffi'; import 'dartc:memory'; import 'dartc:thread';\n"
           'void main() { Thread.start(f, 1).join(); }\n'
           '$declarations\n',
         );
