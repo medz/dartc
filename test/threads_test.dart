@@ -23,6 +23,36 @@ const _refused = [
     "3:6: error: 'f' runs in a thread, but catches what is thrown",
   ),
   (
+    "void f(int n) { print(n); throw 'bad'; }",
+    "3:6: error: 'f' runs in a thread, but prints when it is about to fail",
+  ),
+  (
+    "void f(int n) { print(n.toString()); throw 'bad'; }",
+    "3:6: error: 'f' runs in a thread, but prints when it is about to fail",
+  ),
+  (
+    "void f(int n) { final text = n.toString(); "
+        "Pointer<Uint8>.fromAddress(n).asTypedList(1)[0] = 7; throw text; }",
+    "3:6: error: 'f' runs in a thread, but makes a list on memory when",
+  ),
+  (
+    "final class S extends Struct { @Int64() external int x; } "
+        "void f(int n) { final text = n.toString(); "
+        "Pointer<S>.fromAddress(n).ref.x = 7; throw text; }",
+    "3:64: error: 'f' runs in a thread, but writes to memory when",
+  ),
+  (
+    "void f(int n) { Address(n & ~7).int64 = n; if (n.isOdd) { "
+        "final text = n.toString(); f(n + 7); throw text; } }",
+    "3:6: error: 'f' runs in a thread, but writes to memory when",
+  ),
+  (
+    "void f(int n) { final text = n.toString(); g(n); throw text; } "
+        "void g(int n) { Thread.start(h, n); } void h(int n) {}",
+    "3:6: error: 'f' runs in a thread, but starts or joins a thread "
+        'when it is about to fail',
+  ),
+  (
     'void f(int n) => n;',
     "3:6: error: 'f' runs in a thread, but makes an object of its result",
   ),
@@ -46,7 +76,7 @@ void main() {
       addTearDown(() => work.deleteSync(recursive: true));
       final source = File('${work.path}/main.dart')
         ..writeAsStringSync(
-          "import 'dartc:thread';\n"
+          "import 'dart:ffi'; import 'dartc:memory'; import 'dartc:thread';\n"
           'void main() { Thread.start(f, 1).join(); }\n'
           '$declarations\n',
         );
@@ -73,6 +103,30 @@ void main() {
         await buildByCommand('test/threads/work.dart', flags: flags),
         output: '200000\ntrue\n7000\ntrue\ncaught\ndone\n',
       );
+    });
+  }
+
+  for (final (program, checks) in const [
+    (
+      'handover',
+      'bytes, words, half words, doubles, pairs, data, addresses, sums, writes',
+    ),
+    (
+      'neighbors',
+      'chosen bytes, added bytes, chosen words, every second, few bytes, '
+          'large bytes, large words, negative halves, large doubles',
+    ),
+  ]) {
+    test('lists on shared memory: $program', () async {
+      for (final flags in [
+        <String>[],
+        ['--no-optimize'],
+      ]) {
+        await expectRuns(
+          await buildByCommand('test/threads/$program.dart', flags: flags),
+          output: [for (final check in checks.split(', ')) '$check 0\n'].join(),
+        );
+      }
     });
   }
 
@@ -112,8 +166,16 @@ void main() {
       );
     }
     // Only Windows tells of the exhausted stack of a thread yet.
-    final result = await runTestProgram(program, arguments: ['descend']);
-    expect(result!.exitCode, isNot(0));
+    // A dump has all that the process reserved for its heap, 13 GB. Where a
+    // program takes the dumps, only a limit of one byte prevents one.
+    final result = Platform.isLinux
+        ? await runTestProgram(
+            'prlimit',
+            arguments: ['--core=1', program, 'descend'],
+          )
+        : await runTestProgram(program, arguments: ['descend']);
+    // The signal tells that the program itself has ended so.
+    expect(result!.exitCode, Platform.isLinux ? -11 : isNot(0));
     expect(result.stdout, isEmpty);
   });
 }
