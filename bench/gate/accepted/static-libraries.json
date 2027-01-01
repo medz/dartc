@@ -1,7 +1,7 @@
 {
   "why": "Objects and static libraries of C become part of a program. dartc reads those of ELF and Mach-O for x64 and ARM64, chooses what the program needs of them and binds it, and names the version of each function of glibc that has several. The programs that the gate measures are the same.",
-  "fixes": "#1067, 50728 bytes of another 100000 granted for new features",
+  "fixes": "#1067, 52080 bytes of another 100000 granted for new features",
   "bytes": {
-    "dartc": 50728
+    "dartc": 52080
   }
 }
