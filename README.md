@@ -183,18 +183,22 @@ always records traces then, and they tell where in its code each call is:
 
 ```sh
 dartc build bin/main.dart -o app -S app.debug
-./app                            # #0 parse (0x1a2b)
-addr2line -ipfe app.debug 0x1a2b # parse at ./lib/src/parser.dart:42
+./app 2> trace.txt                        # #0 parse (0x1a2b)
+dartc symbolize app.debug < trace.txt     # #0 parse (lib/src/parser.dart:42)
 ```
 
-The file is DWARF 5 in ELF for every target, which `addr2line`, `llvm-symbolizer` and
-`gdb` read. It also has the functions that became part of others. Paths count from
-the project. Only calls have lines, so it serves traces, and not to step through the
-program or to see which lines take time. Apart from the addresses in traces, a
-program that records traces anyway has the same code as without `-S`. So a function
-whose last call was compiled to a jump is missing, and so are the bodies that wait
-after an `await`. Where equal code of several places became one, the line is `?` if
-it could be another of the same function.
+`dartc symbolize` puts the lines into a trace, with the functions that became part of
+others, and leaves any other text as it is. Where equal code of several places became
+one, it tells up to three of them. Each build has a file of its own: with that of
+another one it says that some calls are not there, and ends with exit code 1.
+
+The file is DWARF 5 in ELF for every target, so other tools read it too, as in
+`addr2line -ipfe app.debug 0x1a2b`. They tell one place for each call, and line `?`
+if it could be another of the same function. Paths count from the project. Only calls
+have lines, so it serves traces, and not to step through the program or to see which
+lines take time. Apart from the addresses in traces, a program that records traces
+anyway has the same code as without `-S`. So a function whose last call was compiled
+to a jump is missing, and so are the bodies that wait after an `await`.
 
 `dartc test` compiles the tests of a package, which use `package:test`, and runs
 each file in a process of its own:
@@ -594,6 +598,7 @@ dartc build [source.dart] [-o <output>] [options]
 dartc run [options] [source.dart or package] [arguments]
 dartc test [options] [files or directories]
 dartc check [source.dart] [options]
+dartc symbolize <file>
 dartc init [directory]
 dartc create [options] <template> [directory]
 dartc install [--locked]

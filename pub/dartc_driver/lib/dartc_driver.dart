@@ -43,6 +43,7 @@ import 'package:dartc_windows/services.dart'
 import 'src/other_collector.dart'
     if (dartc.library.collector) 'dartc:collector';
 import 'src/output.dart';
+import 'src/symbolize.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
@@ -52,6 +53,8 @@ export 'src/output.dart'
     show CommandImage, ProgramModules, writeLinkedNames, writeNativeLibrary;
 
 export 'package:dartc_ir/program.dart' show Refusal;
+
+export 'src/symbolize.dart' show Symbolizer;
 
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';

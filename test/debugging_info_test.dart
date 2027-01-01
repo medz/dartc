@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dartc_driver/dartc_driver.dart' show Symbolizer;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -33,6 +34,32 @@ void show(List<int> list, int Function() run) {
 void main(List<String> arguments) {
   final list = [1, 2, arguments.length];
   show(list, () => check(list, 1) + check(list, 4) + check(list, 5));
+}
+''';
+
+/// Four functions with the same code, which fail in a call.
+final _equal =
+    '''
+int fail(List<int> list, int n) => n > 9 ? fail(list, 1) + 1 : throw '\$n';
+${[
+      for (final name in ['one', 'two', 'three', 'four']) '''
+int $name(List<int> list, int n) {
+  if (n < 9) return fail(list, n) + list.length;
+  if (n > 99) return $name(list, n - 1) + 1;
+  return list.length;
+}
+
+''',
+    ].join()}
+void main(List<String> arguments) {
+  final list = [arguments.length, 2], n = arguments.length;
+  for (final run in [one, two, three, four]) {
+    try {
+      print(run(list, n));
+    } catch (_, trace) {
+      print(trace);
+    }
+  }
 }
 ''';
 
@@ -150,6 +177,19 @@ void main() {
       ],
       reason: run.stdout,
     );
+    expect(await _symbolized(file, '1: ${trace.first[0]}\n${run.stdout}'), (
+      '''
+1: #0 fail (main.dart:3)
+#0 fail (main.dart:3)
+#1 fail (main.dart:2)
+#2 check (main.dart:9)
+#3 main.<anonymous closure> (main.dart:23)
+#4 show (main.dart:15)
+#5 main (main.dart:23)
+
+''',
+      false,
+    ));
     if (!Platform.isLinux) return;
     final read = await Process.run('addr2line', [
       '-ipfe',
@@ -165,6 +205,50 @@ void main() {
       ' (inlined by) main at ./main.dart:23',
     ], reason: '${run.stdout}${read.stderr}');
   }, tags: 'native');
+
+  test('a trace has all places of code that became one', () async {
+    final file = File('${work.path}/lines'), program = '${work.path}/app.exe';
+    await buildTo(program, source(_equal), ['-S', file.path]);
+    final run = await runTestProgram(program);
+    if (run == null) return;
+    final (text, missed) = await _symbolized(file, run.stdout);
+    expect(
+      text,
+      contains('''
+#1 one (main.dart:3)
+   or two (main.dart:9)
+   or three (main.dart:15)
+   or elsewhere
+'''),
+      reason: run.stdout,
+    );
+    expect(missed, isFalse);
+
+    // The file of another program.
+    await buildTo(program, source(_failing), ['-S', file.path]);
+    expect(await _symbolized(file, run.stdout), (run.stdout, true));
+  }, tags: 'native');
+}
+
+/// The [trace] with the lines in [file], and whether that lacks a call.
+Future<(String, bool)> _symbolized(File file, String trace) async {
+  final dartc = Platform.environment['DARTC'];
+  if (dartc == null) {
+    final symbolizer = Symbolizer(file.readAsBytesSync());
+    final lines = const LineSplitter().convert(trace);
+    final text = lines.map((line) => '${symbolizer.resolve(line)}\n').join();
+    return (text, symbolizer.missed);
+  }
+  final process = await Process.start(dartc, ['symbolize', file.path]);
+  process.stdin.write(trace);
+  final (_, text, errors, code) = await (
+    process.stdin.close(),
+    utf8.decodeStream(process.stdout),
+    utf8.decodeStream(process.stderr),
+    process.exitCode,
+  ).wait;
+  expect(errors, code == 0 ? '' : contains('the same build'));
+  return (text, code != 0);
 }
 
 /// The file and line that the line program of the ELF file [elf] gives to each

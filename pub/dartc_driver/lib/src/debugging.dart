@@ -19,7 +19,7 @@ Uint8List _debugFile(_CallLines lines, Target target) {
     calls: calls,
     found: found,
     places: lines._frames,
-    section: '.dartc.calls',
+    section: Symbolizer.callsSection,
     bytes: lines.table(first: lines._first, others: true),
   );
 }

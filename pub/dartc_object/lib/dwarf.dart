@@ -128,8 +128,11 @@ final class _Writer(
   }
 
   int _lineOf(SourcePlace place) {
-    final (name, line, _, other) = place;
-    return other != 0 && _places[other - 1].$1 == name ? 0 : line;
+    final (name, line, _, first) = place;
+    for (var other = first; other != 0; other = _places[other - 1].$4) {
+      if (_places[other - 1].$1 == name) return 0;
+    }
+    return line;
   }
 
   Uint8List info() {

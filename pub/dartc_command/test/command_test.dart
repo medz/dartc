@@ -106,6 +106,8 @@ void _arguments() {
       ['build', 'a.dart', '-o', 'x', '--emit=static', '-S', 'y'],
       '--save-debugging-info is for programs.',
     ),
+    (['symbolize'], 'Name one file that dartc build -S wrote.'),
+    (['symbolize', 'LICENSE'], 'dartc build -S did not write LICENSE.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
     (['build', 'a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
     (['build', 'a.dart', '-o', 'x', '-D', 'name'], 'Expected name=value: name'),

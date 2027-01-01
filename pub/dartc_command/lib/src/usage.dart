@@ -36,6 +36,13 @@ enum Command(
     'Without a source file, it is the whole project. Nothing is compiled. The\n'
         'packages that it uses are checked too.',
   ),
+  symbolize(
+    '<file>',
+    'Put files and lines into a stack trace.',
+    'It reads the trace from the standard input: dartc symbolize app.debug <\n'
+        'trace.txt. The file is the one that dartc build -S wrote with the\n'
+        'program. Any other text stays as it is.',
+  ),
   init(
     '[directory]',
     'Start a project.',
