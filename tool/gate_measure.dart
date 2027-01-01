@@ -16,6 +16,7 @@ import 'gate_rules.dart';
 /// the build allocates, which they follow from, is held instead.
 const _ofHeap = {
   'armNooks',
+  'claimTrace',
   'collect',
   'countCollections',
   'exchangeGrants',
@@ -31,6 +32,7 @@ const _ofHeap = {
   'renew',
   'settle',
   'shareTrace',
+  'traceOwn',
   'traceShare',
   'walkSpans',
 };

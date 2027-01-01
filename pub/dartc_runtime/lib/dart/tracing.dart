@@ -18,7 +18,8 @@ external int retirePages(int from, int bytes);
 /// A smaller heap is not worth the threads. The bytes of the live objects in a
 /// larger one than half of all could need more places on the work stack than
 /// there are, as objects wait there once for each reference to them. On Windows
-/// it is a quarter, so that those places stay apart from the other tables.
+/// it is a quarter, so that those places, and then those of the threads, stay
+/// apart from the other tables.
 const _sharedHeap = _spoils ? 1 << 20 : 1 << 23;
 int get _mostShared => 1 << _heapBits - (isWindows ? 2 : 1);
 
@@ -67,7 +68,7 @@ extension type const _Trace(int _at) {
   _Heap get heap => _Heap(loadInt64(_at + 40));
   set heap(_Heap to) => store64(_at + 40, to._at);
 
-  int handleOf(int thread) => _at + 48 + thread * 8;
+  int handleOf(int thread) => _at + thread * 8 + 48;
 }
 
 /// Nobody holds the lock at [at] for longer than it takes to move a few places.
@@ -95,23 +96,30 @@ int shareTrace(int top, int most, int bytes) {
     claimTrace();
     if (compareExchange(traceOwner(), 0, 1) != 0) return 0;
   }
-  final ran = _traceWith(heap, start + marksEnd(_heapBits), top, width, bytes);
+  final ran = _traceWith(heap, size >>> 1, top, width, bytes);
   if (_hasIsolates) storeShared(traceOwner(), 0);
   return ran;
 }
 
-int _traceWith(_Heap heap, int bottom, int top, int width, int bytes) {
-  final half = heap.end - heap.start >>> 1;
-  // The stack has memory for each object, but not for each reference.
-  if (isWindows && protectPages(bottom + half, half, 3) == 0) return 0;
+int _traceWith(_Heap heap, int half, int top, int width, int bytes) {
+  final bottom = heap.start + marksEnd(_heapBits);
   final each = _isLinux ? bytes + _tracerStack : bytes;
   final all = _isLinux ? width * each - _tracerStack : width * bytes;
   // The depth is known, so one mapping without guards has all the stacks.
   // PROT_READ | PROT_WRITE, and MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE.
   final places = _isLinux
       ? mapPages(0, all, 3, 0x8022, -1, 0)
+      : isWindows
+      ? bottom + half * 2
       : nativeAllocate(all);
-  if (_isLinux ? places < 0 : places == 0) return 0;
+  // The stack of Windows has memory for each object, but not for each reference.
+  if (_isLinux
+      ? places < 0
+      : isWindows
+      ? protectPages(bottom + half, half + all, 3) == 0
+      : places == 0) {
+    return 0;
+  }
   _uncolor(bottom, top);
   heap[heapWorkTop] = top;
   final shared = stackWords(_traceWords),
@@ -145,8 +153,11 @@ int _traceWith(_Heap heap, int bottom, int top, int width, int bytes) {
       joinThread(loadInt64(trace.handleOf(others)), 0);
     }
   }
-  _isLinux ? unmapPages(places, all) : nativeFree(places);
-  if (isWindows) retirePages(bottom + half, half);
+  _isLinux
+      ? unmapPages(places, all)
+      : isWindows
+      ? retirePages(bottom + half, half + all)
+      : nativeFree(places);
   return 1;
 }
 
