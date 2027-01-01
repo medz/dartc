@@ -3,7 +3,7 @@
   "fixes": "programs that took a minute to end after a crash on Linux",
   "bytes": {
     "dart_style": 48,
-    "dartc": 1320,
+    "dartc": 1472,
     "class_types": 64,
     "kept": 96,
     "medium": 80,
