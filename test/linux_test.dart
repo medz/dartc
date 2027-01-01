@@ -143,7 +143,7 @@ void main() {
   });
 
   test('a crash writes the whole array of a program with only one', () async {
-    final program = await build('test/collection/longer_arrays.dart');
+    final program = await build('test/isolates/longer_arrays.dart');
     final process = await Process.start(program, const []);
     addTearDown(process.kill);
     final lines = process.stdout.transform(utf8.decoder);
