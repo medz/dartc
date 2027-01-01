@@ -2,15 +2,15 @@ part of '../parser.dart';
 
 extension on Parser {
   /// A type. In a [isTest], what follows can be a conditional expression, whose
-  /// question mark is not one of the type. The name of what is [declared] can be
-  /// `Function`.
+  /// question mark is not one of the type, or a comparison with `<`. The name of
+  /// what is [declared] can be `Function`.
   Node _type({bool isTest = false, bool declared = false}) {
     final start = _place;
     var type = switch (_kind) {
       .voidWord => _void(),
       .openParen => _recordType(),
       .functionWord when _startsParameters(_at + 1) => Node.none,
-      _ => _typeName(),
+      _ => _typeName(isTest: isTest),
     };
     while (true) {
       if (_kind == .question && !type.isNone) {
@@ -41,21 +41,21 @@ extension on Parser {
   }
 
   /// The name of a type with its type arguments, if any.
-  Node _typeName() {
+  Node _typeName({bool isTest = false}) {
     if (!_namesType(_kind)) _fail('expected a type');
     final start = _place, first = _name();
     if (_kind == .period && _ahead().isName) {
       _advance();
       final name = _tree.addRecord(first.index, _name().index);
-      final arguments = _typeArguments();
+      final arguments = _typeArguments(isTest: isTest);
       return _tree.add(.prefixedType, start, name.index, arguments.index);
     }
-    final arguments = _typeArguments();
+    final arguments = _typeArguments(isTest: isTest);
     return _tree.add(.namedType, start, first.index, arguments.index);
   }
 
-  Place _typeArguments() {
-    if (_kind != .less) return .none;
+  Place _typeArguments({bool isTest = false}) {
+    if (_kind != .less || isTest && _skipTypeArguments(_at) < 0) return .none;
     _advance();
     final from = _items.length;
     do {

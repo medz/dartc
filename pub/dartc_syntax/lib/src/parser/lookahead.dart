@@ -52,7 +52,7 @@ extension on Parser {
         end++;
       }
       end = _skipAnnotations(end);
-      end = _skipType(end);
+      if (end >= 0) end = _skipType(end);
       if (end < 0) return -1;
       count++;
       if (_kindAt(end).isName) {
@@ -118,7 +118,7 @@ extension on Parser {
     var end = at;
     do {
       end = _skipAnnotations(end + 1);
-      if (!_kindAt(end).isName) return -1;
+      if (end < 0 || !_kindAt(end).isName) return -1;
       end++;
       if (_kindAt(end) == .extendsWord) {
         end = _skipType(end + 1);
