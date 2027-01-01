@@ -385,15 +385,9 @@ Future<List<Uint8List>> _compileRuntime(
     return _serviceSymbol(own);
   }
 
-  final functions = _lowerRuntime(
-    [for (final id in _writtenFunctions) bodies[roots[id]]!],
-    symbol,
-    {
-      for (final MapEntry(key: id, value: signature)
-          in barrierSignatures.entries)
-        roots[id]!: signature,
-    },
-  );
+  final functions = _lowerRuntime([
+    for (final id in _writtenFunctions) bodies[roots[id]]!,
+  ], symbol);
   final named = {for (final id in bodies.keys) id: _runtimeFunction(id.name)};
   return [
     for (final (i, id) in _writtenFunctions.indexed)
@@ -426,15 +420,15 @@ Future<List<Uint8List>> _compileRuntime(
 List<LirFunction> _lowerRuntime(
   List<MirFunction> bodies,
   String Function(Declaration) symbol,
-  Map<Declaration, CallSignature> signatures,
 ) {
   final collecting = {..._allocating};
+  CallSignature? signed(Declaration id) =>
+      barrierSignatures[_runtimeFunction(id.name)];
   WordOp direct(ValueId _, WordOp op) => switch (op) {
     CallDirect(target: Declaration(name: _prefetch), :final arguments) =>
       Prefetch(arguments.single),
-    CallDirect(:final target, :final arguments)
-        when signatures[target] != null =>
-      CallDirect(target, arguments, signature: signatures[target]!),
+    CallDirect(:final target, :final arguments) when signed(target) != null =>
+      CallDirect(target, arguments, signature: signed(target)!),
     _ => op,
   };
   while (true) {
@@ -447,7 +441,7 @@ List<LirFunction> _lowerRuntime(
             case final function)
           LirFunction(function.declaration, [
             for (final block in function.blocks) block.replacing(direct),
-          ], signature: signatures[function.declaration] ?? function.signature),
+          ], signature: signed(function.declaration) ?? function.signature),
     ];
     final known = collecting.length;
     for (final function in functions) {
