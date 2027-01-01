@@ -1,0 +1,7 @@
+{
+  "why": "dartc app.dart -o app compiled the program up to 0.9 and runs it now, so an old script would fail without a sign. dartc says so on standard error. The programs that the gate measures are the same.",
+  "fixes": "the advice where dartc runs what it built before, 816 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 816
+  }
+}

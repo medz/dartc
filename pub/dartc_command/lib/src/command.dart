@@ -87,6 +87,7 @@ Future<int> runCommand(
     // Tools read the errors as JSON, and what a program writes is its own.
     final tells = writesJson ? StringBuffer() : errors;
     final options = CommandOptions(given, await Entry.of(given, tells));
+    adviseToBuild(arguments, given, tells);
     return await _do(options, libraries, output, errors, writesJson);
   } on Mistaken catch (mistaken) {
     // Options can stand in front of the name.
@@ -98,8 +99,7 @@ Future<int> runCommand(
       errors: errors,
     );
   } on UsageError catch (error) {
-    final message = error.message;
-    errors.writeln(writesJson ? _messageOf(message) : message);
+    errors.writeln(writesJson ? _messageOf(error.message) : error.message);
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
