@@ -18,8 +18,8 @@ final class _ForeignCode._(
     return _ForeignCode._(
       files,
       platform.chooseFrom([
-        for (final MapEntry(key: id, value: file) in files.entries)
-          _reading(id, () => platform.readInput(file.contents, file.name)),
+        for (final file in files.values)
+          platform.readInput(() => file.contents, file.name),
       ]),
     );
   }
@@ -37,8 +37,10 @@ final class _ForeignCode._(
 
   bool holds(String id) => _files.containsKey(id);
   String fileOf(String id) => _files[id]!.name;
-  bool defines(String id, String name) =>
-      _link.libraries[_ids.indexOf(id)].defining.containsKey(name);
+  bool defines(String id, String name) => _reading(
+    id,
+    () => _link.libraries[_ids.indexOf(id)].defining.containsKey(name),
+  );
 
   /// What stands for the function or variable [name] of the asset [id].
   Declaration declare(String id, String name) =>

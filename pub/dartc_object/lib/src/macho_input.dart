@@ -46,6 +46,9 @@ final class _MachoInput(
   final _commons = <InputSection>[];
   var _symbolsAt = 0, _namesAt = 0;
 
+  /// Why no program can have this object, which matters once one needs it.
+  String? _refusal;
+
   @override
   final symbols = <String, InputSymbol>{};
   @override
@@ -92,9 +95,8 @@ final class _MachoInput(
         type == ends ||
         type == startOffsets ||
         text.startsWith('__objc_')) {
-      throw ImageError(
-        'not supported yet: functions that run by themselves, in $name.',
-      );
+      _refusal =
+          'not supported yet: functions that run by themselves, in $name.';
     }
     _headers.add(at);
   }
@@ -128,7 +130,7 @@ final class _MachoInput(
           isWeak: flags & weak != 0,
         );
       default:
-        throw ImageError('not supported yet: how $name defines $text.');
+        _refusal = 'not supported yet: how $name defines $text.';
     }
   }
 
@@ -147,9 +149,12 @@ final class _MachoInput(
   }
 
   @override
-  InputSection section(int number) => number >= _headers.length
-      ? _commons[number - _headers.length]
-      : _sections[number] ??= _read(_headers[number], number);
+  InputSection section(int number) {
+    if (_refusal case final reason?) throw ImageError(reason);
+    return number >= _headers.length
+        ? _commons[number - _headers.length]
+        : _sections[number] ??= _read(_headers[number], number);
+  }
 
   InputSection _read(int at, int number) {
     const zeros = 1, manyZeros = 12, code = 0x80000400;

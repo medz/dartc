@@ -53,9 +53,13 @@ final class WindowsPlatform(final CoffMachine machine) implements Platform {
       writeImportLibrary(machine, file, names);
 
   @override
-  InputLibrary readInput(Uint8List bytes, String name) => throw ImageError(
-    'not supported yet: linking $name into a program for Windows.',
-  );
+  InputLibrary readInput(Uint8List Function() bytes, String name) =>
+      InputLibrary(
+        name,
+        () => throw ImageError(
+          'not supported yet: linking $name into a program for Windows.',
+        ),
+      );
 
   @override
   InputLink chooseFrom(List<InputLibrary> libraries) =>

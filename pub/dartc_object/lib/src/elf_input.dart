@@ -24,6 +24,9 @@ final class _ElfInput(
   final _sections = <int, InputSection>{};
   final _references = <int, int>{};
 
+  /// Why no program can have this object, which matters once one needs it.
+  String? _refusal;
+
   @override
   final symbols = <String, InputSymbol>{};
   @override
@@ -62,16 +65,15 @@ final class _ElfInput(
       if (type >= 14 && type <= 16 ||
           text.startsWith('.ctors') ||
           text.startsWith('.dtors')) {
-        throw ImageError(
-          'not supported yet: functions that run by themselves, in $name.',
-        );
+        _refusal =
+            'not supported yet: functions that run by themselves, in $name.';
       }
       const execute = 4, retain = 0x200000;
       if (text == '.note.GNU-stack' && _field(i, 8) & execute != 0) {
-        throw ImageError('$name needs a stack that can hold code.');
+        _refusal = '$name needs a stack that can hold code.';
       }
       if (_field(i, 8) & retain != 0) {
-        throw ImageError('not supported yet: $text in $name.');
+        _refusal = 'not supported yet: $text in $name.';
       }
     }
     if (table == 0) return;
@@ -84,7 +86,7 @@ final class _ElfInput(
       final section = _data.getUint16(at + 6, .little);
       final text = _symbolName(at), value = _data.getUint64(at + 8, .little);
       if (_bytes[at + 4] & 15 == 10) {
-        throw ImageError('not supported yet: $text in $name is chosen late.');
+        _refusal = 'not supported yet: $text in $name is chosen late.';
       }
       if (section == _undefined) {
         if (isWeak) optional.add(text);
@@ -112,9 +114,12 @@ final class _ElfInput(
   }
 
   @override
-  InputSection section(int number) => number >= _count
-      ? _commons[number - _count]
-      : _sections[number] ??= _read(number);
+  InputSection section(int number) {
+    if (_refusal case final reason?) throw ImageError(reason);
+    return number >= _count && number != _absolute
+        ? _commons[number - _count]
+        : _sections[number] ??= _read(number);
+  }
 
   InputSection _read(int number) {
     const write = 1, allocate = 2, execute = 4, thread = 0x400;

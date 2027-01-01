@@ -59,8 +59,8 @@ final class LinuxPlatform(final ElfMachine machine, final CLibrary library)
   Uint8List? writeLinkedNames(String file, Iterable<String> names) => null;
 
   @override
-  InputLibrary readInput(Uint8List bytes, String name) =>
-      InputLibrary(name, readElfInput(bytes, name, machine));
+  InputLibrary readInput(Uint8List Function() bytes, String name) =>
+      InputLibrary(name, () => readElfInput(bytes(), name, machine));
 
   @override
   InputLink chooseFrom(List<InputLibrary> libraries) =>

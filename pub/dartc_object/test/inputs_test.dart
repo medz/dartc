@@ -79,7 +79,7 @@ void _reads({required bool isArm64}) {
       expect(found.keys, ['value']);
       expect(found['value']!().name, name);
       final link = InputLink(
-        [InputLibrary('lib.a', found)],
+        [InputLibrary('lib.a', () => found)],
         const {},
         isArm64: isArm64,
       );

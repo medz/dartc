@@ -85,8 +85,8 @@ final class MacosPlatform(
   Uint8List? writeLinkedNames(String file, Iterable<String> names) => null;
 
   @override
-  InputLibrary readInput(Uint8List bytes, String name) =>
-      InputLibrary(name, readMachoInput(bytes, name, machine));
+  InputLibrary readInput(Uint8List Function() bytes, String name) =>
+      InputLibrary(name, () => readMachoInput(bytes(), name, machine));
 
   @override
   InputLink chooseFrom(List<InputLibrary> libraries) =>

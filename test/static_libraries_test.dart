@@ -125,6 +125,44 @@ six
       await expectRuns('${work.path}/program', output: '[101, 10]\n');
     }, tags: 'native');
 
+    test('one that nothing uses can be anything', () async {
+      final used = await objectOf(
+        'int getpid(void); int value(void) { return getpid() > 0; }',
+      );
+      final other = await objectOf(
+        'int getpid(void); int x; __attribute__((constructor)) '
+        'static void f(void) { x = getpid(); }',
+        name: 'other',
+      );
+      final built = await buildWith(caller(), {'a': used, 'b': other});
+      expect(built.code, 0, reason: built.errors);
+      expect(built.output, contains('b: not referenced, left out'));
+      await expectRuns('${work.path}/program', output: '[1]\n');
+    }, tags: 'native');
+
+    test(
+      'all names of a variable of the system mean the same',
+      () async {
+        final source = File('${work.path}/names.c')
+          ..writeAsStringSync(
+            '#include <stdlib.h>\nextern char **environ, **__environ; '
+            'int value(void) { setenv("DARTC_NAMES", "1", 1); '
+            'return environ == __environ && environ != 0; }',
+          );
+        // Not for a shared library, GCC builds the address of each into x64 code.
+        final object = '${work.path}/names.o';
+        final run = await Process.run('cc', [
+          ...['-c', '-O2', '-fPIE', source.path, '-o', object],
+        ]);
+        expect(run.exitCode, 0, reason: '${run.stderr}');
+        final built = await buildWith(caller(), {'a': object});
+        expect(built.code, 0, reason: built.errors);
+        await expectRuns('${work.path}/program', output: '[1]\n');
+      },
+      tags: 'native',
+      skip: Platform.isLinux ? false : 'glibc has them.',
+    );
+
     test('what several could mean is refused', () async {
       const other = 'int next(void) { return 1; }';
       await refuses(

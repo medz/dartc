@@ -72,8 +72,8 @@ abstract interface class InputObject() {
   /// The names that it uses without needing them.
   Set<String> get optional;
 
-  /// The [number]th section. Throws [ImageError] if it has what no program can
-  /// have yet.
+  /// The [number]th section. Throws [ImageError] if it or the object has what
+  /// no program can have yet.
   InputSection section(int number);
 }
 
@@ -90,12 +90,16 @@ String importedName(String symbol) =>
 /// Whether a program can start without the import [symbol].
 bool isOptionalImport(String symbol) => symbol.startsWith(_optional);
 
-/// One file with code of C: what it is called, and what reads the object that
-/// defines each of its names.
+/// A variable that the C library has under each of [names].
+final class SystemVariable(final List<String> names, final int bytes);
+
+/// One file with code of C. Once something looks into it, [_read] gives what
+/// reads the object that defines each of its names.
 final class InputLibrary(
   final String name,
-  final Map<String, InputObject Function()> defining,
+  final Map<String, InputObject Function()> Function() _read,
 ) {
+  late final Map<String, InputObject Function()> defining = _read();
   final _opened = <InputObject>{};
   final _symbols = <String, (InputObject, InputSymbol)>{};
 
@@ -146,11 +150,11 @@ typedef _Taken = ({
 });
 
 /// The sections that some functions of C need, chosen from all objects that
-/// could define them. [_variables] has the sizes of those that the C library
-/// has, which code can address as if they were in the program.
+/// could define them. [_variables] has those of the C library by each of their
+/// names, which code can address as if they were in the program.
 final class InputLink(
   final List<InputLibrary> libraries,
-  final Map<String, int> _variables, {
+  final Map<String, SystemVariable> _variables, {
   required final bool _isArm64,
 }) {
   final _numbers = <InputObject, Map<int, int>>{};

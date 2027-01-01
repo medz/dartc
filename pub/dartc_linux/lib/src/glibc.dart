@@ -61,16 +61,15 @@ const _glibcVariables = {
   'signgam __signgam': 4,
 };
 
-/// The sizes of the variables of the C library by their names.
+/// The variables of the C library by each of their names.
 final linuxVariables = {
-  for (final MapEntry(key: names, value: size) in _glibcVariables.entries)
-    for (final name in names.split(' ')) name: size,
+  for (final MapEntry(key: names, value: bytes) in _glibcVariables.entries)
+    ..._named(SystemVariable(names.split(' '), bytes)),
 };
 
-/// All names of the variable [name].
-List<String> _namesOfVariable(String name) => _glibcVariables.keys
-    .map((names) => names.split(' '))
-    .firstWhere((names) => names.contains(name));
+Map<String, SystemVariable> _named(SystemVariable variable) => {
+  for (final name in variable.names) name: variable,
+};
 
 /// Which version of each of the [_imported] functions code of C means. What the
 /// program itself looks up has only one.

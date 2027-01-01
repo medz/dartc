@@ -162,12 +162,17 @@ final class _InputWriter(final InputLink _link) {
         '${r.to.name}, which can be missing; compile it with -fPIC.',
       );
     }
-    if (_link._variables[importedName(base)] case final size?
-        when base.startsWith(_imported) && !_copies.contains(base)) {
-      _copies.add(base);
-      _end = aligned(_end, 16);
-      _data.symbols[base] = _end;
-      _end += size;
+    if (_link._variables[importedName(base)] case final variable?
+        when base.startsWith(_imported)) {
+      // All names of a variable mean one copy.
+      final first = '$_imported${variable.names.first}';
+      if (!_copies.contains(first)) {
+        _copies.add(first);
+        _end = aligned(_end, 16);
+        _data.symbols[first] = _end;
+        _end += variable.bytes;
+      }
+      _data.symbols[base] = _data.symbols[first]!;
     }
     return (base, offset);
   }

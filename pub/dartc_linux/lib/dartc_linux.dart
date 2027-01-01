@@ -95,7 +95,7 @@ final class _ElfImage(
   /// The variables of glibc that lie in this image, by each of their names.
   late final _copied = [
     for (final symbol in code.copies)
-      for (final name in _namesOfVariable(importedName(symbol)))
+      for (final name in linuxVariables[importedName(symbol)]!.names)
         (name: name, symbol: symbol),
   ];
 
@@ -195,7 +195,7 @@ final class _ElfImage(
         section: file.index(backedBytes < data.memoryBytes ? '.bss' : '.data'),
         value: addresses[symbol]!,
         binding: .global,
-        bytes: linuxVariables[name]!,
+        bytes: linuxVariables[name]!.bytes,
       ),
   ];
 
