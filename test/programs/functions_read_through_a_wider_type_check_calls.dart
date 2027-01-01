@@ -36,6 +36,10 @@ void main() {
   keeper.feed(Cat());
   print(attempt(() => keeper.feed(Dog())));
   print(attempt(() => keeper.take(Dog())));
+  // Two type arguments share the code of the class.
+  final Keeper<Animal> other = Keeper<Dog>((dog) => print('fed'));
+  other.take(Dog());
+  print(attempt(() => other.take(Cat())));
   print(
     attempt(() {
       final void Function(Animal) feed = keeper.feed;

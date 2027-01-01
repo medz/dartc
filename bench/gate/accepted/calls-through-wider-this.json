@@ -1,0 +1,6 @@
+{
+  "why": "A call of a function that is read through a wider type of `this` checks its arguments. A function that only takes dogs got a cat before.",
+  "bytes": {
+    "dartc": 224
+  }
+}
