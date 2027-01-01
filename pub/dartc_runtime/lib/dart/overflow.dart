@@ -26,9 +26,9 @@ void watchStack() {
     _useSignalStack(signalStack());
   }
   final handler = exhaustedCode();
-  _answerSignal(11, handler);
+  _answerSignal(11, handler, _isLinux ? signalReturn() : 0);
   // A page without access is a bus error on Darwin.
-  if (isDarwin) _answerSignal(10, handler);
+  if (isDarwin) _answerSignal(10, handler, 0);
 }
 
 /// Lets the handlers of the thread of an isolate run on the stack in its block.
@@ -45,8 +45,9 @@ void _useSignalStack(int place) {
   setAlternateStack(stack, 0);
 }
 
-/// Answers [signal] with [handler], which is zero for the default.
-void _answerSignal(int signal, int handler) {
+/// Answers [signal] with [handler], which is zero for the default. On Linux that
+/// ends at [restorer]. The system reads the low half of [signal].
+void _answerSignal(int signal, int handler, int restorer) {
   final action = stackWords(4);
   store64(action, handler);
   if (isDarwin) {
@@ -56,7 +57,7 @@ void _answerSignal(int signal, int handler) {
   } else {
     // SA_ONSTACK, SA_RESTORER and SA_SIGINFO, then an empty mask.
     store64(action + 8, 0x0c000004);
-    store64(action + 16, signalReturn());
+    store64(action + 16, restorer);
     store64(action + 24, 0);
     setKernelAction(signal, action, 0, 8);
   }
@@ -79,7 +80,7 @@ int stackExhausted(int signal, int information, int context) {
   final distance =
       loadInt64(information + address) - loadInt64(registers + pointer);
   if (distance < -reach || distance >= reach) {
-    _answerSignal(signal & 0xffffffff, 0);
+    _answerSignal(signal, 0, 0);
     return 0;
   }
   final text = exhaustedText();
