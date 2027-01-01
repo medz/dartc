@@ -22,6 +22,7 @@ import 'times.dart';
 /// Records the code assets that its code references in [assets], in [files]
 /// the files outside the SDK that it was read from, and in [sources] the files outside the SDK that each library which it imports
 /// reaches, by its own.
+/// Even if it throws, [earlier] has what it was read from.
 /// Tests have programs collect before every allocation, with [collectsAlways].
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
@@ -32,6 +33,7 @@ Future<CommandImage> buildExecutable(
   String? packages,
   Map<String, List<String>>? sources,
   List<String>? files,
+  Earlier? earlier,
   bool splits = false,
   bool tracesErrors = false,
   String? linesRoot,
@@ -47,6 +49,7 @@ Future<CommandImage> buildExecutable(
       packages: packages,
       declared: options.define,
       tracesLines: tracesErrors,
+      earlier: earlier,
     );
     sources?.addAll(program.imported);
     files?.addAll(program.paths);
@@ -120,7 +123,7 @@ final class Rebuilds(
     }
 
     final emit = await _reported(path, read);
-    return emit();
+    return await _reported(path, emit);
   }
 
   /// Gives back the memory that the last build needed and the next does not.

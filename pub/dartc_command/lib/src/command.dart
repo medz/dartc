@@ -134,7 +134,7 @@ Future<int> _do(
       return Watch(
         options,
         libraries,
-        runHooks: () => _runHooks(options, libraries),
+        runHooks: (files) => _runHooks(options, libraries, files),
         report: (problem) => _write(problem, errors, writesJson),
         // Tools read the errors alone.
         tells: writesJson ? StringBuffer() : errors,
@@ -276,18 +276,34 @@ Future<int> _run(
 }
 
 /// Runs the build hooks of the program that [options] name, if they allow it.
+/// Adds to [files] what they depend on, even if they fail.
 Future<HookAssets?> _runHooks(
   CommandOptions options,
-  StandardLibraries libraries,
-) async {
+  StandardLibraries libraries, [
+  Set<String>? files,
+]) async {
   if (!options.runsHooks) return null;
   final compile = options.compile;
   return await runBuildHooks(
     options.source,
     compile.target.label,
     options.supplies,
-    (source, packages, executable) =>
-        _compileHooks(source, packages, executable, libraries, compile),
+    (source, packages, executable) async {
+      final earlier = Earlier();
+      try {
+        return await _compileHooks(
+          source,
+          packages,
+          executable,
+          libraries,
+          compile,
+          earlier,
+        );
+      } finally {
+        files?.addAll(earlier.paths);
+      }
+    },
+    files: files,
     configuration: options.entry.configuration,
     threads: compile.threads,
     isTest: options.command == .test,
@@ -371,6 +387,7 @@ Future<Map<String, List<String>>> _compileHooks(
   String executable,
   StandardLibraries libraries,
   CompileOptions program,
+  Earlier earlier,
 ) async {
   final sources = <String, List<String>>{};
   final image = await buildExecutable(
@@ -384,6 +401,7 @@ Future<Map<String, List<String>>> _compileHooks(
     ),
     packages: packages,
     sources: sources,
+    earlier: earlier,
   );
   await writeExecutable(image.stream, executable);
   return sources;

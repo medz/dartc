@@ -17,7 +17,10 @@ import 'options.dart';
 final class Watch(
   final CommandOptions _options,
   final StandardLibraries _libraries, {
-  required final Future<HookAssets?> Function() _runHooks,
+
+  /// Runs the build hooks, and adds to the files what they depend on, even if
+  /// they fail.
+  required final Future<HookAssets?> Function(Set<String> files) _runHooks,
 
   /// Writes what is wrong with the program.
   required final void Function(Exception) _report,
@@ -36,7 +39,10 @@ final class Watch(
   /// has to be deleted.
   Directory? _directory;
   final _signals = <StreamSubscription<ProcessSignal>>[];
-  final _stopped = Completer<ProcessSignal>();
+
+  /// The signal that ended it, and what to do at once when one comes.
+  ProcessSignal? _stop;
+  void Function()? _wake;
 
   /// The program that runs, and where it is.
   ({Process process, Directory place})? _running;
@@ -49,14 +55,14 @@ final class Watch(
   /// Runs the program until a signal ends that, and gives the exit code.
   Future<int> run() async {
     try {
-      while (!_stopped.isCompleted) {
+      while (_stop == null) {
         await _update();
         await _change();
       }
       final code = await _running?.process.exitCode;
       if (code != null && (code >= 0 || Platform.isWindows)) return code;
       // As shells tell of a signal that ended a program.
-      return 128 + (code?.abs() ?? (await _stopped.future).signalNumber);
+      return 128 + (code?.abs() ?? _stop!.signalNumber);
     } finally {
       _running?.process.kill();
       if (_directory case final made?) await deleteSoon(made);
@@ -79,7 +85,8 @@ final class Watch(
   /// A terminal interrupts the program too, which decides what to do.
   void _heed(ProcessSignal signal) {
     if (signal == .sigterm) _running?.process.kill();
-    if (!_stopped.isCompleted) _stopped.complete(signal);
+    _stop ??= signal;
+    _wake?.call();
   }
 
   /// Compiles the program and puts it in the place of the one that runs, or
@@ -89,8 +96,7 @@ final class Watch(
     final Directory place;
     final String program;
     try {
-      final hooks = await _runHooks();
-      _hookFiles = hooks?.files ?? const {};
+      final hooks = await _runHooks(_hookFiles = {});
       final demands = AssetDemands(hooks?.supplies ?? _options.supplies);
       final image = await _builds.build(assets: demands);
       place = Directory('${(_directory ??= _begin()).path}/${_count++}')
@@ -103,13 +109,12 @@ final class Watch(
     } on Exception catch (problem) {
       _report(problem);
       _tells.writeln('Waiting for a change.');
-      _note(begin);
-      return _builds.rest();
+      return _note(begin);
     }
     _note(begin);
     final isFirst = _running == null;
     await _end();
-    if (_stopped.isCompleted) return;
+    if (_stop != null) return;
     if (!isFirst) {
       _tells.writeln('Compiled again in ${watch.elapsedMilliseconds} ms.');
     }
@@ -120,13 +125,14 @@ final class Watch(
       mode: .inheritStdio,
     );
     _running = (process: process, place: place);
+    // It came before the program was there.
+    if (_stop case final signal?) process.kill(signal);
     unawaited(
       process.exitCode.then((code) {
-        if (_running?.process != process || _stopped.isCompleted) return;
+        if (_running?.process != process || _stop != null) return;
         _tells.writeln('The program ended with $code. Waiting for a change.');
       }),
     );
-    _builds.rest();
   }
 
   /// Ends the program that runs. One that does not do what it is asked has a
@@ -152,7 +158,9 @@ final class Watch(
       _options.source,
       ?_options.configuration,
       ..._builds.files,
-      ..._hookFiles,
+      // What dartc and the hooks write there follows from the others.
+      for (final file in _hookFiles)
+        if (!Uri.file(file).path.contains('/.dart_tool/dartc/')) file,
     };
     _files.removeWhere((file, _) => !files.contains(file));
     // The clock of a file system can be behind.
@@ -175,21 +183,27 @@ final class Watch(
       (file.startsWith(root) ? own : others).add(file);
     }
     var hasChanged = false;
-    for (var round = 0; !_stopped.isCompleted; round++) {
+    for (var round = 0; _stop == null; round++) {
+      // All that only the build needed is dead now, and nobody waits.
+      if (round == 5) _builds.rest();
       // Those of other packages seldom change, and there can be many.
       final looksAtAll = hasChanged || round % 10 == 0;
       final now = _look(own) | (looksAtAll && _look(others));
       if (hasChanged && !now) return;
       hasChanged |= now;
-      await Future.any([
-        Future<void>.delayed(
-          hasChanged
-              ? const Duration(milliseconds: 20)
-              : const Duration(milliseconds: 100),
-        ),
-        _stopped.future,
-      ]);
+      await _pause(Duration(milliseconds: hasChanged ? 20 : 100));
     }
+  }
+
+  /// Waits for so long, or until a signal comes.
+  Future<void> _pause(Duration time) {
+    final done = Completer<void>();
+    final timer = Timer(time, done.complete);
+    _wake = () {
+      timer.cancel();
+      if (!done.isCompleted) done.complete();
+    };
+    return done.future;
   }
 
   /// Notes how [files] are now, and gives whether one is another.

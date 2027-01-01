@@ -31,9 +31,6 @@ final class HookAssets(
   /// A line for each build hook, and for each ID whose option replaces what a
   /// hook supplies.
   final List<String> report,
-
-  /// The files and directories that the hooks and what they made depend on.
-  final Set<String> files,
 );
 
 /// Runs the build hooks of the packages that the program at [program]
@@ -46,6 +43,9 @@ final class HookAssets(
 /// dependency of its last output has changed. A supply in [given] wins over a
 /// hook's for the same ID, which the hook may supply in any way.
 ///
+/// Adds to [files] the files and directories that the hooks and what they made
+/// depend on. What [compile] reads is not there if it fails.
+///
 /// Throws [AssetFailure] if a hook cannot be compiled, fails, or supplies
 /// what dartc cannot place.
 Future<HookAssets> runBuildHooks(
@@ -54,16 +54,17 @@ Future<HookAssets> runBuildHooks(
   Map<String, CodeSupply> given,
   HookCompiler compile, {
   String? configuration,
+  Set<String>? files,
   int? threads,
   bool isTest = false,
 }) async {
   final packages = packagesOf(program, configuration, isTest: isTest);
-  if (packages == null) return HookAssets(given, const [], const {});
+  if (packages == null) return HookAssets(given, const []);
   final order = [
     for (final package in packages.reachedFrom(packages.app))
       if (File.fromUri(_hookOf(packages, package)).existsSync()) package,
   ];
-  if (order.isEmpty) return HookAssets(given, const [], const {});
+  if (order.isEmpty) return HookAssets(given, const []);
   final version = packages.hooksVersion;
   if (version == null || !version.startsWith('$protocolVersion.')) {
     throw AssetFailure(
@@ -76,7 +77,8 @@ Future<HookAssets> runBuildHooks(
   final config = configFor(target), defines = _userDefines(packages);
   final forBuild = <String, List<EncodedAsset>>{};
   final supplies = <String, CodeSupply>{};
-  final report = <String>[], files = {...hooks.files};
+  files?.addAll(hooks.files);
+  final report = <String>[];
   for (final package in order) {
     final input = _inputFor(packages, package, config, defines[package], {
       for (final dependency in packages.dependencies[package]!)
@@ -87,9 +89,9 @@ Future<HookAssets> runBuildHooks(
       'build hook of $package: ${ran ? 'ran' : 'reused its last output'}',
     );
     forBuild[package] = output.forBuild;
-    for (final uri in [...output.dependencies, ...output.files]) {
-      files.add(uri.toFilePath());
-    }
+    files?.addAll(
+      [...output.dependencies, ...output.files].map((u) => u.toFilePath()),
+    );
     for (final id in [...output.supplies.keys, ...output.refused.keys]) {
       if (given.containsKey(id)) {
         report.add('$id: --asset replaces the build hook of $package');
@@ -99,7 +101,7 @@ Future<HookAssets> runBuildHooks(
     }
     supplies.addAll(output.supplies);
   }
-  return HookAssets({...supplies, ...given}, report, files);
+  return HookAssets({...supplies, ...given}, report);
 }
 
 Uri _hookOf(Packages packages, String package) =>

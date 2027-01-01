@@ -129,6 +129,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     final functions = {for (final f in read.functions) f.code.declaration: f};
     final circumstances = (
       facts.readsTraces,
+      facts.servesHandles,
       functions.containsKey(endInterrupted),
     );
     final heapless = _heaplessOf(read, functions);
@@ -167,7 +168,6 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       for (final MapEntry(key: id, value: kept) in _kept.entries)
         if (reached.contains(id)) kept,
     ];
-    final heap = _layouts(live, facts.layouts);
     _code._tables.clear();
     for (final _KeptCode(:table, :source) in live) {
       if (table != null) {
@@ -181,7 +181,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     return await _code._image(
       root,
       code,
-      heap: heap,
+      heap: _layouts(live, facts.layouts),
       usesHeap: true,
       mode: _arguments,
       arguments: _arguments,
