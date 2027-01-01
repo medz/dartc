@@ -57,4 +57,18 @@ void main() {
       24,
     ]);
   });
+
+  test('an access adds a far distance to the index itself', () {
+    const id = Declaration(library: 'test', name: 'far');
+    final f = WordBuilder(id);
+    final b = f.block(2);
+    final [base, index] = b.parameters;
+    final scale = b.number(-4), distance = b.number(1 << 20);
+    final near = b.add(SubProductI64(base, index, scale));
+    final far = b.add(AddI64(near, distance));
+    b.end = Return(b.add(LoadWord(far, .word32)));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // MOV EAX, [RDI + RSI * 4 + 1048576]
+    expect(code.take(7), [0x8b, 0x84, 0xb7, 0, 0, 16, 0]);
+  });
 }
