@@ -29,8 +29,10 @@ extension _BindingPlan on ObjectPlan {
     Iterable<Declaration> roots, {
     Declaration? start,
   }) {
+    final heapless = _heaplessFunctions(_functions, _front);
     _code
-      .._heapless = _heaplessFunctions(_functions, _front)
+      .._heapless = heapless.all
+      .._ofThreads = heapless.ofThreads
       .._marked = {..._front.heapless.keys};
     final throws = Throws(_united(roots));
     _functions.clear();

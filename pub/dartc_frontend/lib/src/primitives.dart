@@ -497,6 +497,8 @@ extension on _Builder {
       'trampolines' => _integer(_define(FunctionReference(trampolines))),
       'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
       'waitPlaces' => _integer(_define(FunctionReference(waitPlaces))),
+      'openThread' => service(openThread, [word(), word(1)]),
+      'awaitThread' => _command(StaticCall(awaitThread, [word()])),
       'featureSpace' => _ofFeatures(featureSpace),
       'featureTable' => _ofFeatures(featureTable),
       'featureLock' => _ofFeatures(featureLock),

@@ -45,6 +45,9 @@ final class _Emitting({
 
   /// The functions that threads without an isolate can run.
   required final Set<Declaration> heapless,
+
+  /// Those of them that do without the heap even where they fail.
+  required final Set<Declaration> ofThreads,
 });
 
 /// How the bodies of one program become machine code. It has nothing else of
@@ -146,7 +149,9 @@ final class _Emission(
     if (_program.arities case final arities?) verifyLir(lir, arities);
     _grant?.inspect(lir);
     final isHeapless = _program.heapless.contains(lir.declaration);
-    assert(!isHeapless || _staysHeapless(lir, _program.heapless));
+    assert(
+      !isHeapless || _staysHeapless(lir, _program.heapless, _program.ofThreads),
+    );
     return emitProgramFunction(
       _program.target,
       lir,

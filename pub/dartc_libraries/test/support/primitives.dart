@@ -516,6 +516,9 @@ int systemCall(
 /// waits for threads that are not there.
 int startSteps(int steps) => throw UnsupportedError('Code of the compiler');
 
+int openThread(int code, int argument) => throw UnsupportedError('Compiler');
+void awaitThread(int thread) => throw UnsupportedError('Compiler');
+
 int addressOf(Bytes bytes) =>
     bytes._address == 0 ? bytes._copy._address : bytes._address;
 

@@ -41,6 +41,9 @@ final class _Codegen(
   /// The functions that threads without an isolate can run.
   Set<Declaration> _heapless = const {};
 
+  /// Those of them that only such threads run, or that cannot fail.
+  Set<Declaration> _ofThreads = const {};
+
   /// Those of them that `@heapless` marks.
   Set<Declaration> _marked = const {};
 
@@ -220,6 +223,7 @@ final class _Codegen(
         dividesMoves: helpers.isNotEmpty,
         onThreads: onThreads,
         heapless: _heapless,
+        ofThreads: _ofThreads,
       ),
       symbols,
       heapCalls,

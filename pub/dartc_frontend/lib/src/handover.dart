@@ -16,7 +16,8 @@ extension on LibraryMir {
       entries: entries,
       heapless: heapless,
       places: {
-        if (heapless.isNotEmpty)
+        if (heapless.isNotEmpty ||
+            entries.values.any((e) => e.heapless == .onThread))
           for (final MapEntry(:key, :value) in declarations.entries)
             key: (
               name: _label(value),

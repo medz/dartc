@@ -501,6 +501,12 @@ external int sharedWord();
 /// first, in a program for Apple's systems.
 external int waitPlaces();
 
+/// Starts a thread that no isolate knows. C would call [code] there with the
+/// address of the [argument]. The result is what [awaitThread] takes, or zero
+/// without a thread.
+external int openThread(int code, int argument);
+external void awaitThread(int thread);
+
 /// In a split program, the places of its modules, what tells which of them each
 /// feature needs, a word for who loads one, and what all of one build start
 /// with. A program that is one whole has zero for each.
