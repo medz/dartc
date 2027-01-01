@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dartc_linker/dartc_linker.dart' show Platform;
 import 'package:dartc_object/dartc_object.dart';
+import 'package:dartc_object/macho.dart' show readMachoInput;
 import 'package:dartc_object/macho_archive.dart' as archive;
 
 import 'src/executable.dart';
@@ -82,4 +83,13 @@ final class MacosPlatform(
 
   @override
   Uint8List? writeLinkedNames(String file, Iterable<String> names) => null;
+
+  @override
+  InputLibrary readInput(Uint8List Function() bytes, String name) =>
+      InputLibrary(name, () => readMachoInput(bytes(), name, machine));
+
+  @override
+  InputLink chooseFrom(List<InputLibrary> libraries) =>
+      // Compilers never build in the address of what the system has.
+      InputLink(libraries, const {}, isArm64: machine == .arm64);
 }

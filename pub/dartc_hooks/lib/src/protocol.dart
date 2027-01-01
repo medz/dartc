@@ -19,7 +19,7 @@ Map<String, Object> configFor(String target) {
     'build_asset_types': [_codeAsset],
     'extensions': {
       'code_assets': {
-        'link_mode_preference': 'dynamic',
+        'link_mode_preference': 'prefer_dynamic',
         // The oldest macOS that dartc's executables load on.
         if (os == 'macos')
           'macos': {
@@ -120,7 +120,7 @@ final class _OutputReader(final String _package) {
     }
     final mode = _at<Object?>(code, 'link_mode');
     switch (_at<String>(mode, 'type')) {
-      case 'dynamic_loading_bundle':
+      case 'dynamic_loading_bundle' || 'static':
         final file = File(_at(code, 'file'));
         if (!file.isAbsolute) {
           _invalid('the file of "$id" has a relative path, ${file.path}.');

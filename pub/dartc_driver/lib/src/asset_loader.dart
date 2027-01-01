@@ -10,6 +10,9 @@ String _slot(Declaration resolver) => '${_serviceSymbol(resolver)}.address';
 final class _Assets(final Map<Declaration, int>? signatures) {
   final _resolvers = <_Request, Declaration>{};
 
+  /// The IDs of the assets that the linker binds.
+  final demanded = <String>{};
+
   Declaration request(String? id, {String? symbol}) =>
       _resolvers.putIfAbsent((id: id, symbol: symbol), () {
         final d = Declaration(
@@ -30,6 +33,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     String Function(StringData) literal,
     Fragment Function(LirFunction) compile,
   ) {
+    demands?.ids.addAll(demanded);
     const none = (storage: <String, int>{}, index: null);
     if (_resolvers.isEmpty) return none;
     final called = {

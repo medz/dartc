@@ -11,7 +11,9 @@ enum CLibrary() {
   Set<String> providers(Iterable<String> symbols, ElfMachine machine) => {
     for (final symbol in symbols)
       switch (this) {
-        .glibc => _isMath(symbol, machine) ? 'libm.so.6' : 'libc.so.6',
+        .glibc when _isMath(symbol, machine) => 'libm.so.6',
+        .glibc when _helpers.hasMatch(symbol) => 'libgcc_s.so.1',
+        .glibc => 'libc.so.6',
         .bionic when _loading.contains(symbol) => 'libdl.so',
         .bionic when symbol != 'ldexp' && _isMath(symbol, machine) => 'libm.so',
         .bionic => 'libc.so',
@@ -26,6 +28,13 @@ enum CLibrary() {
   };
 
   static const _loading = {'dlopen', 'dlsym', 'dlclose', 'dlerror', 'dladdr'};
+
+  /// What compilers call for what the processor has no instruction for, such as
+  /// the arithmetic of numbers of 128 bits. glibc itself needs the file that
+  /// has them, to end threads.
+  static final _helpers = RegExp(
+    r'^(__\w*([sdth]i|[sdtxhb]f|[sdtxh]c)\d|__(fix|float)\w+|_Unwind_\w+)$',
+  );
 
   static bool _isMath(String symbol, ElfMachine machine) =>
       _libm.contains(symbol) ||

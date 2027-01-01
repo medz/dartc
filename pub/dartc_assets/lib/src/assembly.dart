@@ -48,6 +48,12 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   Map<String, CodeSupply> suppliesFor(String target) =>
       target.startsWith('linux_') ? _linux : supplies;
 
+  /// The files among [supplies] whose code becomes part of the program.
+  late final Map<String, LibraryFile> linked = {
+    for (final MapEntry(key: id, value: supply) in supplies.entries)
+      if (supply is LibraryFile && _isLinkable(supply.path)) id: supply,
+  };
+
   /// The IDs of the `@Native` declarations that the program calls.
   final ids = <String>{};
 
@@ -67,7 +73,7 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
     for (final MapEntry(key: id, value: supply) in suppliesFor(
       target,
     ).entries) {
-      if (supply is LibraryFile && uses(id)) {
+      if (supply is LibraryFile && uses(id) && !linked.containsKey(id)) {
         names.putIfAbsent(supply.name, () => id);
       }
     }
@@ -176,14 +182,8 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
       report.add('$id: not referenced, left out');
       continue;
     }
-    report.add(
-      '$id: ${switch (supply) {
-        LibraryFile(:final path, :final name) => 'lib/$name, from $path',
-        SystemLibrary(:final name) => 'the system library $name',
-        InProcess() => 'the process',
-      }}',
-    );
-    if (supply is! LibraryFile) continue;
+    report.add('$id: ${_placeOf(demands, id, supply)}');
+    if (supply is! LibraryFile || demands.linked.containsKey(id)) continue;
     final bytes = _read(id, supply.path);
     final image = inspectLibrary(bytes, supply.name, target);
     if (image.problem case final reason?) {
@@ -222,6 +222,39 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
     }
   }
   return AssetAssembly._(files, report, owners);
+}
+
+/// Where a program finds the asset [id].
+String _placeOf(AssetDemands demands, String id, CodeSupply supply) {
+  if (demands.linked[id] case LibraryFile(:final path)?) {
+    if (!demands.libraries.contains(id)) {
+      return 'linked into the program, from $path';
+    }
+    throw AssetFailure(
+      'Asset $id: DynamicLibrary.codeAsset cannot open $path, '
+      'which is linked into the program.',
+    );
+  }
+  return switch (supply) {
+    LibraryFile(:final path, :final name) => 'lib/$name, from $path',
+    SystemLibrary(:final name) => 'the system library $name',
+    InProcess() => 'the process',
+  };
+}
+
+/// Whether the file at [path] is an object or a library of objects. What is
+/// wrong with a file that cannot be read is told once something uses it.
+bool _isLinkable(String path) {
+  try {
+    final file = File(path).openSync();
+    try {
+      return isLinkable(file);
+    } finally {
+      file.closeSync();
+    }
+  } on FileSystemException {
+    return false;
+  }
 }
 
 Uint8List _read(String id, String path) {

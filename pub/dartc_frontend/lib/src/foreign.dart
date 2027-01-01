@@ -40,7 +40,7 @@ abstract interface class ForeignTypes() {
 
   /// The function of the system that the annotation of [target] names, if the
   /// linker binds it. The libraries of Dart know where each comes from.
-  Declaration? imported(Element target);
+  Declaration? imported(Element target, Site at);
 }
 
 bool _isForeign(Element? element) => element?.library.isForeign ?? false;
@@ -296,7 +296,7 @@ extension on _Builder {
   /// one. The first successful resolution keeps its library for the rest of
   /// the command. Never hoist loading above a branch or another effect.
   ValueId? _symbolAddress(Element target) {
-    if (sources.foreign?.imported(target) case final function?) {
+    if (sources.foreign?.imported(target, site!) case final function?) {
       return _define(FunctionReference(function));
     }
     final found = sources.foreign?.symbol(target, site!);

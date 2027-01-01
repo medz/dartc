@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 /// What supplies a code asset to a program.
 sealed class const CodeSupply();
 
@@ -5,6 +8,8 @@ sealed class const CodeSupply();
 final class LibraryFile._(final String path, final String name)
     extends CodeSupply {
   new(String path) : this._(path, Uri.file(path).pathSegments.last);
+
+  Uint8List get contents => File(path).readAsBytesSync();
 
   /// ELF loaders expand tokens in dlopen's entire argument, including
   /// the basename. Only replace the dollar signs they would interpret.

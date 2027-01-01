@@ -3,7 +3,8 @@ import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:dartc_object/bytes.dart';
-import 'package:dartc_object/dartc_object.dart' show ImageError;
+import 'package:dartc_object/dartc_object.dart'
+    show ImageError, importedName, isOptionalImport;
 
 /// A word that the loader fills in when the program starts.
 sealed class const Fixup() {
@@ -126,12 +127,13 @@ Uint8List fixupTable(
   infos.forEach(out.bytes);
   var name = 1;
   for (final text in imports) {
-    out.u32(1 | name << 9);
-    name += utf8.encode(text).length + 2;
+    // libSystem, and whether the program starts without it.
+    out.u32(1 | (isOptionalImport(text) ? 1 << 8 : 0) | name << 9);
+    name += utf8.encode(importedName(text)).length + 2;
   }
   out.u8(0);
-  for (final text in imports) {
-    out.text('_$text', utf8.encode(text).length + 2);
+  for (final name in imports.map(importedName)) {
+    out.text('_$name', utf8.encode(name).length + 2);
   }
   out.align(8);
   return out.finish();
@@ -161,8 +163,9 @@ Uint8List bindImports(List<String> imports, int segment) {
     ..u8(0);
   for (final name in imports) {
     out
-      ..u8(0x40) // SET_SYMBOL_TRAILING_FLAGS_IMM.
-      ..bytes(utf8.encode('_$name'))
+      // SET_SYMBOL_TRAILING_FLAGS_IMM.
+      ..u8(isOptionalImport(name) ? 0x41 : 0x40)
+      ..bytes(utf8.encode('_${importedName(name)}'))
       ..u8(0)
       ..u8(0x90); // DO_BIND.
   }

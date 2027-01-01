@@ -60,6 +60,9 @@ final class _Codegen(
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
 
+  /// The code of C that becomes part of the program.
+  _ForeignCode? _foreignCode;
+
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
     var verifies = false;
@@ -400,13 +403,13 @@ final class _Codegen(
           .containsKey(_serviceSymbol(cipherInstructions));
       bodies.updateAll((_, body) => recognizeBits(body, data, asks: asks));
       inliner.trimArguments(levels);
-      if (_signatures != null) {
-        for (final body in bodies.values) {
-          _signatures[body.declaration] = body.parameters.length;
-        }
-      }
+      _signatures?.addAll({
+        for (final b in bodies.values) b.declaration: b.parameters.length,
+      });
     }
     if (tracesErrors) keepFrames(bodies);
+    // Only what is left of the program needs code of C.
+    _foreignCode?.select(bodies.values);
   }
 
   ConstantField? _constantField(String symbol, int field) {
