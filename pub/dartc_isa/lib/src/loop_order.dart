@@ -504,7 +504,7 @@ List<BasicBlock<WordOp>> _fallThrough(
       final deepest = runs.map(depth).reduce(max);
       runs.removeWhere((to) => depth(to) < deepest);
     }
-    var first = next;
+    var first = runs.length == 1 ? runs.single : next;
     while (!runs.contains(first)) {
       first = after[first.id.index]!;
     }
