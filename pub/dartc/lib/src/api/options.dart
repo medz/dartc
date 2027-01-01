@@ -28,6 +28,10 @@ final class const CompileOptions({
   /// the calling one among them. Without a number it depends on the work and on
   /// the processors that are free.
   final int? threads,
+
+  /// Whether what is built for Linux may need the C library of the system. Else
+  /// whatever needs it is an error.
+  final bool libc = true,
 }) {
   /// What the result runs on: this machine, unless another target was given.
   Target get target =>

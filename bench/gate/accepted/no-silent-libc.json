@@ -1,0 +1,7 @@
+{
+  "why": "dartc tells what makes a program for Linux need the C library, refuses it with --no-libc, and gives programs that only need malloc, calloc and free its own. No program that the gate measures has another byte.",
+  "fixes": "programs for Linux without the C library, 7656 bytes of the 100000 granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 7656
+  }
+}

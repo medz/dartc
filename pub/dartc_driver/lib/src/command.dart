@@ -44,19 +44,13 @@ extension on _Codegen {
       ? maxUtf8Argument(bodies, consoleLine, 0)
       : null;
 
-  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
-      target.kernel == .darwin
-      ? .darwin
-      : target.kernel == .windows
-      ? .windows
-      : bodies.any(_entersC) || (_foreignCode?.needsSystem ?? false)
-      ? .linuxHost
-      : .linuxKernel;
-
-  /// Whether [body] looks up a function of C, so that the C library starts the
-  /// program and has to know its threads.
-  bool _entersC(MirFunction body) =>
-      body.callees.any((id) => id == openLibrary || _assets.owns(id));
+  /// A C library starts the program if it is there, and has to know its threads.
+  CallbackThread _callbackThread({required bool hasCLibrary}) =>
+      switch (target.kernel) {
+        .darwin => .darwin,
+        .windows => .windows,
+        .linux => hasCLibrary ? .linuxHost : .linuxKernel,
+      };
 
   /// Where an executable of Linux has its only word for each thread, from the
   /// thread pointer on. The ABI puts the words of an executable right after the
@@ -110,7 +104,9 @@ extension on _Codegen {
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);
-    final thread = _callbackThread(bodies.values);
+    final thread = _callbackThread(
+      hasCLibrary: _needsCLibrary(bodies.values, demands, isCommand: true),
+    );
     final threadWord = _threadWord(bodies.values);
     final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
     final lineBytes = _lineBytes(bodies.values);

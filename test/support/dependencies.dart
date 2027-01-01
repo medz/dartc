@@ -209,6 +209,7 @@ const _exports = <String, Map<String, Set<String>>>{
       'AssetDemands',
       'AssetFailure',
       'CodeSupply',
+      'SystemUse',
       'parseAssets',
     },
     'dartc_hooks/dartc_hooks.dart': {'HookAssets', 'runBuildHooks'},

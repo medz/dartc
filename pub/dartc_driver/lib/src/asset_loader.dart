@@ -13,6 +13,15 @@ final class _Assets(final Map<Declaration, int>? signatures) {
   /// The IDs of the assets that the linker binds.
   final demanded = <String>{};
 
+  /// Where the program declares what a resolver finds.
+  final declared = <Declaration, SystemUse>{};
+
+  /// Where the program opens libraries.
+  final opened = <String, SystemUse>{};
+
+  /// Whether `malloc`, `calloc` and `free` are those of dartc.
+  var ownsMemory = false;
+
   Declaration request(String? id, {String? symbol}) =>
       _resolvers.putIfAbsent((id: id, symbol: symbol), () {
         final d = Declaration(
@@ -57,6 +66,9 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     final arities = signatures == null
         ? null
         : {...signatures!, ..._loaderCalls};
+    if (ownsMemory) {
+      code.imports.addAll([for (final (:symbol, id: _) in live.keys) symbol!]);
+    }
     for (final body in helpers) {
       if (arities != null) verifyLir(body, arities);
       code.fragments.add(compile(body));
@@ -80,7 +92,11 @@ final class _Assets(final Map<Declaration, int>? signatures) {
         final supply = supplies[id] ?? const InProcess();
         loader.storage[_slot(value)] = 8;
         final acquire = supply is InProcess ? null : open(id);
-        helpers.add(loader.bind(value, id, symbol, supply, acquire));
+        helpers.add(
+          ownsMemory
+              ? _addressOf(value, symbol)
+              : loader.bind(value, id, symbol, supply, acquire),
+        );
       } else if (id != null) {
         uses.libraries.add(id);
         open(id);
