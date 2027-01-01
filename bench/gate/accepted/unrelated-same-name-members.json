@@ -1,0 +1,7 @@
+{
+  "why": "A call on a value typed as `Pattern` or `Comparable` leaves out the classes whose method of that name cannot take it. The build was refused, or the compiler crashed, before. The programs that the gate measures are the same.",
+  "fixes": "#1124",
+  "bytes": {
+    "dartc": 584
+  }
+}
