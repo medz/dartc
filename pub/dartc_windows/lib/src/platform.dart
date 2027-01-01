@@ -51,4 +51,13 @@ final class WindowsPlatform(final CoffMachine machine) implements Platform {
   @override
   Uint8List? writeLinkedNames(String file, Iterable<String> names) =>
       writeImportLibrary(machine, file, names);
+
+  @override
+  InputLibrary readInput(Uint8List bytes, String name) => throw ImageError(
+    'not supported yet: linking $name into a program for Windows.',
+  );
+
+  @override
+  InputLink chooseFrom(List<InputLibrary> libraries) =>
+      InputLink(libraries, const {}, isArm64: machine == .arm64);
 }

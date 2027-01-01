@@ -12,6 +12,8 @@ import 'macho_symbols.dart';
 export 'bytes.dart' show ByteImage;
 
 part 'src/frames.dart';
+part 'src/input_writer.dart';
+part 'src/inputs.dart';
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';

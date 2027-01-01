@@ -6,6 +6,7 @@ NativeObject _closedObject(
   NativeObject object,
   Target target, {
   required bool isCommand,
+  bool isHosted = false,
 }) {
   if (servicesOf(target) == null) return object;
   final imports = object.externals.toSet();
@@ -18,6 +19,7 @@ NativeObject _closedObject(
     libraryIsolates: defines(openHost) || defines(openThreadHost),
     resources: defines(closeResourcesAtExit),
     isCommand: isCommand,
+    isHosted: isHosted,
   );
   final defined = transferStorage(object.text.relocations);
   return object.including(
@@ -40,6 +42,7 @@ List<Fragment> _ownFunctions(
   bool libraryIsolates = false,
   bool resources = false,
   bool isCommand = false,
+  bool isHosted = false,
 }) {
   final pending = imports.toList();
   String symbol(Declaration id) {
@@ -57,6 +60,7 @@ List<Fragment> _ownFunctions(
     // An unloadable library using pthreads can use the host allocator.
     // Private size classes would keep their pages after the image is gone.
     foreign:
+        isHosted ||
         libraryIsolates ||
         imports.contains(openLibrary.name) ||
         imports.contains(findSymbol.name),

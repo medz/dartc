@@ -28,6 +28,7 @@ part 'src/elf_base_fixups.dart';
 part 'src/elf_headers.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
+part 'src/glibc.dart';
 part 'src/memory.dart';
 part 'src/platform.dart';
 part 'src/standalone.dart';
@@ -83,10 +84,35 @@ final class _ElfImage(
 
   // The object has already removed local definitions. A name passed to
   // dlsym is data, regardless of which handle the caller uses.
-  late final _libraries = libraries.providers(_imported, machine).toList();
+  late final _libraries = libraries.providers([
+    ..._imported.map(importedName),
+    ...code.copies.map(importedName),
+  ], machine).toList();
 
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
+
+  /// The variables of glibc that lie in this image, by each of their names.
+  late final _copied = [
+    for (final symbol in code.copies)
+      for (final name in _namesOfVariable(importedName(symbol)))
+        (name: name, symbol: symbol),
+  ];
+
+  /// The names of the loader's symbols, in their order.
+  late final _loaded = [
+    ..._imported.map(importedName),
+    ..._exported,
+    for (final (:name, symbol: _) in _copied) name,
+  ];
+
+  late final _versions = _Versions(
+    _imported,
+    (name) => libraries.providers([name], machine).single,
+    names,
+    machine: machine,
+    symbols: _loaded.length,
+  );
   late final _fixups = [
     for (final section in [constObjects, data])
       for (final MapEntry(key: offset, value: target)
@@ -145,14 +171,31 @@ final class _ElfImage(
 
   List<ElfSymbol> get _symbols => [
     for (final name in _imported)
-      (name: name, type: .none, section: 0, value: 0, isGlobal: true),
+      (
+        name: importedName(name),
+        type: .none,
+        section: 0,
+        value: 0,
+        binding: isOptionalImport(name) ? .weak : .global,
+        bytes: 0,
+      ),
     for (final name in _exported)
       (
         name: name,
         type: .function,
         section: file.index('.text'),
         value: addresses[code.exports[name]]!,
-        isGlobal: true,
+        binding: .global,
+        bytes: 0,
+      ),
+    for (final (:name, :symbol) in _copied)
+      (
+        name: name,
+        type: .object,
+        section: file.index(backedBytes < data.memoryBytes ? '.bss' : '.data'),
+        value: addresses[symbol]!,
+        binding: .global,
+        bytes: linuxVariables[name]!,
       ),
   ];
 
@@ -166,7 +209,8 @@ final class _ElfImage(
           type: .function,
           section: file.index('.text'),
           value: addresses[name]!,
-          isGlobal: false,
+          binding: .local,
+          bytes: 0,
         ),
       ..._symbols,
     ], names);
@@ -178,9 +222,10 @@ final class _ElfImage(
       names[library];
     }
     if (name case final name?) names[name];
-    for (final symbol in [..._imported, ..._exported]) {
-      names[symbol];
+    for (final name in _loaded) {
+      names[name];
     }
+    _versions.nameAll();
     return names.finish();
   }();
 
@@ -189,7 +234,7 @@ final class _ElfImage(
     0,
   ]);
 
-  late final hash = elfHashTable([..._imported, ..._exported]);
+  late final hash = elfHashTable(_loaded);
 
   /// What tools find the build ID of the program in, as the one it tells.
   late final Uint8List _note =
@@ -221,14 +266,19 @@ final class _ElfImage(
           'relative': 8 * (_places[0].length + _places[1].length)
         else ...{
           'hash': hash.length,
-          'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
+          'dynsym': (_loaded.length + 1) * elfSymbolBytes,
           'dynstr': _nameBytes.length,
           'rela':
               (_imported.length +
+                  code.copies.length +
                   _fixups.length -
                   packedCount +
                   (packedCount == 0 ? 0 : 1)) *
               ElfHeaders.relocationBytes,
+          if (_versions.isNotEmpty) ...{
+            'versym': _versions.ofSymbols.length,
+            'verneed': _versions.needed.length,
+          },
         },
       },
       constantBytes: constants.bytes.length + (packed?.tapeBytes ?? 0),
@@ -297,6 +347,8 @@ final class _ElfImage(
     const needed = 1, hash = 4, strings = 5, symbols = 6, relocations = 7;
     const relocationsSize = 8, relocationSize = 9, stringsSize = 10;
     const symbolSize = 11, fini = 13, soname = 14, debug = 21, flags = 30;
+    const symbolVersions = 0x6ffffff0, versions = 0x6ffffffe;
+    const versionCount = 0x6fffffff;
     const moreFlags = 0x6ffffffb, bindNow = 8, now = 1, isProgram = 0x8000000;
     // An executable calling dlopen can use $ORIGIN without DT_RUNPATH.
     // Signal this before the working directory can change (ELF gABI 8.4.1).
@@ -319,6 +371,11 @@ final class _ElfImage(
       (relocationSize, ElfHeaders.relocationBytes),
       (flags, bindNow | (mayLoad ? origin : 0)),
       (moreFlags, now | (entry == null ? 0 : isProgram)),
+      if (_versions.isNotEmpty) ...[
+        (symbolVersions, at('versym')),
+        (versions, at('verneed')),
+        (versionCount, _versions.libraryCount),
+      ],
       if (entry != null) (debug, 0),
       (0, 0),
     ];
@@ -343,6 +400,13 @@ final class _ElfImage(
       ..u64(value);
     for (var i = 0; i < _imported.length; i++) {
       add(layout['slots'].address + i * 8, machine.slotRelocation, i + 1, 0);
+    }
+    for (final symbol in code.copies) {
+      final number = _loaded.indexOf(
+        importedName(symbol),
+        _imported.length + _exported.length,
+      );
+      add(addresses[symbol]!, machine.copyRelocation, number + 1, 0);
     }
     for (final fixup in _fixups) {
       final target = fixup.target;
@@ -402,6 +466,10 @@ final class _ElfImage(
       yield section('dynsym', encodeElfSymbols(_symbols, names));
       yield section('dynstr', _nameBytes);
       yield section('rela', _relocations());
+      if (_versions.isNotEmpty) {
+        yield section('versym', _versions.ofSymbols);
+        yield section('verneed', _versions.needed);
+      }
     }
     yield (layout['constants'].offset, code.constantChunks(addresses));
     if (_packed case final packed?) {

@@ -56,6 +56,9 @@ final class _Codegen(
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
 
+  /// The code of C that becomes part of the program.
+  _ForeignCode? _foreignCode;
+
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
     var verifies = false;

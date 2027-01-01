@@ -103,6 +103,26 @@ extension on _ElfImage {
         link: '.dynsym',
         entryBytes: ElfHeaders.relocationBytes,
       );
+      if (_versions.isNotEmpty) {
+        file.section(
+          '.gnu.version',
+          0x6fffffff,
+          allocate,
+          layout['versym'],
+          link: '.dynsym',
+          entryBytes: 2,
+          alignment: 2,
+        );
+        file.section(
+          '.gnu.version_r',
+          0x6ffffffe,
+          allocate,
+          layout['verneed'],
+          link: '.dynstr',
+          info: _versions.libraryCount,
+          alignment: 8,
+        );
+      }
     } else if (_fixups.isNotEmpty) {
       file.section('.relative', program, allocate, layout['relative']);
     }

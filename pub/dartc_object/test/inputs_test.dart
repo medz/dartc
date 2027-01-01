@@ -1,0 +1,125 @@
+import 'dart:typed_data';
+
+import 'package:dartc_object/dartc_object.dart';
+import 'package:dartc_object/elf.dart';
+import 'package:dartc_object/macho.dart';
+import 'package:dartc_object/macho_archive.dart';
+import 'package:test/test.dart';
+
+/// Code of other compilers is read in the formats that dartc writes as well.
+void main() {
+  _reads(isArm64: true);
+  _reads(isArm64: false);
+  test('a library without an index says what to do', () {
+    final whole = writeElfArchive(Uint8List(8), 'a.o', const []);
+    // The index is the first file, with four bytes.
+    final without = Uint8List.fromList([
+      ...whole.sublist(0, 8),
+      ...whole.sublist(8 + 60 + 4),
+    ]);
+    expect(
+      () => readElfInput(without, 'lib.a', .x64),
+      throwsA(
+        isA<ImageError>().having(
+          (error) => error.message,
+          'message',
+          'lib.a has no index; run ranlib on it.',
+        ),
+      ),
+    );
+  });
+}
+
+/// Each format gives the code of a function that calls `next` and then goes on
+/// there.
+void _reads({required bool isArm64}) {
+  final (text, RelocationKind kind, offsets) = isArm64
+      ? ([0, 0, 0, 0x94, 0, 0, 0, 0x14], .call26, [0, 4])
+      : ([0xe8, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0], .call32, [1, 6]);
+  final code = NativeObject(
+    TextSection(
+      Uint8List.fromList(text),
+      const {'body': 0},
+      [for (final at in offsets) Relocation(at, kind, 'next')],
+    ),
+    exports: const {'value': 'body'},
+    externals: const ['next'],
+    alignment: 4,
+  );
+  const long = 'a_name_longer_than_sixteen_bytes.o';
+  final elf = writeElfObject(code, isArm64 ? .arm64 : .x64);
+  final macho = writeMachoObject(code, isArm64 ? .arm64 : .x64, .macos);
+  Map<String, InputObject Function()> readElf(Uint8List bytes) =>
+      readElfInput(bytes, 'lib.a', isArm64 ? .arm64 : .x64);
+  Map<String, InputObject Function()> readMacho(Uint8List bytes) =>
+      readMachoInput(bytes, 'lib.a', isArm64 ? .arm64 : .x64);
+  final processor = isArm64 ? 'ARM64' : 'x64';
+
+  for (final (format, defining, name) in [
+    ('an ELF object', () => readElf(elf), 'lib.a'),
+    (
+      'an ELF library',
+      () => readElf(writeElfArchive(elf, long, const ['value'])),
+      '$long in lib.a',
+    ),
+    ('a Mach-O object', () => readMacho(macho), 'lib.a'),
+    (
+      'a Mach-O library',
+      () => readMacho(writeArchive(macho, long, const ['value'])),
+      '$long in lib.a',
+    ),
+    (
+      'a universal file',
+      () => readMacho(_universal(macho, isArm64: isArm64)),
+      'lib.a',
+    ),
+  ]) {
+    test('$format of $processor gives its functions', () {
+      final found = defining();
+      expect(found.keys, ['value']);
+      expect(found['value']!().name, name);
+      final link = InputLink(
+        [InputLibrary('lib.a', found)],
+        const {},
+        isArm64: isArm64,
+      );
+      link.need(link.libraries.single, 'value', 'here');
+      expect(link.missing.keys, ['next']);
+      final linked = link.link();
+      expect(linked.text.symbols['here'], 0);
+      expect(linked.text.bytes.sublist(0, text.length), text);
+      final references = linked.text.relocations;
+      expect(references.map((r) => r.offset), unorderedEquals(offsets));
+      for (final r in references) {
+        expect((r.kind, importedName(r.symbol), r.addend), (kind, 'next', 0));
+      }
+    });
+  }
+
+  test('code of $processor is refused for another processor', () {
+    expect(
+      () => readElfInput(elf, 'a.o', isArm64 ? .x64 : .arm64),
+      throwsA(isA<ImageError>()),
+    );
+    expect(
+      () => readMachoInput(macho, 'a.o', isArm64 ? .x64 : .arm64),
+      throwsA(isA<ImageError>()),
+    );
+  });
+}
+
+/// A file with [object] after one for a processor of 32 bits.
+Uint8List _universal(Uint8List object, {required bool isArm64}) {
+  const start = 4096;
+  final bytes = Uint8List(start + object.length)..setAll(start, object);
+  final words = ByteData.sublistView(bytes);
+  for (final (i, word) in [
+    ...[0xcafebabe, 2],
+    ...[7, 3, 64, 64, 0],
+    ...[isArm64 ? 0x0100000c : 0x01000007, isArm64 ? 0 : 3],
+    ...[start, object.length, 12],
+  ].indexed) {
+    words.setUint32(i * 4, word);
+  }
+  return bytes;
+}

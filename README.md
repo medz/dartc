@@ -615,8 +615,8 @@ command line has one.
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
 | `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program and its garbage collections, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
 | `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
-| `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
-| `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
+| `--asset <id>=<supply>` | Supply a dynamic library file, a [static library or object](#static-libraries-of-c) that becomes part of the program, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
+| `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places or links the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
 | `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column`, `message`, the `text` of the line and the `length` of the part that is wrong. An error without a place has only `message`. |
@@ -681,6 +681,30 @@ resolves its symbol at the first call and reuses the address. Use
 `--report-assets` to see placement. If
 neither API is reachable, unused supplies leave the executable bytes
 unchanged.
+
+### Static libraries of C
+
+```sh
+dartc build bin/app.dart -o app --asset package:app/src/sqlite.dart=libsqlite3.a
+```
+
+A static library or an object becomes part of a program for macOS or Linux, which
+then needs no file beside it. dartc knows one by its contents, and links it itself.
+It takes only the objects of the library that the program's `@Native` functions
+and variables need, and calls them without a lookup. A name that the library lacks
+is an error of the build. Code that the library needs from another one is found if
+that one is an asset too, under any ID. What no asset has is left to the C library
+of the system, so a name that it lacks as well stops the program at its start.
+
+Two assets can define the same name, and each uses its own. On Linux, compile
+code with `-fPIC` or `-fPIE`, one of which is the default of most compilers.
+Code for ARM64 from GCC that uses atomic operations needs `-mno-outline-atomics`.
+On Linux the program needs the glibc of the system once the code of C calls it.
+
+The build refuses what would not work: functions that run by themselves before
+`main`, which libraries of C++ and Objective-C have, thread-local variables,
+`atexit`, and a library that defines `malloc` or `free`. For those, supply a dynamic
+library. So do for `DynamicLibrary.codeAsset`, which needs a file to open.
 
 ### Native parallelism
 

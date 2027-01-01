@@ -82,6 +82,9 @@ final class NativeObject._(
   final int alignment, [
   final int? _entry,
   final List<Overlay> overlays = const [],
+
+  /// The variables of the system that lie in this image, in [data].
+  final List<String> copies = const [],
 ]) {
   new(
     TextSection text, {
@@ -148,7 +151,8 @@ final class NativeObject._(
     ),
   );
 
-  Iterable<String> get functionNames => text.symbols.keys;
+  Iterable<String> get functionNames =>
+      text.symbols.keys.where((name) => !name.startsWith(_section));
 
   /// An external linker cannot carry a low offset into the ADRP. This
   /// also checks references added by [including] after data was packed.
@@ -248,6 +252,7 @@ final class NativeObject._(
     alignment,
     entry,
     overlays,
+    copies,
   );
 
   /// The imports and the subset needing a local branch stub, in file order.

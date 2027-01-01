@@ -50,7 +50,7 @@ extension on _Codegen {
       ? .darwin
       : target.kernel == .windows
       ? .windows
-      : bodies.any(_entersC)
+      : bodies.any(_entersC) || (_foreignCode?.needsSystem ?? false)
       ? .linuxHost
       : .linuxKernel;
 
@@ -108,6 +108,7 @@ extension on _Codegen {
     required Features? features,
   }) => () async {
     await _prepare([root], bodies, features: features);
+    _foreignCode?.select(bodies.values);
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);
@@ -135,14 +136,13 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
-    final assets = _emitAssets(code, demands);
     final split = _split(features);
     final (object, main) = _commandObject(
       target,
       code,
       root,
       _symbol,
-      assets: assets,
+      assets: _emitAssets(code, demands),
       mode: mode,
       isolates: isolates,
       grant: grant,
@@ -163,9 +163,9 @@ extension on _Codegen {
         isolates,
       ),
     );
-    final (closed, entry) = _started(object, target, main, arguments);
+    final (closed, entry) = _started(object, target, main, arguments, thread);
     return linkNativeExecutable(
-      closed,
+      _foreignCode?.joinedTo(closed) ?? closed,
       target,
       entry: entry,
       identifier: identifier,
@@ -184,9 +184,14 @@ extension on _Codegen {
   Target target,
   String main,
   _Arguments arguments,
+  CallbackThread thread,
 ) {
   if (target.kernel != .windows) {
-    return (_closedObject(object, target, isCommand: true), main);
+    final isHosted = thread == .linuxHost;
+    return (
+      _closedObject(object, target, isCommand: true, isHosted: isHosted),
+      main,
+    );
   }
   final readsArguments = arguments == .vector;
   const called = Declaration(library: 'dartc', name: 'command');
