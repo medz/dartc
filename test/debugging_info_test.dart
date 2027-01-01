@@ -155,6 +155,28 @@ void main() {
     expect(file.readAsBytesSync().take(4), [0x7f, ...'ELF'.codeUnits]);
   });
 
+  test('a file that is cut short or another one is refused', () async {
+    final file = File('${work.path}/lines'), path = file.path;
+    await buildTo('${work.path}/program.exe', source('void main() {}'), [
+      '-S',
+      path,
+    ]);
+    final bytes = file.readAsBytesSync(), text = utf8.encode('#0 main\n' * 9);
+    final headless = Uint8List.fromList(bytes)..fillRange(40, 64, 0);
+    for (final bad in [
+      Uint8List(0),
+      text,
+      bytes.sublist(0, 80),
+      bytes.sublist(0, bytes.length - 1),
+      headless,
+    ]) {
+      file.writeAsBytesSync(bad);
+      final (:code, :output, :errors) = await command(['symbolize', path]);
+      expect((code, output), (64, ''));
+      expect(errors, startsWith('dartc build -S did not write $path.\n'));
+    }
+  });
+
   test('the file has the line of each call in a trace', () async {
     final file = File('${work.path}/lines'), program = '${work.path}/app.exe';
     await buildTo(program, source(_failing), ['-S', file.path]);

@@ -9,17 +9,21 @@ final class Symbolizer._(final ByteData _table) {
     final data = ByteData.sublistView(file);
     if (file.length > 64 && data.getUint32(0) == 0x7f454c46) {
       final sections = data.getUint64(40, .little);
-      final count = data.getUint16(60, .little);
+      final last = data.getUint16(60, .little) - 1;
       (int, int) section(int i) => (
         data.getUint64(sections + 64 * i + 24, .little),
         data.getUint64(sections + 64 * i + 32, .little),
       );
-      // The writer puts them in front of the names of the sections.
-      final (names, _) = section(count - 1);
-      final (start, size) = section(count - 2);
-      final name = data.getUint32(sections + 64 * (count - 2), .little);
-      if (_textIn(file, names + name) == callsSection) {
-        return Symbolizer._(ByteData.sublistView(file, start, start + size));
+      // The table of sections ends a file, so this has all of it.
+      if (last > 0 && sections == file.length - 64 * (last + 1)) {
+        // The writer puts the calls in front of the names of the sections.
+        final (names, _) = section(last);
+        final (start, size) = section(last - 1);
+        final name =
+            names + data.getUint32(sections + 64 * (last - 1), .little);
+        if (name < sections && _textIn(file, name) == callsSection) {
+          return Symbolizer._(ByteData.sublistView(file, start, start + size));
+        }
       }
     }
     throw const FormatException('It has no lines of calls.');
