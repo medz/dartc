@@ -1,0 +1,32 @@
+{
+  "why": "The heap asks Linux to leave out of crash dumps what it only reserves, and to take in what it starts to use. Each program with a heap has these calls. They take no measurable time, and a crash on Ubuntu takes 0.06 seconds instead of 58.",
+  "fixes": "programs that took a minute to end after a crash on Linux",
+  "bytes": {
+    "dart_style": 48,
+    "dartc": 1320,
+    "class_types": 64,
+    "kept": 96,
+    "medium": 80,
+    "lists": 64,
+    "record_list": 80,
+    "record_map": 16,
+    "record_set": 64,
+    "sieve": 64,
+    "record_sum": 80,
+    "sum": 80,
+    "trees": 112
+  },
+  "instructions": {
+    "run kept": 664,
+    "run class_types": 9,
+    "run lists": 5009,
+    "run medium": 9,
+    "run record_list": 193,
+    "run record_map": 17,
+    "run record_set": 17,
+    "run record_sum": 9,
+    "run sum": 9,
+    "run trees": 53,
+    "run sieve": 57
+  }
+}
