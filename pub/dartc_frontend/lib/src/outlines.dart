@@ -118,7 +118,9 @@ final class _TypeReader(final LibraryMir sources) {
 
   DartType _next() {
     final word = _word(), isNullable = word.endsWith('?');
-    final type = switch (isNullable ? word.substring(0, word.length - 1) : word) {
+    final type = switch (isNullable
+        ? word.substring(0, word.length - 1)
+        : word) {
       'some' => model.someType,
       'other' => model.otherType,
       'any' => model.anyType,
@@ -134,10 +136,12 @@ final class _TypeReader(final LibraryMir sources) {
   }
 
   InterfaceElement _classOf(String uri, String name) =>
-      _classes[(uri, name)] ??= [
-        for (final e in _libraries[uri]?.declarations ?? const <Element>[])
-          if (e is InterfaceElement && e.name == name) e,
-      ].firstOrNull ?? (throw NeedsWhole('no class $uri $name'));
+      _classes[(uri, name)] ??=
+          [
+            for (final e in _libraries[uri]?.declarations ?? const <Element>[])
+              if (e is InterfaceElement && e.name == name) e,
+          ].firstOrNull ??
+          (throw NeedsWhole('no class $uri $name'));
 
   static int sortOf(ExecutableElement e) => switch (e) {
     GetterElement() => 1,
@@ -151,9 +155,10 @@ final class _TypeReader(final LibraryMir sources) {
     final _Recipe(:library, :owner, :name, :sort) = recipe;
     final within = [
       for (final e in _libraries[library]?.declarations ?? const <Element>[])
-        if (owner.isNotEmpty && e is InstanceElement && e.name == owner)
-          ...[...e.members, if (e is InterfaceElement) ?e.getConstructor(name)]
-        else if (owner.isEmpty)
+        if (owner.isNotEmpty && e is InstanceElement && e.name == owner) ...[
+          ...e.members,
+          if (e is InterfaceElement) ?e.getConstructor(name),
+        ] else if (owner.isEmpty)
           e,
     ];
     final found = [
@@ -208,13 +213,14 @@ extension LibraryMirStored on LibraryMir {
   /// What changed since [old].
   _Changes _changesSince(_Stored old) {
     final now = _treesOf(libraries);
-    if (now.length != old.trees.length) throw NeedsWhole('libraries');
     final touched = <String>{}, names = <String>{}, members = <String>{};
-    var isSeen = false;
+    var isSeen = old.trees.keys.any((uri) => !now.containsKey(uri));
     now.forEach((uri, trees) {
       final before = old.trees[uri];
       if (before == null || before.length != trees.length) {
-        throw NeedsWhole('library $uri');
+        isSeen = true;
+        touched.add(uri);
+        return;
       }
       for (final (i, tree) in trees.indexed) {
         if (identical(tree, before[i])) continue;
@@ -224,7 +230,7 @@ extension LibraryMirStored on LibraryMir {
           if (a[key] == b[key]) continue;
           isSeen = true;
           final isNew = a[key] == null, name = key.split('.').last;
-          if (!key.startsWith('f ') && !(isNew && key.startsWith('v .'))) {
+          if (!key.startsWith('f ') && !key.startsWith('v .')) {
             // A new class matters once there are objects of it.
             final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
             if (a.containsKey('$owner{')) throw NeedsWhole('class: $key');
@@ -395,16 +401,16 @@ extension LibraryMirStored on LibraryMir {
             final parts = id.name.split('.closure@');
             for (final (n, _) in parts.skip(1).indexed) {
               final around = parts.take(n + 1).join('.closure@');
-            for (final i in _instances.values.toList()) {
-              if (i.body != null ||
-                  i.id.library != id.library ||
-                  !i.id.name.startsWith(around)) {
-                continue;
+              for (final i in _instances.values.toList()) {
+                if (i.body != null ||
+                    i.id.library != id.library ||
+                    !i.id.name.startsWith(around)) {
+                  continue;
+                }
+                i.waits = false;
+                i.body = _packed(_build(i, false));
+                isMore = true;
               }
-              i.waits = false;
-              i.body = _packed(_build(i, false));
-              isMore = true;
-            }
             }
           }
           if (isMore) continue;
@@ -460,7 +466,8 @@ extension LibraryMirStored on LibraryMir {
       }
       next.addAll(body.callees);
     }
-    if (later.isNotEmpty) throw NeedsWhole(_why('no source', later.first, from, kept));
+    if (later.isNotEmpty)
+      throw NeedsWhole(_why('no source', later.first, from, kept));
     _finishConstants();
     for (final key in _worldOf()) {
       if (!old.world.contains(key)) {
@@ -584,16 +591,23 @@ extension LibraryMirStored on LibraryMir {
           '${numbering!._stored!.recipes.length}',
     ];
     for (Declaration? at = id; at != null && path.length < 3; at = from[at]) {
-      path.add('${kept.containsKey(at) ? 'old' : 'NEW'} '
-          '${_instances[at]?.waits} ${at.library} ${at.name}');
+      path.add(
+        '${kept.containsKey(at) ? 'old' : 'NEW'} '
+        '${_instances[at]?.waits} ${at.library} ${at.name}',
+      );
     }
-    final head = id.name.split(RegExp(r'[<(@]')).first.replaceAll('.closure', '');
+    final head = id.name
+        .split(RegExp(r'[<(@]'))
+        .first
+        .replaceAll('.closure', '');
     for (final k in {..._instances.keys, ..._deferred.keys, ...kept.keys}) {
       if (k.library == id.library &&
           k.name.startsWith(head) &&
           (id.library != 'dartc:members' ||
               k.name.split('(').first == id.name.split('(').first)) {
-        path.add('like ${kept.containsKey(k)} ${_instances[k]?.waits} ${k.name}');
+        path.add(
+          'like ${kept.containsKey(k)} ${_instances[k]?.waits} ${k.name}',
+        );
       }
     }
     if (RegExp(r'@(\d{10,})').firstMatch(id.name) case final m?) {
