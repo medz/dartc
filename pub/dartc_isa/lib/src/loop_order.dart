@@ -199,15 +199,8 @@ extension LeafLayout on RegisterAllocation {
           !_moves(back)) {
         return block;
       }
-      final step = BlockId(_nextBlock++);
-      blockParameters[step] = const [];
-      steps[back.block] = BasicBlock(step, const [], const [], Jump(back));
-      return BasicBlock(
-        block.id,
-        block.parameters,
-        block.definitions,
-        end.mapEdges((e) => e == back ? Edge(step) : e),
-      );
+      final step = steps[back.block] = _moving(back);
+      return _led(block, back, step);
     }
 
     final returned = blocks.map(returning).toList();
@@ -251,15 +244,7 @@ extension LeafLayout on RegisterAllocation {
         if (host == null) continue;
         final (at, edge) = host;
         final cold = blocks[at].cold;
-        final once = BlockId(_nextBlock++);
-        blockParameters[once] = const [];
-        after[at] = BasicBlock(
-          once,
-          const [],
-          const [],
-          Jump(edge),
-          cold: cold,
-        );
+        final once = (after[at] = _moving(edge, cold: cold)).id;
         // Without anything else that one only leads on, also from before it. A
         // handler regains the stack first.
         final only =
@@ -308,7 +293,6 @@ extension LeafLayout on RegisterAllocation {
     final numbered = NumberedBlocks(blocks);
     if (!numbered.leadBack) return blocks;
     final tree = Dominators.of(numbered);
-    if (tree.loops.isEmpty) return blocks;
     final byId = {for (final b in blocks) b.id: b};
     final before = <BlockId, BasicBlock<WordOp>>{};
     final after = <BlockId, BasicBlock<WordOp>>{};
@@ -324,31 +308,26 @@ extension LeafLayout on RegisterAllocation {
     for (final (i, b) in blocks.skip(1).indexed) {
       link(blocks[i], b);
     }
-    bool falls(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
-        b.end.edges.any((e) => e.block == next?.id);
     bool jumps(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
-        b.end.edges.isNotEmpty && !falls(b, next);
+        b.end.edges.isNotEmpty && (next == null || !_leads(b, next));
     final loops = _usualLoops(blocks, tree);
     // From the inside, so that an outer test can follow an inner one.
     for (final MapEntry(key: header, value: loop) in loops.reversed) {
       final test = byId[header]!, way = before[header];
-      final returns = loop.where((id) => falls(byId[id]!, test)).length;
+      final returns = loop.where((id) => _leads(byId[id]!, test)).length;
       final more = returns == 1 && tree.around(header).length > 1 ? 1 : 0;
       if (way == null || test.cold || header == fixed) continue;
       for (final id in loop) {
         final step = byId[id]!, rest = after[id];
-        if (step.cold || rest == test || !falls(step, test)) continue;
-        var last = test;
-        for (
-          var next = after[last.id];
-          next != null && next.id != fixed && falls(last, next);
-          next = after[last.id]
-        ) {
+        if (step.cold || rest == test || !_leads(step, test)) continue;
+        var last = test, next = after[test.id];
+        while (next != null && next.id != fixed && _leads(last, next)) {
           last = loop.contains(next.id) ? test : next;
           if (last == test) break;
+          next = after[last.id];
         }
         if (last == step) continue;
-        final next = after[last.id];
+        next = after[last.id];
         final old = [
           if (jumps(way, test)) way,
           if (jumps(last, next)) last,
@@ -371,9 +350,19 @@ extension LeafLayout on RegisterAllocation {
         break;
       }
     }
-    return [
-      for (BasicBlock<WordOp>? b = blocks.first; b != null; b = after[b.id]) b,
-    ];
+    final order = [blocks.first];
+    for (var b = after[blocks.first.id]; b != null; b = after[b.id]) {
+      final skip = tree.around(b.id).isEmpty ? null : _skip(b, after);
+      if (skip == null || _leads(order.last, b)) {
+        order.add(b);
+      } else {
+        final aside = _moving(skip);
+        order
+          ..add(aside)
+          ..add(_led(b, skip, aside));
+      }
+    }
+    return order;
   }
 
   /// Where the jump goes that ends a block which falls through to nothing.
@@ -471,25 +460,17 @@ bool _leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) {
 /// Brings what a block leads to right behind it where nothing else falls into
 /// it, together with all that falls through from there. Every move saves one
 /// jump. A loop takes in no block from outside, and a path that runs none
-/// that rarely does. What only leaves the loops goes behind them, as most trips
-/// stay.
+/// that rarely does. What only leaves a loop goes behind it, as most trips stay.
 List<BasicBlock<WordOp>> _fallThrough(
   List<BasicBlock<WordOp>> blocks, {
   BlockId? fixed,
 }) {
-  var kept = 1;
-  while (kept < blocks.length &&
-      (blocks[kept - 1].end.edges.isEmpty ||
-          _leads(blocks[kept - 1], blocks[kept]))) {
-    kept++;
-  }
   final byId = NumberedBlocks(blocks), hasLoop = byId.leadBack;
-  if (kept == blocks.length && !hasLoop) return blocks;
   late final tree = Dominators.of(byId);
   int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
   // Whether [next] is a way out of a loop that [b] mostly stays in.
   bool leaves(BasicBlock<WordOp> b, BasicBlock<WordOp> next) =>
-      hasLoop && !b.cold && b.end is Branch && depth(next) == 0 && depth(b) > 0;
+      hasLoop && !b.cold && b.end is Branch && depth(next) < depth(b);
   // By number, what stands before and after each block.
   final before = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
   final after = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
@@ -519,25 +500,28 @@ List<BasicBlock<WordOp>> _fallThrough(
           to,
     };
     if (runs.isEmpty) continue;
-    final deepest = runs.map(depth).reduce(max);
-    runs.removeWhere((to) => depth(to) < deepest);
-    var first = next;
-    if (runs.length == 1) {
-      first = runs.single;
-    } else {
-      while (!runs.contains(first)) {
-        first = after[first.id.index]!;
+    if (runs.length > 1) {
+      final deepest = runs.map(depth).reduce(max);
+      runs.removeWhere((to) => depth(to) < deepest);
+    }
+    var first = runs.length == 1 ? runs.single : next;
+    while (!runs.contains(first)) {
+      first = after[first.id.index]!;
+    }
+    var end = first, rest = after[end.id.index];
+    var returns = false;
+    while (true) {
+      for (final e in end.end.edges) {
+        returns |= placed[e.block.index] != 0;
       }
+      if (rest == null || rest.id == fixed || !_leads(end, rest)) break;
+      end = rest;
+      rest = after[end.id.index];
     }
-    var end = first;
-    for (
-      var to = after[end.id.index];
-      to != null && to.id != fixed && _leads(end, to);
-      to = after[end.id.index]
-    ) {
-      end = to;
-    }
-    link(before[first.id.index]!, after[end.id.index]);
+    // The way out of an inner loop goes behind the rest of a trip, not into
+    // the middle of it.
+    if (!returns && depth(next) > 0 && _leads(last, next)) continue;
+    link(before[first.id.index]!, rest);
     link(end, next);
     link(b, first);
     next = first;
