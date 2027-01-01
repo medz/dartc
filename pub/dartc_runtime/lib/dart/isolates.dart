@@ -229,14 +229,23 @@ int _takeStack() {
       if (error != 0 && error != -4 && error != -11) abortProcess();
     }
   }
-  final stack = mapMemory(isolateStackBytes);
-  // This does nothing if there is no memory.
-  if (isDarwin) {
-    protectMemory(stack, stackGuardBytes, 0);
-  } else {
-    protectPages(stack, stackGuardBytes, 0);
-  }
-  return stack;
+  return _mapStack();
+}
+
+/// A new stack with a guard below it, or -1. Without the guard a thread would
+/// write over what lies there.
+int _mapStack() {
+  // PROT_READ | PROT_WRITE, and MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE.
+  final stack = isDarwin
+      ? mapMemory(isolateStackBytes)
+      : mapPages(0, isolateStackBytes, 3, 0x4022, -1, 0);
+  if (stack == -1) return stack;
+  final status = isDarwin
+      ? protectMemory(stack, stackGuardBytes, 0)
+      : protectPages(stack, stackGuardBytes, 0);
+  if (_status(status) == 0) return stack;
+  unmapPages(stack, isolateStackBytes);
+  return -1;
 }
 
 /// The top of the new stack has the word that the kernel clears at the end, when
