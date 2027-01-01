@@ -45,6 +45,9 @@ final class CommandOptions._({
   /// Where the lines of the calls go, if the command asks for them.
   required final String? debugFile,
   required final bool reportsTimes,
+
+  /// Whether the program runs again each time that its source changes.
+  required final bool watches,
   required final CompileOptions compile,
 }) {
   String get source => entry.source;
@@ -106,6 +109,7 @@ final class CommandOptions._({
       splits: given.has(.split),
       debugFile: given.last(.saveDebuggingInfo),
       reportsTimes: given.has(.timings),
+      watches: given.has(.watch),
       compile: CompileOptions(
         target: target,
         define: {

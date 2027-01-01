@@ -5,36 +5,44 @@ part of '../dartc_optimize.dart';
 /// circle of such calls, or a program would run out of stack only for its
 /// traces.
 void keepFrames(Map<Declaration, MirFunction> bodies) {
-  // A call through a value, which null stands for, can lead to any function.
-  final circles = _circles<Declaration?>({
-    null: bodies.keys,
-    for (final MapEntry(key: id, value: body) in bodies.entries)
-      id: {
-        for (final b in body.blocks)
-          if (_endingCall(b) case final at?)
-            switch (b.definitions[at].$2) {
-              StaticCall(:final target) => target,
-              _ => null,
-            },
+  final circles = circlesOf(
+    bodies.map((id, body) => MapEntry(id, lastCallees(body))),
+  );
+  bodies.updateAll((_, body) => keepFrame(body, circles));
+}
+
+/// The functions whose calls can end [body]. Null stands for a call through a
+/// value.
+Set<Declaration?> lastCallees(MirFunction body) => {
+  for (final b in body.blocks)
+    if (_endingCall(b) case final at?)
+      switch (b.definitions[at].$2) {
+        StaticCall(:final target) => target,
+        _ => null,
       },
-  });
-  bodies.updateAll(
-    (id, body) => body.withBlocks([
+};
+
+/// Numbers the functions by the circles of the calls in [last], which ends each.
+Map<Declaration?, int> circlesOf(Map<Declaration, Set<Declaration?>> last) =>
+    // A call through a value can lead to any function.
+    _circles<Declaration?>({null: last.keys, ...last});
+
+/// What [keepFrames] makes of [body] where those are the [circles].
+MirFunction keepFrame(MirFunction body, Map<Declaration?, int> circles) =>
+    body.withBlocks([
       for (final b in body.blocks)
         if (_endingCall(b) case final at?)
           b.replacing(
             (value, op) =>
                 value == b.definitions[at].$1 &&
                     op is StaticCall &&
-                    circles[op.target] != circles[id]
+                    circles[op.target] != circles[body.declaration]
                 ? op.atLine(op.line?.keepingFrame)
                 : op,
           )
         else
           b,
-    ]),
-  );
-}
+    ]);
 
 /// Where the call is that [b] may end in without coming back. One that always
 /// gives null can take the place of the null after it.

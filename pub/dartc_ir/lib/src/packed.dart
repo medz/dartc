@@ -20,11 +20,11 @@ final class PackedForms({
   final _previous = <int, int>{};
 
   this {
-    known.forEach(_placeOf);
+    known.forEach(placeOf);
   }
 
   /// The place of an operation that does all that [op] does.
-  int _placeOf(MirOp op) {
+  int placeOf(MirOp op) {
     final key = switch (op) {
       StaticCall(:final target) => target,
       FieldAccess(:final field, :final size) => size << 32 ^ field,
@@ -85,6 +85,13 @@ final class PackedForms({
     Invoke(:final form, :final arguments) => (form, arguments.length),
     ConstantReference(:final form, :final text) => (form, text),
     ClassTag(:final usual) => (ClassTag, usual),
+    Activate(:final target, :final classTag, :final arguments) => (
+      Activate,
+      target,
+      classTag,
+      arguments.length,
+    ),
+    Suspend(:final toOne) => (Suspend, toOne),
     IntLiteral(:final value) => op.runtimeType == IntLiteral ? value : op,
     _ => op.form,
   };
@@ -114,6 +121,12 @@ final class PackedFunction._(
   /// The line of each [FunctionOp], or null, up to the last that has one.
   final List<SourceLine?> _lines,
 ) {
+  /// Whether it is the same as [other] of the same [PackedForms].
+  bool isSame(PackedFunction other) =>
+      signature == other.signature &&
+      sameValues(_bytes, other._bytes) &&
+      sameValues(_lines, other._lines);
+
   /// About how much there is to do for it.
   int get size => _bytes.length;
 
@@ -162,7 +175,7 @@ final class _Packing(final PackedForms _forms) {
     _values(block.parameters);
     _number(block.definitions.length);
     for (final (id, op) in block.definitions) {
-      _number(_forms._placeOf(op));
+      _number(_forms.placeOf(op));
       _value(id);
       _values(op.inputs);
     }

@@ -34,13 +34,15 @@ final class Program._(
   /// is [declared]. Its traces tell lines if it [tracesLines].
   ///
   /// Throws [CompileFailure] with the static errors in it and in what it
-  /// reaches. A package that had none before is not checked again.
+  /// reaches. A package that had none before is not checked again. What is the
+  /// same as in an [earlier] reading is not parsed again.
   static Program load(
     String path,
     StandardLibraries standard, {
     String? packages,
     Map<String, String> declared = const {},
     bool tracesLines = false,
+    Earlier? earlier,
   }) {
     final file = File(path);
     if (!file.existsSync()) {
@@ -57,7 +59,13 @@ final class Program._(
       declared,
       tracesLines: tracesLines,
     );
-    return _Loader(disk, standard, Uri.file(entry)).load();
+    final loader = _Loader(
+      disk,
+      standard,
+      Uri.file(entry),
+      earlier ?? Earlier(),
+    );
+    return loader.load();
   }
 
   StandardLibraries get standard => _disk.standard;
@@ -101,10 +109,22 @@ List<analysis.Library> _closure(List<analysis.Library> roots) {
   return found;
 }
 
+/// What one reading of a program leaves for the next, whether or not the
+/// program had errors.
+final class Earlier() {
+  final _reading = analysis.Reading();
+  final _digests = Map<Tree, String>.identity();
+
+  /// The files that the program was read from, or would have been if they were
+  /// there. Those of the language are not among them.
+  Set<String> paths = const {};
+}
+
 final class _Loader(
   final Disk _disk,
   final StandardLibraries _standard,
   final Uri _entry,
+  final Earlier _earlier,
 ) {
   Program load() {
     try {
@@ -112,8 +132,10 @@ final class _Loader(
         _disk,
         _disk.nameOf(_entry),
         skipsBodies: _disk.isSystem,
+        reading: _earlier._reading,
       );
       final libraries = _closure([tables.libraries.root]);
+      _earlier._reading.forgetOthers();
       // Names that several libraries give are found out here.
       tables.scopes;
       final problems = _problemsIn(tables, libraries);
@@ -121,6 +143,14 @@ final class _Loader(
       return Program._(tables, List.unmodifiableOf(libraries), _disk);
     } on analysis.ProgramFailure catch (failure) {
       throw CompileFailure([_problem(failure)]);
+    } finally {
+      final Earlier(_reading: reading, _digests: digests) = _earlier;
+      _earlier.paths = {
+        for (final uri in reading.asked)
+          if (_disk.fileOf(uri) case final file?) file.toFilePath(),
+      };
+      final trees = {for (final (tree, _) in reading.trees.values) tree};
+      digests.removeWhere((tree, _) => !trees.contains(tree));
     }
   }
 
@@ -179,14 +209,12 @@ final class _Loader(
           for (final library in _closure(used))
             for (final file in library.files)
               '${file.uri} ${library.version.major}.${library.version.minor} '
-                  '${_digests[file] ??= fingerprintOf(file.tree.source)}',
+                  '${_earlier._digests[file.tree] ??= fingerprintOf(file.tree.source)}',
         ]..sort(),
         for (final library in used) '${library.uri}',
       ].join('\n'),
     );
   }
-
-  final _digests = <analysis.SourceFile, String>{};
 
   SourceProblem _problem(analysis.ProgramFailure failure) {
     final path = _disk.pathOf(failure.source), message = failure.message;

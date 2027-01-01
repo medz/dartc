@@ -102,16 +102,16 @@ extension _BindingPlan on ObjectPlan {
       );
 }
 
-/// What the functions that [bodyOf] has lead to from [roots].
+/// What the functions that have [calleesOf] them lead to from [roots].
 Set<Declaration> _references(
-  MirFunction? Function(Declaration) bodyOf,
+  Iterable<Declaration>? Function(Declaration) calleesOf,
   Iterable<Declaration> roots,
 ) {
   final visited = <Declaration>{}, pending = roots.toList();
   while (pending.isNotEmpty) {
     final next = pending.removeLast();
     if (visited.add(next)) {
-      pending.addAll(bodyOf(next)?.callees ?? const []);
+      pending.addAll(calleesOf(next) ?? const []);
     }
   }
   return visited;
@@ -121,7 +121,7 @@ Map<Declaration, MirFunction> _reachable(
   Map<Declaration, MirFunction> bodies,
   Iterable<Declaration> roots,
 ) {
-  final reached = _references((id) => bodies[id], roots);
+  final reached = _references((id) => bodies[id]?.callees, roots);
   return {
     for (final e in bodies.entries)
       if (reached.contains(e.key)) e.key: e.value,
@@ -130,13 +130,15 @@ Map<Declaration, MirFunction> _reachable(
 
 final class _Bindings(
   final Map<BindingWord, int> offsets,
-  final List<({int bits, String? reference})> _words,
-) {
+  final List<({int bits, String? reference})> _words, {
+
+  /// How many of them the collector looks at.
+  required final int traced,
+}) {
   int get length => 8 * _words.length;
 
   List<RootWords> get roots => [
-    if (offsets.keys.where((w) => w.traced).length case > 0 && final count)
-      (symbol: bindingData, first: 0, count: count),
+    if (traced > 0) (symbol: bindingData, first: 0, count: traced),
   ];
 
   /// Calls [each] with the offset of every word that is not zero.
@@ -157,9 +159,9 @@ final class _Bindings(
   // Each isolate copies what it starts with.
   (DataFragment?, _Bindings?) commandData(
     Target target,
-    _Arguments mode, {
-    required IsolateLayout? isolates,
-  }) {
+    _Arguments mode,
+    IsolateLayout? isolates,
+  ) {
     if (isolates != null) return (template(isolates), null);
     if (_areZero) return (null, null);
     if (mode != .direct &&

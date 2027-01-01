@@ -557,6 +557,7 @@ jobs:
       - run: >-
           dart test --timeout 4x --file-reporter json:build/times-1.json
           pub/dartc_windows pub/dartc_command/test/split_test.dart
+          pub/dartc_command/test/watch_test.dart
       # The suites that need only what this host has.
       - if: ${{ !cancelled() }}
         run: >-
@@ -569,7 +570,8 @@ jobs:
           test/library_test.dart test/native_abi_test.dart
           test/native_callbacks_test.dart test/objects_test.dart
           test/parallel_libraries_test.dart test/parallel_test.dart
-          test/programs_test.dart test/threads_test.dart
+          test/programs_test.dart test/rebuilds_test.dart
+          test/threads_test.dart
           test/tls_trust_test.dart
           test/windows_static_test.dart test/windows_test.dart
       - if: ${{ !cancelled() }}

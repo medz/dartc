@@ -85,6 +85,7 @@ part 'src/interrupts.dart';
 part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
+part 'src/rebuilding.dart';
 part 'src/traces.dart';
 part 'src/runtime_code.dart';
 
@@ -134,7 +135,7 @@ final class ObjectPlan({
   final _functions = <Declaration, MirFunction>{};
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies)
     ..linesRoot = linesRoot;
-  late final ProgramFacts _front;
+  late ProgramFacts _front;
 
   /// The functions of a command until [command] opens them.
   MirProgram? _read;
@@ -145,6 +146,7 @@ final class ObjectPlan({
     ForeignTypes foreign, [
     TopLevelFunctionElement? entry,
     bool isRuntime = false,
+    Numbering? numbering,
   ]) => LibraryMir(
     sourcesOf(model.root),
     positionAt: program.positionAt,
@@ -162,6 +164,7 @@ final class ObjectPlan({
     hasManyHosts: isolatePerThread,
     splits: splits,
     isRuntime: isRuntime,
+    numbering: numbering,
   );
 
   /// Opens the functions of [program].
@@ -198,7 +201,7 @@ final class ObjectPlan({
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots,
   ) {
-    final reached = _references((id) => bodies[id], roots);
+    final reached = _references((id) => bodies[id]?.callees, roots);
     for (final id in reached) {
       if (_isMissing(id, bodies)) throw _front.refusals[id]!;
     }
@@ -224,8 +227,13 @@ final class ObjectPlan({
       ),
   };
 
-  /// Reads what the entry point of [program] reaches.
-  Future<void> readCommand(Program program, [AssetDemands? assets]) async {
+  /// Reads what the entry point of [program] reaches. The [numbering] is that of
+  /// the same program before it changed.
+  Future<void> readCommand(
+    Program program, {
+    AssetDemands? assets,
+    Numbering? numbering,
+  }) async {
     _code.libraries = program.standard;
     _code._foreignCode = _ForeignCode.of(assets, target);
     final foreign = _ForeignTypes(
@@ -234,10 +242,17 @@ final class ObjectPlan({
       program,
       _code._foreignCode,
     );
-    final read = readShared(program.tables, (model) {
+    final read = readShared(program.tables, found: numbering?.shared, (model) {
       final entry = model.entryPoint;
       if (entry == null) throw Refusal('no entry point');
-      return _frontEnd(program, model, foreign, entry).command();
+      return _frontEnd(
+        program,
+        model,
+        foreign,
+        entry,
+        false,
+        numbering,
+      ).command();
     });
     _read = read;
     _front = read.facts;

@@ -80,3 +80,22 @@ void _makeExecutable(File file) {
     throw FileSystemException('Cannot be made executable', file.path);
   }
 }
+
+/// Deletes [directory], if that is possible: the program may have done it, and
+/// its exit code tells more. Windows refuses it for a moment after a program has
+/// ended, and longer if another one looks at its file.
+Future<void> deleteSoon(Directory directory) async {
+  for (var i = 0; i < (Platform.isWindows ? 20 : 1); i++) {
+    try {
+      return directory.deleteSync(recursive: true);
+    } on FileSystemException {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+}
+
+/// What changes with the file at [path].
+String stateOf(String path) {
+  final FileStat(:size, :modified) = FileStat.statSync(path);
+  return '$size ${modified.microsecondsSinceEpoch}';
+}

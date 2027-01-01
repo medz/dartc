@@ -118,14 +118,29 @@ final class Library(final Uri uri, {required final bool isSystem}) {
 /// The libraries of a program, in the order of their names.
 typedef Libraries = ({List<Library> all, Library core, Library root});
 
-/// Reads all libraries that the one at [root] needs.
+/// What another reading of a program needs of this one: a source that is the
+/// same then has the same tree.
+final class Reading() {
+  final names = Names();
+  final trees = <Uri, (Tree, Node)>{};
+
+  /// The sources that the last program asked for, also those that are missing.
+  final asked = <Uri>{};
+
+  /// Drops the trees of all but those.
+  void forgetOthers() => trees.removeWhere((uri, _) => !asked.contains(uri));
+}
+
+/// Reads all libraries that the one at [root] needs. What is in [reading] is
+/// not parsed again, and the rest comes there.
 Libraries readLibraries(
   Sources sources,
-  Names names,
+  Reading reading,
   Uri root, {
   bool Function(Uri source)? skipsBodies,
 }) {
-  final reader = _LibraryReader(sources, names, skipsBodies ?? (_) => false);
+  reading.asked.clear();
+  final reader = _LibraryReader(sources, reading, skipsBodies ?? (_) => false);
   final core = reader.library(sources.core);
   final first = reader.library(root);
   reader.readAll(core);
@@ -145,13 +160,14 @@ Libraries readLibraries(
 
 final class _LibraryReader(
   final Sources _sources,
-  final Names _names,
+  final Reading _reading,
   final bool Function(Uri source) _skipsBodies,
 ) {
   /// The parts of all libraries, each of which is in only one.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20935-L20939)
   final _parts = <Uri>{};
 
+  Names get _names => _reading.names;
   late final _parser = Parser(_names);
 
   /// What each source is read into before it is copied.
@@ -189,6 +205,7 @@ final class _LibraryReader(
     (SourceFile, Node)? from, {
     SourceFile? parent,
   }) {
+    _reading.asked.add(uri);
     final source = _sources.read(uri);
     if (source == null) {
       if (from case (final file, final node)) {
@@ -197,23 +214,41 @@ final class _LibraryReader(
       }
       throw ProgramFailure(uri, 0, 'no such file');
     }
+    final version = _sources.versionOf(uri);
     try {
-      final unit = _parser.parse(
-        _tree,
-        source,
-        version: _sources.versionOf(uri),
-        skipsBodies: _skipsBodies(uri),
-      );
-      return SourceFile(
-        uri,
-        Tree.of(_tree),
-        unit,
-        library: library,
-        parent: parent,
-      );
+      final (tree, unit) = switch (_reading.trees[uri]) {
+        final known?
+            when known.$1.version == version &&
+                _isSame(known.$1.source, source) =>
+          known,
+        _ => _reading.trees[uri] = _parsed(source, version, _skipsBodies(uri)),
+      };
+      return SourceFile(uri, tree, unit, library: library, parent: parent);
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);
     }
+  }
+
+  (Tree, Node) _parsed(
+    Uint8List source,
+    LanguageVersion version,
+    bool skipsBodies,
+  ) {
+    final unit = _parser.parse(
+      _tree,
+      source,
+      version: version,
+      skipsBodies: skipsBodies,
+    );
+    return (Tree.of(_tree), unit);
+  }
+
+  static bool _isSame(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   void _readDirectives(SourceFile file) {

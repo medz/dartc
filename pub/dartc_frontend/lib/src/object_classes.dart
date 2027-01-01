@@ -48,13 +48,16 @@ final class _Objects(final LibraryMir sources) {
   late final _list = ownClass('_GrowableList');
 
   /// The first tag after those of general values.
-  static const _firstTag = 6;
+  static const firstTag = 6;
 
   /// The tags of the classes of the program, which do not depend on the
   /// libraries it uses. Subclasses follow their superclass, so that a type test
   /// compares few ranges of tags.
   late final Map<InterfaceElement, int> _numbers = () {
-    var tag = _firstTag;
+    final lasting = sources.numbering == null
+        ? null
+        : sources._tags as _LastingTags;
+    var tag = firstTag;
     return {
       for (final e in _inherited([
         for (final library in sources.libraries.own) ...[
@@ -62,12 +65,13 @@ final class _Objects(final LibraryMir sources) {
           ...library.enums,
         ],
       ]))
-        if (e.typeParameters.isEmpty && !_isAbstract(e)) e: tag++,
+        if (e.typeParameters.isEmpty && !_isAbstract(e))
+          e: lasting?.ofClass(e) ?? tag++,
     };
   }();
 
   /// The tag behind [_numbers].
-  int get endTag => _firstTag + _numbers.length;
+  int get endTag => firstTag + _numbers.length;
 
   static bool _isAbstract(InterfaceElement e) =>
       e is MixinElement || e is ClassElement && e.isAbstract;
@@ -99,7 +103,9 @@ final class _Objects(final LibraryMir sources) {
   /// tables by tag of each program have a place for every class that has one.
   _Class plainAt(InterfaceElement e) => _simple[e] ??= _Class(
     e.thisType,
-    _isAbstract(e) ? -1 : _numbers[e] ?? sources._tags.take(_rootOf(e), .plain),
+    _isAbstract(e)
+        ? -1
+        : _numbers[e] ?? sources._tags.take(e, _rootOf(e), .plain),
     this,
   );
 
@@ -132,10 +138,17 @@ final class _Objects(final LibraryMir sources) {
   bool isGeneric(InterfaceElement type) =>
       _implementations[type]?.any((e) => e.typeParameters.isNotEmpty) ?? false;
 
+  /// A program that is built again and again is there sooner if a receiver of
+  /// more classes than these has one function that looks at them, in place of
+  /// each call. It can run slower for that.
+  static const _several = 8;
+
   /// Whether only the end tells which classes instances of [type] can have,
   /// since the libraries declare more of them than most programs use.
   bool isOpen(InterfaceElement type) =>
       isGeneric(type) ||
+      sources.numbering != null &&
+          (_implementations[type]?.length ?? 0) > _several ||
       (_implementations[type]?.any(
             (e) => sources.libraries.standard.contains(e.library),
           ) ??
@@ -307,7 +320,7 @@ final class _Objects(final LibraryMir sources) {
 
   /// A new tag for [type], which has no objects yet.
   int _tagFor(InterfaceType type) {
-    final tag = sources._tags.take(_familyOf(type), _rowsOf(type));
+    final tag = sources._tags.take(type, _familyOf(type), _rowsOf(type));
     unused.add(tag);
     return tag;
   }
@@ -322,7 +335,7 @@ final class _Objects(final LibraryMir sources) {
 
   _Class at(InterfaceType type) {
     if (type.isDartCoreObject) {
-      return _root ??= _Class(type, sources._tags.take(), this);
+      return _root ??= _Class(type, sources._tags.take('Object'), this);
     }
     if (type.typeArguments.isEmpty) {
       return elements.contains(type.element)

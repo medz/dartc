@@ -315,15 +315,12 @@ typedef _Pool = ({
   bool collectsAlways = false,
   MarkingThreads? tracers,
   required List<Uint8List> runtime,
+  bool quickly = false,
 }) {
   final (:fragments, :imports) = code;
   final first = fragments.first;
   final private = {for (final f in fragments) f.symbol};
-  final (backed, initial) = bindings.commandData(
-    target,
-    mode,
-    isolates: isolates,
-  );
+  final (backed, initial) = bindings.commandData(target, mode, isolates);
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,
@@ -358,6 +355,7 @@ typedef _Pool = ({
     split: split,
     tracers: tracers,
     runtime: runtime,
+    quickly: quickly,
   );
   final object = _linkable(
     target,

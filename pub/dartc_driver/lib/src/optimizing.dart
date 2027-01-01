@@ -63,7 +63,8 @@ extension _Optimizing on _Codegen {
         );
       }
       // A call can have become the only one since its function was finished.
-      final live = _references(inliner.bodyOf, roots), small = <Declaration>[];
+      final live = _references((id) => inliner.bodyOf(id)?.callees, roots),
+          small = <Declaration>[];
       for (final id in levels.expand((level) => level)) {
         if (!live.contains(id)) continue;
         final body = inliner.bodyOf(id)!;

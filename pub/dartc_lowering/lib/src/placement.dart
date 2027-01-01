@@ -191,3 +191,36 @@ final class _Escapes(Map<Declaration, MirFunction> bodies) {
     }
   }
 }
+
+/// [body] with each new object on the heap, whatever becomes of it.
+MirFunction placeOnHeap(MirFunction body) => !_needsPlacement(body)
+    ? body
+    : body.withBlocks(
+        body.blocks.map(
+          (b) => b.replacing(
+            (_, op) => switch (op) {
+              NewInstance(
+                :final classTag,
+                :final fields,
+                storage: .unlessEscaping,
+              ) =>
+                NewInstance(classTag, fields, storage: .heap),
+              NewByteList(
+                :final classTag,
+                :final length,
+                :final cleared,
+                :final named,
+                storage: .unlessEscaping,
+              ) =>
+                NewByteList(
+                  classTag,
+                  length,
+                  storage: .heap,
+                  cleared: cleared,
+                  named: named,
+                ),
+              _ => op,
+            },
+          ),
+        ),
+      );

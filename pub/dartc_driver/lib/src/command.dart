@@ -45,25 +45,31 @@ extension on _Codegen {
       : null;
 
   CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
-      target.kernel == .darwin
-      ? .darwin
-      : target.kernel == .windows
-      ? .windows
-      : bodies.any(_entersC) || (_foreignCode?.needsSystem ?? false)
-      ? .linuxHost
-      : .linuxKernel;
+      _callbackThreadOf(
+        entersC: bodies.any(_entersC) || (_foreignCode?.needsSystem ?? false),
+      );
+
+  CallbackThread _callbackThreadOf({required bool entersC}) =>
+      switch (target.kernel) {
+        .darwin => .darwin,
+        .windows => .windows,
+        .linux => entersC ? .linuxHost : .linuxKernel,
+      };
 
   /// Whether [body] looks up a function of C, so that the C library starts the
   /// program and has to know its threads.
   bool _entersC(MirFunction body) =>
       body.callees.any((id) => id == openLibrary || _assets.owns(id));
 
+  int? _threadWord(Iterable<MirFunction> bodies) => _threadWordOf(
+    setsThread: bodies.any((f) => f.callees.contains(setThreadValue)),
+  );
+
   /// Where an executable of Linux has its only word for each thread, from the
   /// thread pointer on. The ABI puts the words of an executable right after the
   /// two of the system on ARM64, and right before the pointer on x64.
-  int? _threadWord(Iterable<MirFunction> bodies) =>
-      target.kernel == .linux &&
-          bodies.any((f) => f.callees.contains(setThreadValue))
+  int? _threadWordOf({required bool setsThread}) =>
+      target.kernel == .linux && setsThread
       ? switch (target.architecture) {
           .arm64 => 16,
           .x64 => -8,
@@ -134,6 +140,52 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
+    return _image(
+      root,
+      code,
+      heap: heap,
+      usesHeap: heap.isNotEmpty && !frames,
+      mode: mode,
+      arguments: arguments,
+      bindings: bindings,
+      isolates: isolates,
+      thread: thread,
+      hasThreadWord: threadWord != null,
+      watches: watches,
+      grant: grant,
+      lineBytes: lineBytes,
+      features: features,
+      demands: demands,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      collectsAlways: collectsAlways,
+    );
+  };
+
+  /// The program that starts with [root] and has all of this [code]. Those in the
+  /// [heap] are only in frames unless it [usesHeap]. It is linked [quickly] if it
+  /// soon gives way to the next one.
+  Future<CommandImage> _image(
+    Declaration root,
+    _CompiledCode code, {
+    required Map<int, HeapLayout> heap,
+    required bool usesHeap,
+    required _Arguments mode,
+    required _Arguments arguments,
+    required _Bindings bindings,
+    required IsolateLayout? isolates,
+    required CallbackThread thread,
+    required bool hasThreadWord,
+    required bool watches,
+    InitialGrant? grant,
+    int? lineBytes,
+    Features? features,
+    required AssetDemands? demands,
+    required String identifier,
+    required bool namesFunctions,
+    required bool collectsAlways,
+    bool quickly = false,
+  }) async {
     final _RuntimeUse use = thread == .linuxHost ? .hostedCommand : .command;
     final split = _split(features), labels = _functionLabels;
     final (object, main) = _commandObject(
@@ -152,10 +204,11 @@ extension on _Codegen {
       bindings: bindings,
       watches: watches,
       split: split,
-      layouts: heap.isEmpty || frames ? null : heap,
+      layouts: usesHeap ? heap : null,
       collectsAlways: collectsAlways,
       tracers: _tracers,
       runtime: await _runtimeFor(use, code, heap, isolates, watches: watches),
+      quickly: quickly,
     );
     final (closed, entry) = _started(object, target, main, arguments, thread);
     return linkNativeExecutable(
@@ -164,12 +217,12 @@ extension on _Codegen {
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
-      hasThreadWord: threadWord != null,
+      hasThreadWord: hasThreadWord,
       assets: demands,
       modules: split?.files,
       debugFile: labels?.fileFor(target),
     );
-  };
+  }
 }
 
 /// The program with all its services, and where the system starts it. Windows

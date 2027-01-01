@@ -4,7 +4,9 @@ import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
+        CommandBuilder,
         CommandImage,
+        EmitCommand,
         ObjectPlan,
         Refusal,
         checkOutput,
@@ -56,7 +58,7 @@ Future<CommandImage> buildExecutable(
       linesRoot: linesRoot,
       collectsAlways: collectsAlways,
     );
-    await plan.readCommand(program, assets);
+    await plan.readCommand(program, assets: assets);
     times?.end('translate');
     return plan;
   }
@@ -72,6 +74,57 @@ Future<CommandImage> buildExecutable(
     return emit;
   });
   return emit();
+}
+
+/// Compiles the program at [path] each time that its source changes, in less
+/// time than [buildExecutable], and to a slower program.
+final class Rebuilds(
+  final String path,
+  final StandardLibraries _libraries,
+  final CompileOptions _options, {
+  final String? _packages,
+  final bool _collectsAlways = false,
+}) {
+  final _earlier = Earlier();
+  late final _builder = CommandBuilder(
+    () => _plan(
+      _options,
+      simplifies: false,
+      tracesErrors: true,
+      collectsAlways: _collectsAlways,
+    ),
+  );
+
+  /// The files outside the SDK that decide what the last program is or which
+  /// errors it has, also those that are missing.
+  Set<String> get files => _earlier.paths;
+
+  /// Compiles the program as it is now.
+  Future<CommandImage> build({AssetDemands? assets}) async {
+    // Its frame ends before the code is made, and the analysis with it.
+    Future<EmitCommand> read() {
+      final program = Program.load(
+        path,
+        _libraries,
+        packages: _packages,
+        declared: _options.define,
+        tracesLines: true,
+        earlier: _earlier,
+      );
+      return _builder.read(
+        program,
+        identifier: Uri.file(path).pathSegments.last,
+        namesFunctions: _options.symbols,
+        assets: assets,
+      );
+    }
+
+    final emit = await _reported(path, read);
+    return emit();
+  }
+
+  /// Gives back the memory that the last build needed and the next does not.
+  void rest() => _builder.rest();
 }
 
 /// Compiles the functions that the library at [path] exports, and declares
@@ -134,6 +187,7 @@ Future<(ObjectPlan, String header)> _readLibrary(
 
 ObjectPlan _plan(
   CompileOptions options, {
+  bool? simplifies,
   bool isLibrary = false,
   bool splits = false,
   bool tracesErrors = false,
@@ -141,7 +195,7 @@ ObjectPlan _plan(
   required bool collectsAlways,
 }) => ObjectPlan(
   target: options.target,
-  simplifies: options.optimize,
+  simplifies: simplifies ?? options.optimize,
   threads: options.threads,
   checksAssertions: options.enableAsserts,
   collectsAlways: collectsAlways,

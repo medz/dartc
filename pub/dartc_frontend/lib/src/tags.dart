@@ -13,7 +13,7 @@ part of '../dartc_frontend.dart';
 /// A table of functions has a place for each tag from its first to its last,
 /// and other tables lie in what it leaves free. The classes that one table has
 /// are mostly those of few families, so rows leave few gaps in the tables.
-final class _Tags(var int _free) {
+base class _Tags(var int _free) {
   static const _row = 32;
 
   /// Whether [tag] is a small number, which stays as it is.
@@ -36,10 +36,10 @@ final class _Tags(var int _free) {
   /// The first tag of each row, by its number, once all are known.
   final _starts = <int, int>{};
 
-  /// The next tag of [family], or the next small number without one. The
-  /// families are in the order of [_Tagged], so that few ranges have all lists
-  /// and one has all functions.
-  int take([Object? family, _Tagged tagged = .generic]) {
+  /// The next tag of [family], or the next small number without one, for what
+  /// has this [name]. The families are in the order of [_Tagged], so that few
+  /// ranges have all lists and one has all functions.
+  int take(Object name, [Object? family, _Tagged tagged = .generic]) {
     assert(_starts.isEmpty);
     assert(_families.length < _Tagged.map.firstRow - 1);
     if (family == null) return _free++;
@@ -132,7 +132,13 @@ enum _Tagged(final int firstRow) {
 
 /// The number of a class tag, or of the one behind a range, less that of
 /// [from].
-final class _TagNumber(super.value, final int from) extends IntLiteral;
+final class _TagNumber(super.value, final int from) extends IntLiteral {
+  @override
+  bool operator ==(Object other) =>
+      other is _TagNumber && other.value == value && other.from == from;
+  @override
+  int get hashCode => Object.hash(value, from);
+}
 
 extension on LibraryMir {
   /// Puts the numbers of the tags in all that the program has beside its code.
@@ -152,9 +158,12 @@ extension on LibraryMir {
     _TagNumber(:final value, :final from) => IntLiteral(
       _tags[value] - _tags[from],
     ),
-    _SoleBox(:final own, :final kind) => IntLiteral(
-      _boxesOf(kind).every((box) => box == own) ? 1 : 0,
-    ),
+    _SoleBox() => IntLiteral(switch (_soleBoxes[op]) {
+      (final own, final kind) =>
+        _boxesOf(kind).every((box) => box == own) ? 1 : 0,
+      // Only an earlier program has it.
+      null => 0,
+    }),
     NewInstance(:final classTag?) when _tags[classTag] != classTag =>
       NewInstance(
         _tags[classTag],
@@ -176,4 +185,36 @@ extension on LibraryMir {
     ),
     _ => op,
   };
+}
+
+extension on LibraryMir {
+  /// The tag of objects with [edges], which is [tag] or else a new one.
+  int _traced(
+    InstanceEdges edges, {
+    int borrowed = 0,
+    int? tag,
+    Object name = 'box',
+  }) {
+    final id = tag ?? _tags.take(name);
+    layouts[id] = edges;
+    _borrowed[id] = borrowed;
+    return id;
+  }
+
+  /// The general tags, which the program has from now on.
+  GeneralTags get _generalTags {
+    if (_general case final tags?) return tags;
+    const GeneralTags tags = (
+      none: nullTag,
+      boolean: boolTag,
+      integer: intTag,
+      floating: doubleTag,
+      narrow: narrowTag,
+      wide: wideTag,
+    );
+    const plain = (strong: <int>[], weak: null);
+    layouts[tags.integer] = plain;
+    layouts[tags.floating] = plain;
+    return _general = tags;
+  }
 }

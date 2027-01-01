@@ -237,6 +237,21 @@ maps of its frames and how a throw leaves it.
   libraries, the linker of the host does the rest.
 - A file takes its place by a rename when it is complete.
 
+### Building again
+
+`dartc run --watch` builds a program again in the same process, by a
+[way of its own](pub/dartc_driver/lib/src/rebuilding.dart). No answer about the old
+program is used for the new one, so none can be out of date:
+
+- A source that is the same has the same tree. All else that is known of names and
+  types is found out again, and so is the MIR of each function.
+- Classes, constants and tables [keep their numbers](pub/dartc_frontend/lib/src/numbering.dart)
+  by their names. So a function that did not change has the same MIR, byte for byte,
+  and its machine code stays.
+- That code may follow from nothing that only the whole program tells. Each call can
+  throw and can collect, all objects are on the heap, and no function becomes part
+  of another.
+
 ## Values and memory
 
 ### General Dart values

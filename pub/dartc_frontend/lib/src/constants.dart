@@ -9,9 +9,8 @@ int _doubleBits(double n) => (ByteData(8)..setFloat64(0, n)).getInt64(0);
 /// Intern immutable data by class and field identity. Children already
 /// have a canonical index, so one lookup never compares a whole subtree.
 /// [Constant objects](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12592-L12608)
-final class _Constants() {
+final class _Constants(final Map<(int, String), String> _keys) {
   final data = <String, ConstantData>{};
-  final _keys = <(int, String), String>{};
 
   // A constant can reach the same evaluated child by many paths.
   // Visit that child once. Distinct expressions still use the structural
@@ -31,11 +30,9 @@ final class _Constants() {
   String add(int tag, List<_Word> fields, {String? text, String types = ''}) {
     final own = text ?? fields.map((v) => v.reference ?? v.bits).join(',');
     final key = '$types$own';
-    return _keys.putIfAbsent((tag, key), () {
-      final symbol = 'dartc.constant.${_keys.length}';
-      data[symbol] = (tag: tag, text: text, fields: fields);
-      return symbol;
-    });
+    final symbol = _keys[(tag, key)] ??= 'dartc.constant.${_keys.length}';
+    data[symbol] ??= (tag: tag, text: text, fields: fields);
+    return symbol;
   }
 }
 

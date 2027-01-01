@@ -24,12 +24,16 @@ final class Program(
   final Sources sources,
   final Uri root, {
   final bool Function(Uri source)? _skipsBodies,
+
+  /// What an earlier reading left.
+  Reading? reading,
 }) {
-  final names = Names();
+  final Reading reading = reading ?? Reading();
+  Names get names => reading.names;
   final types = Types();
   late final Libraries libraries = readLibraries(
     sources,
-    names,
+    reading,
     root,
     skipsBodies: _skipsBodies,
   );

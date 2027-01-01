@@ -496,7 +496,7 @@ extension on _Builder {
     return type.asInstanceOf(owner)?.typeArguments;
   }
 
-  /// Selects among [cases] by tag. An [arm] is for all neighbours that share
+  /// Selects among [cases] by tag, in whose order they are. An [arm] is for all neighbours that share
   /// an answer, from one place up to another. Only a split needs the tag, and
   /// without a case there is no object.
   _Typed _selectByTag<T>(
@@ -505,6 +505,7 @@ extension on _Builder {
     _Typed Function(T answer, int from, int to) arm,
   ) {
     if (cases.isEmpty) _unreachable();
+    assert(cases.indexed.skip(1).every((c) => cases[c.$1 - 1].$1 <= c.$2.$1));
     final starts = [
       for (var i = 0; i < cases.length; i++)
         if (i == 0 || cases[i - 1].$2 != cases[i].$2) i,

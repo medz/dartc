@@ -207,18 +207,6 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     };
   }
 
-  /// [op] where nothing reads a trace.
-  MirOp _untraced(
-    MirOp op,
-    Map<Declaration, ({String text, String symbol})> failures,
-  ) => switch (op) {
-    StaticCall(:final target) when traceServices.contains(target) =>
-      NullLiteral(),
-    StaticCall(:final target) when failures.containsKey(target) =>
-      ConstantReference(failures[target]!.symbol),
-    _ => op,
-  };
-
   MirOp _passOn(ValueId _, MirOp op) => op is Uncaught ? IntLiteral(0) : op;
 
   MirOp Function(ValueId, MirOp) _report(
@@ -252,4 +240,68 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       _ => op,
     };
   }
+}
+
+/// [op] where nothing reads a trace.
+MirOp _untraced(
+  MirOp op,
+  Map<Declaration, ({String text, String symbol})> failures,
+) => switch (op) {
+  StaticCall(:final target) when traceServices.contains(target) =>
+    NullLiteral(),
+  StaticCall(:final target) when failures.containsKey(target) =>
+    ConstantReference(failures[target]!.symbol),
+  _ => op,
+};
+
+/// [body] as if each function that it calls can throw and a handler can be
+/// around it. One of the runtime, which none
+/// [hasBody] of, does not throw.
+MirFunction settleThrowsApart(
+  MirFunction body,
+  Map<Declaration, ({String text, String symbol})> failures, {
+  required bool Function(Declaration) hasBody,
+  required bool readsTraces,
+}) {
+  final next = body.withBlocks([
+    for (final block in body.blocks)
+      if (block.has(.call) || block.has(.uncaught) || block.end is Catch)
+        _settledApart(block, hasBody, readsTraces ? null : failures)
+      else
+        block,
+  ]);
+  return identical(next, body)
+      ? body
+      : next.withBlocks(_reachable(next.blocks));
+}
+
+/// [block] of a function that is settled apart. The [failures] are null if the
+/// program reads traces.
+BasicBlock<MirOp> _settledApart(
+  BasicBlock<MirOp> block,
+  bool Function(Declaration) hasBody,
+  Map<Declaration, ({String text, String symbol})>? failures,
+) {
+  final next = block.replacing(
+    (_, op) => op is Uncaught
+        ? IntLiteral(0)
+        : failures == null
+        ? op
+        : _untraced(op, failures),
+  );
+  return switch (next.end) {
+    Catch(next: final edge)
+        when switch (next.definitions.last.$2) {
+          StaticCall(:final target) =>
+            target != throwObject &&
+                (!hasBody(target) ||
+                    // Writing a number can be a part of what is around it.
+                    target == integerString ||
+                    target == floatingString),
+          Invoke() => false,
+          _ => true,
+        } =>
+      next.changed(end: Jump(edge)),
+    _ => next,
+  };
 }

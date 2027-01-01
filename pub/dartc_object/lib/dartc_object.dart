@@ -337,6 +337,7 @@ final class TextSection.take(
     FrameOutput? frames,
     UnwindOutput? unwinding,
     Set<String> privateFunctions = const {},
+    bool quickly = false,
   }) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
@@ -359,7 +360,7 @@ final class TextSection.take(
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
         : fragments.toList();
-    final shared = privateFunctions.isEmpty
+    final shared = privateFunctions.isEmpty || quickly
         ? const <String, int>{}
         : _shared(
             privateFunctions.difference(_distinct(prefix, bodies)),
@@ -392,7 +393,7 @@ final class TextSection.take(
       }
     }
 
-    final aligned = bodies.any((f) => f.loops.isNotEmpty);
+    final aligned = !quickly && bodies.any((f) => f.loops.isNotEmpty);
     if (aligned) {
       final anchor = frames?.anchor ?? unwinding?.anchor;
       final open = definitions.containsKey(anchor) ? null : anchor;

@@ -21,6 +21,7 @@ import 'symbolize.dart';
 import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
+import 'watch.dart';
 
 /// What `tool/build.dart` tells of the version.
 const _version = String.fromEnvironment(
@@ -104,14 +105,17 @@ Future<int> runCommand(
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
+    _write(failure, errors, writesJson);
+    return 1;
+  }
+}
+
+void _write(Exception failure, StringSink errors, bool writesJson) =>
     errors.writeln(switch (failure) {
       _ when writesJson => _dataOf(failure),
       CompileFailure() => failure.describe(Directory.current.path),
       _ => failure,
     });
-    return 1;
-  }
-}
 
 Future<int> _do(
   CommandOptions options,
@@ -126,6 +130,15 @@ Future<int> _do(
       Program.load(options.source, libraries, declared: declared);
       if (!writesJson) output.writeln('No errors.');
       return 0;
+    case .run when options.watches:
+      return Watch(
+        options,
+        libraries,
+        runHooks: () => _runHooks(options, libraries),
+        report: (problem) => _write(problem, errors, writesJson),
+        // Tools read the errors alone.
+        tells: writesJson ? StringBuffer() : errors,
+      ).run();
     case .run:
       return _run(options, libraries, output);
     case .test:
@@ -256,22 +269,9 @@ Future<int> _run(
     return code < 0 && !Platform.isWindows ? 128 - code : code;
   } finally {
     kept?.close();
-    if (directory case final made?) await _delete(made);
+    if (directory case final made?) await deleteSoon(made);
     await interrupts?.cancel();
     await ends?.cancel();
-  }
-}
-
-/// Deletes [directory], if that is possible: the program may have done it, and
-/// its exit code tells more. Windows refuses it for a moment after a program has
-/// ended, and longer if another one looks at its file.
-Future<void> _delete(Directory directory) async {
-  for (var i = 0; i < (Platform.isWindows ? 20 : 1); i++) {
-    try {
-      return directory.deleteSync(recursive: true);
-    } on FileSystemException {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
   }
 }
 

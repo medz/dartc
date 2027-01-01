@@ -54,6 +54,7 @@ part 'src/collections.dart';
 part 'src/storages.dart';
 part 'src/tables.dart';
 part 'src/tags.dart';
+part 'src/numbering.dart';
 part 'src/text.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
@@ -170,6 +171,9 @@ final class LibraryMir(
   /// parameters gives the address of what has its name.
   final bool isRuntime = false,
 
+  /// What the program had in common with this one before it changed.
+  final Numbering? numbering,
+
   /// How errors name the place at an offset of a source.
   required final Position Function(SourceFile source, int offset) positionAt,
 }) {
@@ -217,7 +221,7 @@ final class LibraryMir(
   /// Whether C enters the program by its exports.
   bool get isLibrary => entry == null;
 
-  final _constants = _Constants();
+  late final _constants = _Constants(numbering?._constants ?? {});
 
   /// The variable of each deferred import, by its prefix.
   final _imports = <_Prefix, Declaration>{};
@@ -285,7 +289,8 @@ final class LibraryMir(
   final _tableBodies = <Declaration, BuiltFunction>{};
 
   /// What the bodies are packed with.
-  late final _packs = PackedForms(keepsLines: _hasLines);
+  late final PackedForms _packs =
+      numbering?._packs ?? PackedForms(keepsLines: _hasLines);
 
   /// The answer of the last question for the names of all classes.
   _Names? _names;
@@ -295,6 +300,9 @@ final class LibraryMir(
 
   /// The objects that hold records, by the kinds of their fields.
   final _boxes = <String, _RecordBox>{};
+
+  /// What each [_SoleBox] asks.
+  final _soleBoxes = <_SoleBox, (_RecordBox, _Record)>{};
 
   /// Which records each shared parameter takes, and the callers that pass them.
   late final _recordArguments =
@@ -352,7 +360,7 @@ final class LibraryMir(
       final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ];
-      if (!_objects.knowsAll(_packs.operations)) {
+      if (numbering == null && !_objects.knowsAll(_packs.operations)) {
         throw StateError('An object has a class without members.');
       }
       // Whoever gets them decides how long they last.
@@ -361,6 +369,10 @@ final class LibraryMir(
       _deferred.clear();
       _tableBodies.clear();
       _settleTags();
+      if (numbering case final numbering?) {
+        final known = numbering._settle(this, bodies);
+        return MirProgram(_facts(known, exports), numbering._settled, known);
+      }
       final facts = _facts(bodies, exports);
       _packs.replace(_settled);
       return MirProgram(facts, _packs.operations, bodies);
@@ -458,38 +470,19 @@ final class LibraryMir(
   final _borrowed = <int, int>{};
   final _unsendable = <InterfaceElement, bool>{};
 
-  late final _tags = _Tags(_objects.endTag);
-
-  /// The tag of objects with [edges], which is [tag] or else a new one.
-  int _traced(InstanceEdges edges, {int borrowed = 0, int? tag}) {
-    final id = tag ?? _tags.take();
-    layouts[id] = edges;
-    _borrowed[id] = borrowed;
-    return id;
-  }
+  late final _Tags _tags = switch (numbering) {
+    Numbering(:final _tags) => _tags..begin(),
+    null => _Tags(_objects.endTag),
+  };
 
   /// The tags of general values once a body needs one. They lie before all
   /// others and that of null is the first, so one range has every object, with
   /// null or without.
   GeneralTags? _general;
-  GeneralTags get _generalTags => _general ??= () {
-    const GeneralTags tags = (
-      none: nullTag,
-      boolean: boolTag,
-      integer: intTag,
-      floating: doubleTag,
-      narrow: narrowTag,
-      wide: wideTag,
-    );
-    const plain = (strong: <int>[], weak: null);
-    layouts[tags.integer] = plain;
-    layouts[tags.floating] = plain;
-    return tags;
-  }();
 
-  late final _byteList = _tags.take();
-  late final _references = _tags.take();
-  late final _words = _tags.take();
+  late final _byteList = _tags.take('bytes');
+  late final _references = _tags.take('references');
+  late final _words = _tags.take('words');
 
   late final Model model = libraries.own.first.model;
 

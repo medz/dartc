@@ -31,6 +31,9 @@ final class HookAssets(
   /// A line for each build hook, and for each ID whose option replaces what a
   /// hook supplies.
   final List<String> report,
+
+  /// The files and directories that the hooks and what they made depend on.
+  final Set<String> files,
 );
 
 /// Runs the build hooks of the packages that the program at [program]
@@ -55,12 +58,12 @@ Future<HookAssets> runBuildHooks(
   bool isTest = false,
 }) async {
   final packages = packagesOf(program, configuration, isTest: isTest);
-  if (packages == null) return HookAssets(given, []);
+  if (packages == null) return HookAssets(given, const [], const {});
   final order = [
     for (final package in packages.reachedFrom(packages.app))
       if (File.fromUri(_hookOf(packages, package)).existsSync()) package,
   ];
-  if (order.isEmpty) return HookAssets(given, []);
+  if (order.isEmpty) return HookAssets(given, const [], const {});
   final version = packages.hooksVersion;
   if (version == null || !version.startsWith('$protocolVersion.')) {
     throw AssetFailure(
@@ -73,7 +76,7 @@ Future<HookAssets> runBuildHooks(
   final config = configFor(target), defines = _userDefines(packages);
   final forBuild = <String, List<EncodedAsset>>{};
   final supplies = <String, CodeSupply>{};
-  final report = <String>[];
+  final report = <String>[], files = {...hooks.files};
   for (final package in order) {
     final input = _inputFor(packages, package, config, defines[package], {
       for (final dependency in packages.dependencies[package]!)
@@ -84,6 +87,9 @@ Future<HookAssets> runBuildHooks(
       'build hook of $package: ${ran ? 'ran' : 'reused its last output'}',
     );
     forBuild[package] = output.forBuild;
+    for (final uri in [...output.dependencies, ...output.files]) {
+      files.add(uri.toFilePath());
+    }
     for (final id in [...output.supplies.keys, ...output.refused.keys]) {
       if (given.containsKey(id)) {
         report.add('$id: --asset replaces the build hook of $package');
@@ -93,7 +99,7 @@ Future<HookAssets> runBuildHooks(
     }
     supplies.addAll(output.supplies);
   }
-  return HookAssets({...supplies, ...given}, report);
+  return HookAssets({...supplies, ...given}, report, files);
 }
 
 Uri _hookOf(Packages packages, String package) =>
@@ -170,6 +176,11 @@ final class _Hooks(
   late final Map<String, Object?> _compiled;
 
   late final _record = File.fromUri(_kept.resolve('hooks.json'));
+
+  /// The files of all hooks.
+  Iterable<String> get files => _compiled.values.expand(
+    (from) => ((from! as Map)['files'] as Map).keys.cast<String>(),
+  );
 
   /// Compiles the hooks with [compile], unless the kept executable was
   /// compiled by the same compiler from files that are all the same.

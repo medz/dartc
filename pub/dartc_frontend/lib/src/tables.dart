@@ -20,7 +20,12 @@ bool _needsTable(List<(int, Object)> targets) {
 extension on LibraryMir {
   /// The body that has [table].
   Declaration _tableOf(TableOp<Object> table) => _tables[table] ??= () {
-    final id = Declaration(library: 'dartc:tables', name: '${_tables.length}');
+    final lasting = numbering?._tables;
+    Declaration next(int number) =>
+        Declaration(library: 'dartc:tables', name: '$number');
+    final id = lasting == null
+        ? next(_tables.length)
+        : lasting[table] ??= next(lasting.length);
     _tableBodies[id] = _packed(
       MirFunction(id, [
         BasicBlock(BlockId(0), const [], [

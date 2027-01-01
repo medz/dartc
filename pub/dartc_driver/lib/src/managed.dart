@@ -205,6 +205,7 @@ _ProgramImage _assembleProgram(
   MarkingThreads? tracers,
   required List<Uint8List> runtime,
   Map<String, String> hosts = const {},
+  bool quickly = false,
 }) {
   final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
@@ -245,22 +246,19 @@ _ProgramImage _assembleProgram(
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
   final wrapper = _startup(target, entry, fragments);
-  late final frames = FrameTable(isa.instructionBytes, uses: uses);
+  final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(
     fragments,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     unwinding: unwinding?.output,
     privateFunctions: private,
+    quickly: quickly,
   );
   fragments.clear();
   return (
     text: text,
     entry: wrapper ?? entry,
-    constants: {
-      if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
-      if (heap != null) ...heap._constants(text, frames),
-      unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
-    },
+    constants: _programData(used, text, heap, frames, unwinding),
     zeroFill: _programStorage(
       target,
       [text, ...?split?.overlays.map((o) => o.code.text)],
@@ -271,6 +269,19 @@ _ProgramImage _assembleProgram(
     ),
   );
 }
+
+/// The data that the code of a program reads, once its [text] is placed.
+Map<String, Uint8List> _programData(
+  Set<String> used,
+  TextSection text,
+  _ManagedHeap? heap,
+  FrameTable frames,
+  UnwindTable? unwinding,
+) => {
+  if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
+  if (heap != null) ...heap._constants(text, frames),
+  unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
+};
 
 /// The storage that the [parts] of a program need. An isolate has the state of
 /// the heap [isEmbedded] in what is its own.

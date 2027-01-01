@@ -232,15 +232,12 @@ final class _Closures(final LibraryMir sources) {
       0,
       (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
     );
-    final type = _typeOf(routine.canonical);
+    final canonical = routine.canonical, type = _typeOf(canonical);
+    final tag = sources._tags.take((canonical.element, type), type, .function);
     return _Target(
-      routine.canonical,
+      canonical,
       bound,
-      sources._traced(
-        edges,
-        borrowed: borrowed,
-        tag: sources._tags.take(type, .function),
-      ),
+      sources._traced(edges, borrowed: borrowed, tag: tag),
       held.fold(0, (n, c) => n + c.kind.lanes.length),
       edges,
       borrowed,
@@ -265,10 +262,12 @@ final class _Closures(final LibraryMir sources) {
   int box(_Kind kind) {
     final borrowed = _borrowedLanes(kind, 0);
     final lanes = kind.lanes.map((l) => l.name).join(' ');
-    return _boxes['$lanes $borrowed'] ??= sources._traced((
-      strong: _tracedLanes(kind, 0),
-      weak: null,
-    ), borrowed: borrowed);
+    final name = '$lanes $borrowed';
+    return _boxes[name] ??= sources._traced(
+      (strong: _tracedLanes(kind, 0), weak: null),
+      borrowed: borrowed,
+      name: name,
+    );
   }
 }
 
