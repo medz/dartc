@@ -36,7 +36,7 @@ extension on FunctionEmitter {
   void _called(SourceLine? line) {
     if (line == null) return;
     if (_lines.isEmpty) _lines = [];
-    _lines.add((offset: _words.length * 4, line: line));
+    _lines.add((offset: _words.length * 4, line: line, isNoted: line.isNoted));
   }
 
   void _indirectCall(ValueId id, CallAddress site) {

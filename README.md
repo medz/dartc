@@ -176,6 +176,26 @@ With `dartc run` and `dartc test`, a stack trace names the file and line of each
 call. After an `await` it goes on with the bodies that wait. That of a program from
 `dartc build` only names functions, and not those that became part of others.
 
+#### Lines of a built program
+
+With `-S`, `dartc build` writes the lines to a file that stays with you. The program
+always records traces then, and they tell where in its code each call is:
+
+```sh
+dartc build bin/main.dart -o app -S app.debug
+./app                            # #0 parse (0x1a2b)
+addr2line -ipfe app.debug 0x1a2b # parse at ./lib/src/parser.dart:42
+```
+
+The file is DWARF 5 in ELF for every target, which `addr2line`, `llvm-symbolizer` and
+`gdb` read. It also has the functions that became part of others. Paths count from
+the project. Only calls have lines, so it serves traces, and not to step through the
+program or to see which lines take time. Apart from the addresses in traces, a
+program that records traces anyway has the same code as without `-S`. So a function
+whose last call was compiled to a jump is missing, and so are the bodies that wait
+after an `await`. Where equal code of several places became one, the line is `?` if
+it could be another of the same function.
+
 `dartc test` compiles the tests of a package, which use `package:test`, and runs
 each file in a process of its own:
 
@@ -613,6 +633,7 @@ command line has one.
 | `--enable-asserts` | Check assertions. |
 | `--no-optimize` | Compile in less time to a slower program. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
+| `-S <path>` | Write the files and lines of calls to this file, and have stack traces tell [where each call is](#lines-of-a-built-program). Also `--save-debugging-info`. |
 | `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program and its garbage collections, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
 | `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |

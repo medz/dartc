@@ -24,7 +24,8 @@ final libraries = StandardLibraries.read(Directory.current.uri);
 
 /// Builds the program at [path] into a temporary directory. It collects before
 /// every allocation with [collectsAlways], and tells lines in its traces with
-/// [tracesErrors], as `dartc run` has it do.
+/// [tracesErrors], as `dartc run` has it do. With [linesRoot] it notes lines for
+/// a file beside the program.
 ///
 /// Throws [CompileFailure] if the program has an error or is not supported
 /// yet.
@@ -33,9 +34,11 @@ Future<String> build(
   CompileOptions? options,
   bool collectsAlways = false,
   bool tracesErrors = false,
+  String? linesRoot,
 }) async {
   final (_, bytes) = await _answer('program', path, options, {
     'tracesErrors': tracesErrors,
+    'linesRoot': linesRoot,
     'collectsAlways': collectsAlways,
   });
   return _written(bytes!);

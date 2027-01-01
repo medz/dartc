@@ -135,21 +135,20 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
-    final assets = _emitAssets(code, demands);
-    final split = _split(features);
+    final split = _split(features), labels = _functionLabels;
     final (object, main) = _commandObject(
       target,
       code,
       root,
       _symbol,
-      assets: assets,
+      assets: _emitAssets(code, demands),
       mode: mode,
       isolates: isolates,
       grant: grant,
       lineBytes: lineBytes,
       pool: _pool,
       general: general,
-      labels: _functionLabels,
+      labels: labels,
       bindings: bindings,
       watches: watches,
       split: split,
@@ -173,6 +172,7 @@ extension on _Codegen {
       hasThreadWord: threadWord != null,
       assets: demands,
       modules: split?.files,
+      debugFile: labels?.fileFor(target),
     );
   };
 }

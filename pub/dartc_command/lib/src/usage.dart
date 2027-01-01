@@ -179,6 +179,14 @@ enum Option(
     'Write what the program imports deferred to files in\n'
         '<output>.features. It loads them when they are needed.',
   ),
+  saveDebuggingInfo(
+    '--save-debugging-info',
+    _builds,
+    'Write the files and lines of calls to this file, and have\n'
+        'stack traces tell where in the program each call is.',
+    value: 'file',
+    short: '-S',
+  ),
   asset(
     '--asset',
     _programs,

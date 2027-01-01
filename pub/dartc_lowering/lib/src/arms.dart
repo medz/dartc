@@ -36,7 +36,7 @@ MirFunction _shareArms(MirFunction body) {
       if (!_sameEffect(op, same, (v) => shared[v] ?? v)) break;
       final kept = ValueId(next++);
       shared[value] = shared[other] = kept;
-      common.add((kept, op));
+      common.add((kept, op.alsoAt(same.sourceLine)));
     }
     if (common.isEmpty) continue;
     changed[id] = _withDefinitions(block, block.definitions.followedBy(common));
@@ -68,7 +68,9 @@ bool _comparesNumbers(MirOp op) => switch (op) {
 /// Whether [b] does what [a] does, where [use] gives the value of [a] that
 /// stands for one of [b].
 bool _sameEffect(MirOp a, MirOp b, ValueId Function(ValueId) use) {
-  if (a.form != b.form || a.sourceLine != b.sourceLine) return false;
+  if (a.form != b.form) return false;
+  final line = a.sourceLine;
+  if (line != b.sourceLine && !(line?.isNoted ?? true)) return false;
   final left = a.inputs, right = b.inputs;
   return [for (final (i, v) in left.indexed) use(v) == use(right[i])]
       .every((same) => same);

@@ -49,6 +49,7 @@ const _imports = <String, Set<String>>{
     'dartc_lowering/dartc_lowering.dart',
     'dartc_macos/dartc_macos.dart',
     'dartc_object/dartc_object.dart',
+    'dartc_object/dwarf.dart',
     'dartc_object/elf.dart',
     'dartc_optimize/dartc_optimize.dart',
     'dartc_runtime/console.dart',

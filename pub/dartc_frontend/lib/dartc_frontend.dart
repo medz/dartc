@@ -158,6 +158,7 @@ final class LibraryMir(
   final ForeignTypes? foreign,
   final bool checksAssertions = false,
   final bool tracesErrors = false,
+  final bool notesLines = false,
 
   /// Whether each thread of the host has an isolate of its own in a library.
   final bool hasManyHosts = false,
@@ -221,7 +222,8 @@ final class LibraryMir(
   /// The variable of each deferred import, by its prefix.
   final _imports = <_Prefix, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
-  final declarations = <Declaration, ExecutableElement>{}, _lined = _Lined();
+  final declarations = <Declaration, ExecutableElement>{};
+  late final _lined = _Lined(hidesStarts: tracesErrors);
 
   /// What [entry] reaches.
   MirProgram command() {
@@ -283,7 +285,7 @@ final class LibraryMir(
   final _tableBodies = <Declaration, BuiltFunction>{};
 
   /// What the bodies are packed with.
-  late final _packs = PackedForms(keepsLines: tracesErrors);
+  late final _packs = PackedForms(keepsLines: _hasLines);
 
   /// The answer of the last question for the names of all classes.
   _Names? _names;
@@ -497,7 +499,7 @@ final class LibraryMir(
   late final _failures = _Failures(this);
 
   /// Whether some code can read the trace of a throw.
-  late bool readsTraces = tracesErrors;
+  late bool readsTraces = _hasLines;
 
   /// Whether C has functions for handles, which can also throw.
   bool servesHandles = false;
@@ -596,5 +598,3 @@ final class LibraryMir(
     _ => Declaration(library: 'dartc:runtime', name: 'main'),
   };
 }
-
-final class const _OutsideSlice() implements Exception;

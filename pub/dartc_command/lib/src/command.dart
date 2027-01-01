@@ -310,6 +310,7 @@ Future<String> _writeExecutable(
     files: files,
     splits: options.splits,
     tracesErrors: options.command != .build,
+    linesRoot: options.debugFile == null ? null : options.root,
     times: times,
   );
   final String path;
@@ -328,6 +329,9 @@ Future<String> _writeExecutable(
   await assets.placeBeside(path, write);
   if (image.modules case final modules?) {
     _writeModules(modules, '$path.features');
+  }
+  if ((options.debugFile, image.debugFile) case (final file?, final bytes?)) {
+    writeOutput(bytes, file, isExecutable: false);
   }
   times?.end('optimize and write');
   if (options.reportsAssets) {

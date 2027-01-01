@@ -40,6 +40,9 @@ final class LeafInliner(
   late final _forms = _FirstOfForm(bodyOf, _home);
   final _equals = <Declaration, Declaration>{};
 
+  /// Where those that only pass a call on call the next function.
+  final _passing = <Declaration, SourceLine>{};
+
   /// Functions that nothing calls any longer. They are most of a large program,
   /// and an equal function can still bring one back.
   final _unused = <Declaration, PackedFunction>{};
@@ -132,12 +135,12 @@ final class LeafInliner(
           writes: _writes[target],
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
-          line: line,
+          line: _passing[target]?.movedInto(target, line) ?? line,
         ),
       Invoke call when only.containsKey(call.function) => named(
         call.calling(only[call.function]!),
       ),
-      _ => _naming(op, _firstOf),
+      _ => _naming(op, _firstOf, (_, line) => line),
     };
     if (only.isEmpty &&
         !body.callees.any(
@@ -191,7 +194,9 @@ final class LeafInliner(
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;
-    if (next == null) {
+    if (next != null) {
+      _passing.addAll(_passedAt(body));
+    } else {
       // If the first body was unused, it inherits the calls of its equal.
       final shared = _knownToAll(bodyOf(first)!, body);
       if (_install(shared) == null) return;
