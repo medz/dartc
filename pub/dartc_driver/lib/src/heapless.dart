@@ -12,6 +12,7 @@ Set<Declaration> _heaplessFunctions(
   ProgramFacts facts,
 ) {
   final all = <Declaration>{}, problems = <SourceProblem>[];
+  final threads = <Declaration>[];
   for (final MapEntry(key: root, value: fault) in facts.heapless.entries) {
     if (fault != null) {
       problems.add(_tell((path: [root], what: fault), facts));
@@ -23,15 +24,23 @@ Set<Declaration> _heaplessFunctions(
       all.addAll(walk.callers.keys);
     }
   }
-  if (problems.isNotEmpty) throw CompileFailure(problems);
   for (final MapEntry(key: root, value: entry) in facts.entries.entries) {
     final use = entry.heapless;
     if (use == null || !bodies.containsKey(root)) continue;
     final walk = _HeaplessWalk(root, use, bodies);
     if (walk.problem case (:final path, :final what)?) {
-      throw StateError('${path.map((id) => id.name).join(' calls ')} $what.');
+      if (use != .onThread) {
+        throw StateError('${path.map((id) => id.name).join(' calls ')} $what.');
+      }
+      // The program knows nothing of the entry before its function.
+      final own = (path: path.sublist(1), what: what);
+      problems.add(_tell(own, facts, 'runs in a thread'));
     }
-    all.addAll(walk.callers.keys);
+    use == .onThread ? threads.add(root) : all.addAll(walk.callers.keys);
+  }
+  if (problems.isNotEmpty) throw CompileFailure(problems);
+  if (threads.isNotEmpty) {
+    all.addAll(_ThreadFunctions(bodies, facts).make(threads));
   }
   return all;
 }
@@ -40,7 +49,11 @@ Set<Declaration> _heaplessFunctions(
 /// next.
 typedef _HeapUse = ({List<Declaration> path, String what});
 
-SourceProblem _tell(_HeapUse problem, ProgramFacts facts) {
+SourceProblem _tell(
+  _HeapUse problem,
+  ProgramFacts facts, [
+  String use = 'is heapless',
+]) {
   final (:path, :what) = problem;
   final places = [for (final id in path) facts.places[id]];
   final first = places.first!, how = StringBuffer();
@@ -55,8 +68,8 @@ SourceProblem _tell(_HeapUse problem, ProgramFacts facts) {
     first.at.line,
     first.at.column,
     path.length == 1
-        ? "'${first.name}' is heapless, but $what"
-        : "'${first.name}' is heapless$how, but that $what",
+        ? "'${first.name}' $use, but $what"
+        : "'${first.name}' $use$how, but that $what",
   );
 }
 
@@ -68,6 +81,7 @@ bool _isHeapless(Declaration id, Heapless use) =>
     use != .inSignal &&
         (id == nativeAllocate ||
             id == nativeFree ||
+            threadFunctions.containsKey(id) ||
             // This finds a function of C.
             id.library == 'dartc:asset');
 
@@ -94,15 +108,27 @@ final class _HeaplessWalk(
       final failing = _failing(body.blocks, (b) => failureIn(b) != null);
       for (final block in body.blocks) {
         if (failing.contains(block.id)) {
-          if (use == .anywhere || _isUnresolved(block)) continue;
+          if (use == .anywhere || use == .onThread || _isUnresolved(block)) {
+            continue;
+          }
           return (path: _wayTo(id), what: 'can throw');
         }
         if (block.end is Catch) {
           return (path: _wayTo(id), what: 'catches what is thrown');
         }
-        for (final (_, op) in block.definitions) {
-          if (_fault(op) case final what?) {
-            return (path: _wayTo(id), what: what);
+        for (final (value, op) in block.definitions) {
+          if (_heapFault(op, use, _bodies) case final what?) {
+            // This surprises where `=>` gives a number in a void function.
+            final isResult = switch (block.end) {
+              Return(value: final given) => given == value,
+              _ => false,
+            };
+            return (
+              path: _wayTo(id),
+              what: isResult && what == _makesObject
+                  ? '$what of its result'
+                  : what,
+            );
           }
           if (op case StaticCall(:final target)
               when _bodies.containsKey(target) &&
@@ -128,37 +154,41 @@ final class _HeaplessWalk(
   /// that asked for it works.
   static bool _isUnresolved(BasicBlock<MirOp> block) =>
       block.definitions.any((d) => d.$2.callees.contains(_unresolved));
+}
 
-  /// What [op] does that needs the heap, if anything.
-  String? _fault(MirOp op) {
-    if (op is StaticCall) {
-      final StaticCall(:target) = op;
-      return _bodies.containsKey(target) || _isHeapless(target, use)
-          ? null
-          : 'needs ${target.name} of the runtime';
-    }
-    final Effects(:reads, :writes, :allocates, :collects, :calls) = op.effects;
-    return switch (op) {
-      ReadShared() || WriteShared() => null,
-      FunctionReference(target: currentIsolate) => 'asks for its isolate',
-      ForeignCall(:final prototype) =>
-        prototype.leaf ? null : 'calls a function of C that is no leaf',
-      ReadBinding(:final word) || WriteBinding(:final word) =>
-        "uses the variable '${word.getter.name.replaceFirst('get:', '')}'",
-      _ when calls => 'calls what only a run tells',
-      TextOp() when collects => 'makes a String',
-      _ when collects || allocates.isNotEmpty => 'makes an object',
-      _ when [...reads, ...writes].any(_ofObjects.contains) => 'uses an object',
-      _ => null,
-    };
+const _makesObject = 'makes an object';
+
+/// What [op] does that a function for [use] may not, if anything.
+String? _heapFault(
+  MirOp op,
+  Heapless use,
+  Map<Declaration, MirFunction> bodies,
+) {
+  if (op is StaticCall) {
+    final StaticCall(:target) = op;
+    return bodies.containsKey(target) || _isHeapless(target, use)
+        ? null
+        : target == consoleLine
+        ? 'prints'
+        : 'needs ${target.name} of the runtime';
   }
-
-  static const _ofObjects = {
-    MemoryKind.fields,
-    MemoryKind.elements,
-    MemoryKind.output,
+  final Effects(:reads, :writes, :allocates, :collects, :calls) = op.effects;
+  return switch (op) {
+    ReadShared() || WriteShared() => null,
+    FunctionReference(target: currentIsolate) => 'asks for its isolate',
+    ForeignCall(:final prototype) =>
+      prototype.leaf ? null : 'calls a function of C that is no leaf',
+    ReadBinding(:final word) || WriteBinding(:final word) =>
+      "uses the variable '${word.getter.name.replaceFirst('get:', '')}'",
+    _ when calls => 'calls what only a run tells',
+    TextOp() when collects => 'makes a String',
+    _ when collects || allocates.isNotEmpty => _makesObject,
+    _ when [...reads, ...writes].any(_ofObjects.contains) => 'uses an object',
+    _ => null,
   };
 }
+
+const _ofObjects = {MemoryKind.fields, MemoryKind.elements, MemoryKind.output};
 
 /// The blocks among [blocks] from which every way leads to one that [fails].
 Set<BlockId> _failing<O extends Operation>(

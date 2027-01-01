@@ -67,6 +67,10 @@ enum Heapless() {
   /// In a thread that has no isolate, where nothing can throw.
   inThread,
 
+  /// In a thread of the program that has no isolate. What fails there ends the
+  /// process.
+  onThread,
+
   /// Between any two instructions of a thread, which can have any lock.
   inSignal,
 }
@@ -94,7 +98,8 @@ final class ProgramFacts({
   /// cannot be.
   required final Map<Declaration, String?> heapless,
 
-  /// The name of each function and where it is, if any is [heapless].
+  /// The name of each function and where it is, if any is [heapless] or
+  /// runs on a thread.
   required final Map<
     Declaration,
     ({String name, ({String path, int line, int column}) at})

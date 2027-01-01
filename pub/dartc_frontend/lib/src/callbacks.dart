@@ -134,18 +134,20 @@ extension on _Builder {
   _Typed _codeOf(Declaration function) =>
       _integer(_define(FunctionReference(function)));
 
+  /// What [function] calls, if that is known and needs nothing but its code.
+  _Target? _staticTarget(_Typed function) => switch (function.kind) {
+    _Functions(targets: [final target])
+        when target.bound == null &&
+            !target.isShared &&
+            (target.element is! LocalFunctionElement ||
+                closures.captures(target.routine).isEmpty) =>
+      target,
+    _ => null,
+  };
+
   Declaration? _knownEntry(FunctionType native, _Typed function, int failure) {
-    final target = switch (function.kind) {
-      _Functions(targets: [final target]) => target,
-      _ => null,
-    };
-    if (target == null ||
-        target.bound != null ||
-        target.isShared ||
-        target.element is LocalFunctionElement &&
-            closures.captures(target.routine).isNotEmpty) {
-      return null;
-    }
+    final target = _staticTarget(function);
+    if (target == null) return null;
     return _entry(
       '${target.routine.declaration.name}.${target.tag} or $failure',
       native,

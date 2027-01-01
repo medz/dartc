@@ -73,6 +73,7 @@ Future<void> _refuses(Map<String, String> changes, String what) async {
     'isolates.dart',
     'libraries.dart',
     'nursery.dart',
+    'program_threads.dart',
     'refill.dart',
     'settling.dart',
     'spans.dart',

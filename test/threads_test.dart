@@ -1,0 +1,102 @@
+@Tags(['native'])
+library;
+
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+/// Declarations with the function `f`, and why no thread can run that.
+const _refused = [
+  (
+    'void f(int n) { print(n); }',
+    "3:6: error: 'f' runs in a thread, but prints",
+  ),
+  (
+    'void f(int n) { all.add(n); } final all = <int>[];',
+    "3:6: error: 'f' runs in a thread",
+  ),
+  (
+    'void f(int n) { try { g(n); } finally { g(1); } } '
+        'void g(int n) { if (n == 0) throw n; }',
+    "3:6: error: 'f' runs in a thread, but catches what is thrown",
+  ),
+  (
+    'void f(int n) => n;',
+    "3:6: error: 'f' runs in a thread, but makes an object of its result",
+  ),
+  (
+    'void Function(int) get f => [g, h][DateTime.now().second ~/ 60]; '
+        'void g(int n) {} void h(int n) {}',
+    '2:15: error: not supported yet: '
+        'Thread.start with a function that only a run tells',
+  ),
+];
+
+void main() {
+  for (final (declarations, told) in _refused) {
+    test(told, () async {
+      final work = Directory.systemTemp.createTempSync('dartc-threads-');
+      addTearDown(() => work.deleteSync(recursive: true));
+      final source = File('${work.path}/main.dart')
+        ..writeAsStringSync(
+          "import 'dartc:thread';\n"
+          'void main() { Thread.start(f, 1).join(); }\n'
+          '$declarations\n',
+        );
+      for (final flags in [
+        <String>[],
+        ['--no-optimize'],
+      ]) {
+        final result = await command([
+          ...['build', source.path, ...flags],
+          ...['-o', '${work.path}/program'],
+        ]);
+        expect(result.code, 1);
+        expect(result.errors, contains('main.dart:$told'));
+      }
+    });
+  }
+
+  for (final flags in [
+    <String>[],
+    ['--no-optimize'],
+  ]) {
+    test('threads share memory $flags', () async {
+      await expectRuns(
+        await buildByCommand('test/threads/work.dart', flags: flags),
+        output: '200000\ntrue\n7000\ntrue\ncaught\ndone\n',
+      );
+    });
+  }
+
+  test('threads call functions of C, also beside isolates', () async {
+    await expectRuns(
+      await buildByCommand('test/threads/calls.dart'),
+      output: '99.0\n[99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0]\n',
+    );
+  });
+
+  test('a thread that fails tells why and ends the process', () async {
+    final program = await buildByCommand('test/threads/failures.dart');
+    for (final (body, text, place) in const [
+      ('divide', 'IntegerDivisionByZeroException', '_divide (failures.dart:4)'),
+      ('tell', 'nothing here', '_tell (failures.dart:9)'),
+      ('check', 'not ready', '_nested (failures.dart:15)'),
+      ('convert', 'Infinity or NaN toInt', 'double.'),
+    ]) {
+      final result = await runTestProgram(program, arguments: [body]);
+      expect(result!.exitCode, 1);
+      expect(result.stdout, isEmpty);
+      expect(
+        result.stderr,
+        startsWith('Unhandled exception in a thread:\n$text\n#0 $place'),
+      );
+    }
+    // Nothing tells of the exhausted stack of a thread yet.
+    final result = await runTestProgram(program, arguments: ['descend']);
+    expect(result!.exitCode, isNot(anyOf(0, 1)));
+    expect(result.stdout, isEmpty);
+  });
+}

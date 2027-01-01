@@ -23,6 +23,7 @@ part 'handlers.dart';
 part 'isolates.dart';
 part 'libraries.dart';
 part 'nursery.dart';
+part 'program_threads.dart';
 part 'refill.dart';
 part 'settling.dart';
 part 'spans.dart';
