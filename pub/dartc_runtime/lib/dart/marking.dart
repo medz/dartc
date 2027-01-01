@@ -33,8 +33,7 @@ void markAll(int state, int most, int bytes) {
     }
     scan:
     while (true) {
-      // Marking has armed every new arrival. Only a remembered owner can already
-      // be on the stack when a young collection begins.
+      // Marking arms what is new. Only a remembered owner can lack that.
       final old = loadUint8(object + armedPlace) != 0;
       if (old && heap[heapAlone] < heap.old - heap.untraced) {
         store64(top, object);
@@ -43,8 +42,7 @@ void markAll(int state, int most, int bytes) {
           continue next;
         }
       }
-      final layouts = heapLayouts();
-      final layout = layouts + loadUint32(layouts + loadUint32(object) * 4);
+      final layout = _layoutOf(object);
       final limit = layout + 8 + loadUint32(layout + 4) * 4;
       final stride = loadUint32(limit);
       var size = loadUint32(layout);
@@ -68,11 +66,7 @@ void markAll(int state, int most, int bytes) {
         store8(object + armedPlace, 1);
         heap[heapScanned] += size;
       }
-      if (loadUint32(limit + 4) != 0) {
-        final place = heap[heapWaiting] - 8;
-        store64(place, object);
-        heap[heapWaiting] = place;
-      }
+      if (loadUint32(limit + 4) != 0) _awaitEnd(heap, object);
       var at = layout + 8;
       while (at < limit) {
         final place = object + loadUint32(at);
@@ -91,6 +85,19 @@ void markAll(int state, int most, int bytes) {
     }
   }
   heap[heapWorkTop] = bottom;
+}
+
+/// Where the table of layouts describes the type of [object].
+int _layoutOf(int object) {
+  final table = heapLayouts();
+  return table + loadUint32(table + loadUint32(object) * 4);
+}
+
+/// Puts [object], which has weak references, where the end of marking looks.
+void _awaitEnd(_Heap heap, int object) {
+  final place = heap[heapWaiting] - 8;
+  store64(place, object);
+  heap[heapWaiting] = place;
 }
 
 /// Marks what the reference at [slot] names, if that is in the heap and has no
