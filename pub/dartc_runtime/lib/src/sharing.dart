@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
 /// What `lib/dart/tracing.dart` has.
-const _shareTrace = Declaration(library: 'dartc:runtime', name: 'shareTrace');
+const shareTrace = Declaration(library: 'dartc:runtime', name: 'shareTrace');
 const _traceOwn = Declaration(library: 'dartc:runtime', name: 'traceOwn');
 const _traceLock = Declaration(library: 'dartc:runtime', name: 'lockTrace');
 const _traceClaim = Declaration(library: 'dartc:runtime', name: 'claimTrace');
@@ -12,7 +12,7 @@ const traceShare = Declaration(library: 'dartc:runtime', name: 'traceShare');
 /// Those in the order in which each comes before what it calls, with how many
 /// arguments they take.
 final tracingFunctions = {
-  _shareTrace: 3,
+  shareTrace: 3,
   traceShare: 1,
   _traceOwn: 4,
   _traceLock: 1,

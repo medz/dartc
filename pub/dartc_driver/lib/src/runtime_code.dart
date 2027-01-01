@@ -3,6 +3,7 @@ part of '../dartc_driver.dart';
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls. The private ones there become parts of these.
 final _writtenFunctions = [
+  ...nurseryFunctions.keys,
   ...tracingFunctions.keys,
   ...poolFunctions,
   ...hostFunctions,
@@ -18,7 +19,6 @@ final _writtenFunctions = [
   releaseStorage,
   joinStrings,
   copyString,
-  ...nurseryFunctions.keys,
   // Any name can stand for it in a program that lacks what others have.
   doNothing,
 ];
@@ -116,8 +116,7 @@ Future<Uint8List> packRuntime(
   required int testedChunks,
 }) async {
   final each = _writtenFunctions.length, uses = _RuntimeUse.values;
-  final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
-  final numbers = <String, int>{}, codes = BytesBuilder();
+  final made = <int, List<Uint8List>>{};
   final programs = {
     for (final use in uses)
       for (final isolated in [false, true])
@@ -139,19 +138,28 @@ Future<Uint8List> packRuntime(
       if (!isPossible) continue;
       for (final isolated in [false, true]) {
         final wanted = (target: target, isolated: isolated, use: use);
-        final made = await _compileRuntime(programs[(use, isolated)]!, wanted);
-        for (final (i, code) in made.indexed) {
-          cases[_placeOfCase(wanted) * each + i] = numbers.putIfAbsent(
-            String.fromCharCodes(code),
-            () {
-              codes
-                ..add(_twoBytes(code.length))
-                ..add(code);
-              return numbers.length;
-            },
-          );
-        }
+        made[_placeOfCase(wanted)] = await _compileRuntime(
+          programs[(use, isolated)]!,
+          wanted,
+        );
       }
+    }
+  }
+  final cases = List.filled(Target.values.length * uses.length * 2 * each, 0);
+  final numbers = <String, int>{}, codes = BytesBuilder();
+  // Compression finds only what is near, so all codes of a function lie together.
+  for (var i = 0; i < each; i++) {
+    for (final MapEntry(key: place, value: functions) in made.entries) {
+      final code = functions[i];
+      cases[place * each + i] = numbers.putIfAbsent(
+        String.fromCharCodes(code),
+        () {
+          codes
+            ..add(_twoBytes(code.length))
+            ..add(code);
+          return numbers.length;
+        },
+      );
     }
   }
   return Uint8List.fromList([
@@ -291,8 +299,9 @@ void _addServices(
   List<Uint8List> runtime,
   String Function(Declaration) symbolOf,
   UnwindTable? unwinding,
-  List<Fragment> services,
-) {
+  List<Fragment> services, {
+  required bool shares,
+}) {
   final fragments = code.fragments..addAll(services);
   final stray = _serviceSymbol(strayThrow);
   final used = {
@@ -308,6 +317,7 @@ void _addServices(
     // Where nothing reports what nobody catches, all throws are caught.
     if (!fragments.any((f) => f.symbol == stray))
       stray: _serviceSymbol(_reports(fragments) ? uncaughtObject : doNothing),
+    if (!shares) _serviceSymbol(shareTrace): _serviceSymbol(doNothing),
   });
 }
 

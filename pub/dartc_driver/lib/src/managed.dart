@@ -241,7 +241,7 @@ _ProgramImage _assembleProgram(
         program: all,
       ))
         compiled(service),
-  ]);
+  ], shares: tracers != null);
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
   final wrapper = _startup(target, entry, fragments);

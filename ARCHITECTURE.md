@@ -281,7 +281,8 @@ class can come.
   space, would have to grow by more than an eighth for chunks. The code for
   chunks takes about 4 KB, so programs with less than 128 KB of code always do
   that.
-- **Marking is precise for what the maps name.** At each call that can collect,
+- **[Marking](pub/dartc_runtime/lib/dart/marking.dart) is precise for what the maps
+  name.** At each call that can collect,
   every live reference is in the frame, at a place that the
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return
   address.
