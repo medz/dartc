@@ -125,19 +125,13 @@ final class LeafInliner(
         :final line,
       ) =>
         StaticCall(
-          _equals[target] ?? target,
+          _firstOf(target),
           arguments,
           signature: signature,
           writes: _writes[target],
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
-          line: _through(
-            target,
-            _equals[target] ?? target,
-            line,
-            _equals,
-            _passing,
-          ),
+          line: _through(target, _firstOf(target), line, _equals, _passing),
         ),
       Invoke(:final function, :final arguments, :final signature, :final line)
           when only.containsKey(function) =>
@@ -149,7 +143,7 @@ final class LeafInliner(
             line: line,
           ),
         ),
-      _ => _naming(op, (id) => _equals[id] ?? id),
+      _ => _naming(op, _firstOf),
     };
     if (only.isEmpty &&
         !body.callees.any(
@@ -171,10 +165,12 @@ final class LeafInliner(
   /// for different classes can turn out to be equal.
   Declaration? _only(Declaration table) => switch (TableOp.of(bodyOf(table)!)) {
     FunctionTable(:final targets) => {
-      for (final target in targets) _equals[target] ?? target,
+      for (final target in targets) _firstOf(target),
     }.singleOrNull,
     _ => null,
   };
+
+  Declaration _firstOf(Declaration id) => _equals[id] ?? id;
 
   /// Tells the callers of [body] that come later what it does, and lets
   /// them call an equal function, or the one that it passes its call on to.
@@ -201,13 +197,12 @@ final class LeafInliner(
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;
-    if (next != null) {
-      if (_passedLine(body) case final line?) _passing[id] = line;
-    }
     if (next == null) {
       // If the first body was unused, it inherits the calls of its equal.
       final shared = _knownToAll(bodyOf(first)!, body);
       if (_install(shared) == null) return;
+    } else if (_passedLine(body) case final line?) {
+      _passing[id] = line;
     }
     for (final target in _calls(body)) {
       uses[target] = uses[target]! - 1;
