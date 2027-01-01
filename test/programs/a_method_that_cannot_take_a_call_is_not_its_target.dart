@@ -1,3 +1,6 @@
+// official: Dart 3.14.5 runs these calls though classes that they cannot reach
+// have methods of the same names (#1124).
+//
 // A value typed as `Pattern` or `Comparable` can only have a subtype of it. A
 // class that merely has a method of the same name, one that cannot take the
 // call, is never what the call reaches.
