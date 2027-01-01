@@ -2,6 +2,6 @@
   "why": "dartc build -S writes the source and line of each call to a DWARF file. The compiler keeps lines of code that becomes one and writes the file, and dartc symbolize reads it. Without the option programs stay the same.",
   "fixes": "#1065 for dartc build, of the 100000 bytes granted for the features of 0.10.0",
   "bytes": {
-    "dartc": 17964
+    "dartc": 18148
   }
 }

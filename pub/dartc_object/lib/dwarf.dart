@@ -114,10 +114,27 @@ final class _Writer(
     return _files.putIfAbsent(file, () => _files.length);
   }
 
-  int _lineOf(SourcePlace place) {
-    final (name, line, _, first) = place;
-    for (var other = first; other != 0; other = _places[other - 1].$4) {
-      if (_places[other - 1].$1 == name) return 0;
+  /// The number of the place that is [depth] places around that with [number].
+  int _around(int number, int depth) {
+    for (; number != 0 && depth > 0; depth--) {
+      number = _places[number - 1].$3;
+    }
+    return number;
+  }
+
+  /// The line of the place that is [depth] places around [inner], or zero if
+  /// another place that the call stands for has a different line in the same
+  /// function there.
+  int _lineOf(int inner, int depth) {
+    final (name, line, _, _) = _places[_around(inner, depth) - 1];
+    for (var i = depth, at = inner; i >= 0; i--, at = _places[at - 1].$3) {
+      var other = _places[at - 1].$4;
+      for (; other != 0; other = _places[other - 1].$4) {
+        final place = _around(other, i);
+        if (place == 0) continue;
+        final (called, at, _, _) = _places[place - 1];
+        if (called == name && at != line) return 0;
+      }
     }
     return line;
   }
@@ -172,20 +189,20 @@ final class _Writer(
     return (out..u8(0)).unit();
   }
 
-  /// Tells of all functions around [place] that it is in, from the outermost on,
-  /// and how many they are.
-  int _inside(ByteWriter out, int at, int place) {
-    final inner = _places[place - 1];
+  /// Tells of the functions around [place] that it is in, from the outermost on
+  /// and leaving out the first [depth], and how many they are.
+  int _inside(ByteWriter out, int at, int place, [int depth = 0]) {
+    final inner = _places[_around(place, depth) - 1];
     if (inner.$3 == 0) return 0;
-    final depth = _inside(out, at, inner.$3) + 1, call = _places[inner.$3 - 1];
+    final count = _inside(out, at, place, depth + 1) + 1;
     out
       ..u8(_inline)
       ..u32(_origins[_nameOf(inner)]!)
       ..u64(at)
       ..u8(1)
-      ..unsigned(_fileOf(call))
-      ..unsigned(_lineOf(call));
-    return depth;
+      ..unsigned(_fileOf(_places[inner.$3 - 1]))
+      ..unsigned(_lineOf(place, depth + 1));
+    return count;
   }
 
   /// Gives the one byte of each call its file and line, and the rest line 0.
@@ -220,7 +237,7 @@ final class _Writer(
     row(0, 1, 0);
     for (final (i, call) in _calls.indexed) {
       final place = _places[_found[i] - 1];
-      row(call, _fileOf(place), _lineOf(place));
+      row(call, _fileOf(place), _lineOf(_found[i], 0));
       row(call + 1, lastFile, 0);
     }
     out
