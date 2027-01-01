@@ -216,6 +216,7 @@ final class _Future<T> extends Task implements Future<T> {
         timer.cancel();
         result._fail(error);
       },
+      result,
     );
     return result;
   }

@@ -31,7 +31,7 @@ final class Program._(
   ///
   /// `package:` URIs mean what the package configuration file [packages] says,
   /// or else the one that `pub` wrote for the program. The environment has what
-  /// is [declared].
+  /// is [declared]. Its traces tell lines if it [tracesLines].
   ///
   /// Throws [CompileFailure] with the static errors in it and in what it
   /// reaches. A package that had none before is not checked again.
@@ -40,6 +40,7 @@ final class Program._(
     StandardLibraries standard, {
     String? packages,
     Map<String, String> declared = const {},
+    bool tracesLines = false,
   }) {
     final file = File(path);
     if (!file.existsSync()) {
@@ -54,6 +55,7 @@ final class Program._(
       standard,
       packages == null ? Packages.around(entry) : Packages.read(packages),
       declared,
+      tracesLines: tracesLines,
     );
     return _Loader(disk, standard, Uri.file(entry)).load();
   }

@@ -151,6 +151,52 @@ final class _Builder(
   OpenBlock _block([int parameters = 0]) => block(parameters);
   ValueId _define(MirOp operation) => add(operation);
 
+  /// The line of each call that is built, if that is not where its node is.
+  SourceLine? _told;
+
+  /// The line that the last call got, which the next one often has too.
+  SourceLine? _line;
+
+  /// The line around what is read, if that has become part of this function.
+  SourceLine? _around;
+
+  /// Adds [operation], a call or a wait, with the line of what is read if a
+  /// stack trace tells that. It is the line of the node's own token, such as the
+  /// name of a member or an operator, and not of where its receiver starts.
+  ValueId _traced(FunctionOp operation) =>
+      _define(sources.tracesErrors ? _withLine(operation) : operation);
+
+  MirOp _withLine(FunctionOp operation) {
+    if (_told case final line?) return operation.atLine(line);
+    final at = site;
+    return at == null
+        ? operation
+        : operation.atLine(_lineAt(at.source, at.source.tree.start(at.node)));
+  }
+
+  /// The line of [offset] in [source], where [declaring] is.
+  SourceLine _lineAt(Source source, int offset) {
+    final (line, _) = model.lineOf(source.file, offset);
+    final function = sources._lined.nameOf(declaring, source);
+    if (_line case final last?
+        when last.line == line &&
+            last.function == function &&
+            identical(last.within, _around)) {
+      return last;
+    }
+    return _line = SourceLine(line, function: function, within: _around);
+  }
+
+  /// The line around what becomes part of this function at what is built now.
+  SourceLine? get _here {
+    final at = site;
+    return at == null ? null : _above(at.source, at.source.tree.start(at.node));
+  }
+
+  /// The same for what begins at [offset] in [source].
+  SourceLine? _above(Source source, int offset) =>
+      sources.tracesErrors ? _lineAt(source, offset) : null;
+
   MirFunction build(Declaration declaration, List<_Kind> types) {
     _parameters(types);
     _body();

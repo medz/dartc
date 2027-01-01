@@ -28,7 +28,7 @@ extension on _Builder {
     if (source.kind(node) == .yielding) {
       final value = _evaluated(source.left(node), type);
       _callOwn('_yieldValue', element, [generator, value]);
-      _define(Suspend(_null.word));
+      _traced(Suspend(_null.word));
     } else {
       final given = _expression(source.left(node));
       final streams = model.streamType(type);
@@ -39,7 +39,7 @@ extension on _Builder {
       );
       final stops = _callOwn('_stopsFirst', element, [generator]);
       _choose(stops.word, () {
-        _define(Suspend(_null.word));
+        _traced(Suspend(_null.word));
         return _null;
       }, () => _null);
       _goOnUnlessCanceled();
@@ -105,7 +105,7 @@ extension on _Builder {
         ),
         () {
           final next = _callOwn('_nextRound', [element], [all]);
-          final done = _Typed.of(next.kind, _define(Suspend(next.word)));
+          final done = _Typed.of(next.kind, _traced(Suspend(next.word)));
           // There is an event unless the stream is over. Only then the future
           // tells whether the loop ends or throws.
           final more = _choose(

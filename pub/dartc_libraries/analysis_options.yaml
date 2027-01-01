@@ -4,6 +4,8 @@ analyzer:
   exclude:
     # dart:core is only valid as dart:core, which the interface test checks.
     - lib/core/**
+    # Some programs have it instead of another part.
+    - lib/async/no_callers.dart
     # The parts of it that the Dart VM can load, and their tests.
     - test/support/core.dart
     - test/vm/core/**

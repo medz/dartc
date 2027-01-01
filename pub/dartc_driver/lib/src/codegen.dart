@@ -35,6 +35,7 @@ final class _Codegen(
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
+  var tracesErrors = false;
   late final Set<Declaration> _scalars;
 
   /// The functions that threads without an isolate can run.
@@ -88,6 +89,7 @@ final class _Codegen(
     general = front.generalTags;
     constants = .of(front.constants);
     labels = front.labels;
+    tracesErrors = front.tracesErrors;
     edges = front.layouts;
     servesHandles = front.servesHandles;
     _scalars = front.scalarFunctions;
@@ -329,7 +331,11 @@ final class _Codegen(
     Set<Declaration> parts = const {},
     Features? features,
   }) async {
-    final suspensions = _split = Suspensions(bodies.values, edges);
+    final suspensions = _split = Suspensions(
+      bodies.values,
+      edges,
+      keepsLines: tracesErrors,
+    );
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
       _signatures?[next.declaration] = next.parameters.length;
@@ -363,6 +369,7 @@ final class _Codegen(
             ? null
             : (id) => (features?[id], _heapless.contains(id)),
         tags: general,
+        keepsLines: tracesErrors,
       );
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
       bodyOf = inliner.bodyOf;
@@ -373,11 +380,9 @@ final class _Codegen(
     }
     final live = <Declaration, MirFunction>{};
     _references((id) {
-      if (bodyOf(id) case final body?) {
-        // A cycle can lead from a body to what makes a call of it.
-        return live[id] = suspensions.expand(body);
-      }
-      return null;
+      final body = bodyOf(id);
+      // A cycle can lead from a body to what makes a call of it.
+      return body == null ? null : live[id] = suspensions.expand(body);
     }, roots);
     bodies
       ..removeWhere((id, _) => !live.containsKey(id))

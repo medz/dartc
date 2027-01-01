@@ -103,9 +103,8 @@ Future<void> _copyPackages() async {
   }
 }
 
-/// Tests a package with files that pass, fail, end and are not for here.
-Future<void> _runs() async {
-  await _copyPackages();
+/// Writes files whose tests pass, fail, end and are not for here.
+void _writeTests() {
   _write('test/passes_test.dart', '''
 import 'dart:io';
 import 'dart:isolate';
@@ -138,6 +137,13 @@ void main() => test('ends', () => exit(0));
 void dig(int depth) => depth == 0 ? throw 'early' : dig(depth - 1);
 void main() => dig(2);
 ''');
+  _write('test/expects_test.dart', '''
+import 'package:test/test.dart';
+void main() => test('is true', () {
+  expect(1 > 0, isTrue);
+  expect(1 > 2, isTrue);
+});
+''');
   // The tests of another package run in its directory.
   _write('other/pubspec.yaml', 'name: other');
   _write('other/test/place_test.dart', '''
@@ -151,6 +157,12 @@ void main() => test('is there', () {
 @TestOn('browser')
 import 'package:nowhere/nowhere.dart';
 ''');
+}
+
+/// Runs the tests of [_writeTests].
+Future<void> _runs() async {
+  await _copyPackages();
+  _writeTests();
   final built = Platform.environment['DARTC'];
   final run = await Process.run(built ?? Platform.resolvedExecutable, [
     if (built == null)
@@ -174,9 +186,11 @@ import 'package:nowhere/nowhere.dart';
           'its tests did.',
       '${path}web_test.dart: skipped, only for browser',
       'early',
-      '#0 dig',
-      '3 of 5 files failed:',
+      matches(r'^#0 dig \(file://.*/test/throws_test\.dart:1\)$'),
+      matches(r'^  test/expects_test\.dart 4 +main\.<fn>$'),
+      '4 of 6 files failed:',
       '  ${path}ends_test.dart',
+      '  ${path}expects_test.dart',
       '  ${path}fails_test.dart',
       '  ${path}throws_test.dart',
     ]),

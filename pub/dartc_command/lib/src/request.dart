@@ -75,6 +75,7 @@ Future<Answer> _build(
       libraries,
       options,
       packages: request['packages'] as String?,
+      tracesErrors: request['tracesErrors'] as bool? ?? false,
       collectsAlways: collectsAlways,
     );
     return ({'ok': true}, image.bytes);

@@ -16,8 +16,9 @@ import 'standard.dart';
 ///
 /// The first part has a list with the lengths of the files of each part, by
 /// their paths, and then its files. The second has what only programs need that
-/// use `dart:io`, so that the others need not wait until it is decompressed. Between
-/// them is the code of the runtime, for programs that have a heap.
+/// use `dart:io` or whose traces tell lines, so that the others need not wait
+/// until it is decompressed. Between them is the code of the runtime, for
+/// programs that have a heap.
 String packLibraries(Uri checkout, Uint8List runtime) {
   final files = {
     for (final MapEntry(:key, :value) in StandardLibraries.read(
@@ -29,7 +30,7 @@ String packLibraries(Uri checkout, Uint8List runtime) {
     for (final isLater in [false, true])
       {
         for (final MapEntry(:key, :value) in files.entries)
-          if (_later.contains(key.split('/').first) == isLater) key: value,
+          if (_isLater(key) == isLater) key: value,
       },
   ];
   final lengths = utf8.encode(
@@ -48,8 +49,15 @@ String packLibraries(Uri checkout, Uint8List runtime) {
 String _packed(Iterable<List<int>> pieces) =>
     latin1.decode(_codec.encode([for (final piece in pieces) ...piece]));
 
-/// The directories of the second part.
-const _later = {'compression', 'io', 'packages', 'tls'};
+/// Whether the second part has the file at [path].
+bool _isLater(String path) =>
+    const {
+      'compression',
+      'io',
+      'packages',
+      'tls',
+    }.contains(path.split('/').first) ||
+    StandardLibraries.namesOnly.containsKey(path);
 
 Uint8List _word(int value) =>
     (ByteData(4)..setUint32(0, value)).buffer.asUint8List();

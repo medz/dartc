@@ -549,6 +549,11 @@ external void rare();
 /// Tells the compiler that throws have to record traces. Always true.
 external bool keepsTraces();
 
+/// Where [body] goes on, and the word that says where it stopped. In a program
+/// whose traces tell lines the lower half of that is the line.
+external int resumeAddress<A, R>(Suspended<A, R> body);
+external int stateWord<A, R>(Suspended<A, R> body);
+
 /// Throws [error] with [trace] as its trace.
 external Never throwAgain(Object error, Object trace);
 

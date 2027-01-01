@@ -101,7 +101,7 @@ extension on _Builder {
   /// Calls a body of the program. What it throws goes to the innermost
   /// handler here, or else to the caller.
   ValueId _called(FunctionOp call) {
-    final result = _define(call), handler = _handler;
+    final result = _traced(call), handler = _handler;
     if (handler == null) return result;
     final next = _block(), landing = _block()..cold = true;
     _current.end = Catch(result, Edge(next.id), Edge(landing.id));
@@ -140,7 +140,7 @@ extension on _Builder {
     const signature = CallSignature(references: {0});
     _keepTrace(caught.trace);
     _stop(
-      _define(StaticCall(throwObject, [caught.object], signature: signature)),
+      _traced(StaticCall(throwObject, [caught.object], signature: signature)),
     );
   }
 

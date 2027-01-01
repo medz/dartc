@@ -41,6 +41,10 @@ extension type const AddressSite._(
   List<int> get lows => _site.lows;
 }
 
+/// A call that returns to `offset` and what a stack trace tells of it, which
+/// only the one that writes its table reads.
+typedef CallLine = ({int offset, Object line});
+
 /// The machine code of one function, with calls of others by their symbols.
 final class Fragment._(
   final String symbol,
@@ -50,6 +54,7 @@ final class Fragment._(
   final List<CodeSpan> loops = const [],
   final FrameExit? exit,
   final List<CodeFrame> frames = const [],
+  final List<CallLine> lines = const [],
   final bool _continues = false,
 }) {
   new(
@@ -60,6 +65,7 @@ final class Fragment._(
     Iterable<Safepoint> safepoints = const [],
     FrameExit? exit,
     List<CodeFrame> frames = const [],
+    List<CallLine> lines = const [],
   }) : this._(
          symbol,
          code.asUnmodifiableView(),
@@ -67,6 +73,7 @@ final class Fragment._(
          safepoints,
          exit: exit,
          frames: frames,
+         lines: lines,
        );
 
   /// A single function with its references already expressed as relocations.
@@ -77,6 +84,7 @@ final class Fragment._(
     List<CodeSpan> loops = const [],
     FrameExit? exit,
     List<CodeFrame> frames = const [],
+    List<CallLine> lines = const [],
   }) : this._(
          symbol,
          text.bytes,
@@ -85,6 +93,7 @@ final class Fragment._(
          loops: loops,
          exit: exit,
          frames: frames,
+         lines: lines,
        );
 
   final List<Safepoint> safepoints = .unmodifiableOf(safepoints);
@@ -112,6 +121,7 @@ final class Fragment._(
         frames: [
           for (final f in frames) CodeFrame(f.start, min(f.end, size), f.steps),
         ],
+        lines: lines,
         continues: true,
       );
     }
@@ -133,6 +143,7 @@ final class Fragment._(
       loops: loops,
       exit: exit,
       frames: frames,
+      lines: lines,
       continues: _continues,
     );
   }
@@ -180,6 +191,9 @@ final class Fragment._(
       ],
       exit: rest.exit,
       frames: [...first.frames, for (final f in rest.frames) f.at(at)],
+      lines: rest.lines.isEmpty
+          ? first.lines
+          : [...first.lines, ..._movedLines(rest.lines, at)],
     );
   }
 
@@ -253,6 +267,7 @@ final class TextSection.take(
   Iterable<Safepoint> safepoints = const [],
   final int alignment = 1,
   Iterable<CodeFrame> frames = const [],
+  Iterable<CallLine> lines = const [],
 ]) {
   new(
     Uint8List bytes,
@@ -268,6 +283,8 @@ final class TextSection.take(
 
   /// In the order of their addresses.
   final List<CodeFrame> frames = .unmodifiableOf(frames);
+
+  final List<CallLine> lines = .unmodifiableOf(lines);
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -323,6 +340,7 @@ final class TextSection.take(
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
     final maps = <Safepoint>[], entries = [...?prefix?.frames];
+    final lines = <CallLine>[...?prefix?.lines];
     late final origin = definitions[frames!.anchor]!;
     void record(int pc, Safepoint p) {
       if (frames == null) {
@@ -363,6 +381,9 @@ final class TextSection.take(
         record(at + point.offset, point);
       }
       entries.addAll(fragment.frames.map((f) => f.at(at)));
+      if (fragment.lines.isNotEmpty) {
+        lines.addAll(_movedLines(fragment.lines, at));
+      }
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         output.enter(at - definitions[output.anchor]!, exit);
       }
@@ -382,9 +403,13 @@ final class TextSection.take(
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
     final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
-    return .take(bytes, definitions, refs, maps, alignment, entries);
+    return .take(bytes, definitions, refs, maps, alignment, entries, lines);
   }
 }
+
+Iterable<CallLine> _movedLines(List<CallLine> lines, int by) => [
+  for (final call in lines) (offset: by + call.offset, line: call.line),
+];
 
 /// The functions of an image that cannot share an equal body: those with
 /// other users than direct calls, and those that run on into another.
@@ -520,6 +545,16 @@ final class _PrivateBody(
     return true;
   }
 
+  /// A trace shows a line, which one of two functions that differ in theirs
+  /// would lose.
+  static bool _sameLines(List<CallLine> a, List<CallLine> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   @override
   bool operator ==(Object other) {
     if (other is! _PrivateBody) return false;
@@ -527,7 +562,8 @@ final class _PrivateBody(
     if (f.relocations.length != g.relocations.length ||
         f.safepoints.length != g.safepoints.length ||
         f.exit != g.exit ||
-        !_words(f.code, g.code)) {
+        !_words(f.code, g.code) ||
+        !_sameLines(f.lines, g.lines)) {
       return false;
     }
     for (var i = 0; i < f.relocations.length; i++) {

@@ -153,3 +153,8 @@ final class ProgramFacts({
   /// body. Those that the compiler itself provides can be here too.
   required final Map<Declaration, Refusal> refusals,
 });
+
+/// The name in the labels of a program whose traces tell lines of a function
+/// that makes a body go on after a wait. A trace goes on there from the calls to
+/// what waits for the body.
+const goesOn = '\x02';

@@ -8,17 +8,14 @@ final class _Leaf(final MirFunction body) {
   bool isWhole = false;
 
   /// The callee's parameters already have values at the call site.
-  (List<(ValueId, MirOp)>, ValueId) expand(
-    List<ValueId> arguments,
-    int offset,
-  ) {
+  (List<(ValueId, MirOp)>, ValueId) expand(StaticCall call, int offset) {
     final block = body.blocks.single;
-    final inputs = _given(body, arguments);
+    final inputs = _given(body, call.arguments);
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
       [
         for (final (id, op) in block.definitions)
-          (value(id), op.withInputs(value)),
+          (value(id), op.movedInto(body.declaration, call, value)),
       ],
       value((block.end as Return).value),
     );
@@ -408,6 +405,7 @@ final class _Leaf(final MirFunction body) {
                             target,
                             op.arguments,
                             signature: op.signature,
+                            line: op.line,
                           )
                         : op,
                   ),

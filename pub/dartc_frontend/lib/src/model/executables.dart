@@ -31,8 +31,10 @@ sealed class ExecutableElement(super.model) extends Element {
 /// A function that a library, a class or an extension declares.
 sealed class DeclaredFunction(super.model, final DeclarationId id)
     extends ExecutableElement {
+  /// What tells where this is.
+  DeclarationId get place => id;
   @override
-  late final Source source = model.sourceOf(id, this);
+  late final Source source = model.sourceOf(place, this);
   @override
   Modifiers get modifiers => model.declarations.modifiers(id);
   @override
@@ -40,9 +42,9 @@ sealed class DeclaredFunction(super.model, final DeclarationId id)
   @override
   List<Constant> get annotations => model.annotationsOf(id);
   @override
-  int get offset => _tree.start(model.declarations.nodeOf(id));
+  int get offset => _tree.start(model.declarations.nodeOf(place));
 
-  late final Tree _tree = model.declarations.fileOf(id).tree;
+  late final Tree _tree = model.declarations.fileOf(place).tree;
 }
 
 /// One that has its own name and body.

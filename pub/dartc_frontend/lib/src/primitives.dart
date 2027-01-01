@@ -438,6 +438,8 @@ extension on _Builder {
       ),
       'rare' => _rare(),
       'keepsTraces' => _keepsTraces(),
+      'resumeAddress' => _integer(_define(ReadField(args.single.word, 0))),
+      'stateWord' => _integer(_define(ReadField(args.single.word, 1))),
       'throwAgain' => _throwAgain(args),
       'runtimeType' => _runtimeType(args.single),
       _ => _memoryPrimitive(name, args) ?? _systemPrimitive(name, args),

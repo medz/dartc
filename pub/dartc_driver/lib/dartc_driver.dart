@@ -4,7 +4,7 @@ library;
 
 import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue;
-import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
+import 'dart:convert' show JsonEncoder, ascii, jsonEncode, utf8;
 import 'dart:io' show Platform;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
@@ -57,6 +57,7 @@ part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
 part 'src/own_services.dart';
 part 'src/bindings.dart';
+part 'src/call_lines.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
 part 'src/heapless.dart';

@@ -23,12 +23,20 @@ extension on FunctionEmitter {
       final entered = outward ? throwOutward : target;
       _calls.add(CallSite(_words.length * 4, symbolOf(entered)));
       _words.add(tail ? branch(0) : call(0));
+      if (!tail) _called(site.line);
     }
     if (tail) return;
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));
     if (_allocation.framedCalls.contains(id)) _leaveAfter(id);
+  }
+
+  /// The call that was emitted last, which returns to here, has [line].
+  void _called(SourceLine? line) {
+    if (line == null) return;
+    if (_lines.isEmpty) _lines = [];
+    _lines.add((offset: _words.length * 4, line: line));
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
@@ -55,6 +63,7 @@ extension on FunctionEmitter {
       _calls.add(CallSite(_words.length * 4, symbolOf(through)));
       _words.add(call(0));
     }
+    _called(site.line);
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));

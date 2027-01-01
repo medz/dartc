@@ -5,7 +5,7 @@ extension on _Codegen {
     (:final base, :final names) => _FunctionLabels(symbols[base], {
       for (final MapEntry(key: id, value: symbol) in symbols.entries)
         symbol: names[id] ?? '',
-    }),
+    }, tracesErrors ? names : null),
     null => null,
   };
 }
@@ -16,15 +16,22 @@ extension on _Codegen {
 final class _FunctionLabels(
   final String? base,
   final Map<String, String> names,
+
+  /// The names of all functions, also of those that are only part of others, if
+  /// traces tell lines. Each goes with its source then.
+  final Map<Declaration, String>? _declared,
 ) {
   Map<String, Uint8List> data(Set<String> called, TextSection text) => {
-    if (called.contains(functionNames))
-      functionNames: _encode(text.symbols, text.bytes.length),
+    if (called.contains(functionNames)) functionNames: _table(text),
   };
 
   /// The names in a module that starts with the symbol [start].
   Uint8List of(TextSection text, String start) =>
-      _FunctionLabels(start, names)._encode(text.symbols, text.bytes.length);
+      _FunctionLabels(start, names, _declared)._table(text);
+
+  Uint8List _table(TextSection text) => _declared == null
+      ? _encode(text.symbols, text.bytes.length)
+      : _encodeLines(text, _declared);
 
   /// The functions of the program in the order of their addresses in
   /// [symbols]. A function without a label is not Dart's, and so is what

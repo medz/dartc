@@ -15,8 +15,11 @@ final class Disk(
   final Packages packages,
 
   /// What the program is told of its environment.
-  final Map<String, String> declared,
-) implements Sources {
+  final Map<String, String> declared, {
+
+  /// Whether traces tell lines and who waits.
+  final bool tracesLines = false,
+}) implements Sources {
   final Map<String, String> _environment = StandardLibraries.environment(
     declared,
   );
@@ -87,8 +90,9 @@ final class Disk(
 
   @override
   Uint8List? read(Uri source) {
-    if (isSystem(source)) {
-      return standard.files[StandardLibraries.pathOf(source)]?.call();
+    if (StandardLibraries.pathOf(source) case final path?) {
+      final other = tracesLines ? null : StandardLibraries.namesOnly[path];
+      return standard.files[other ?? path]?.call();
     }
     final file = fileOf(source);
     if (file == null) return null;

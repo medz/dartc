@@ -61,6 +61,7 @@ extension on _Lowering {
       call.arguments,
       abi: call.signature,
       collects: heapCalls.collecting.isNotEmpty,
+      line: call.line,
     ),
   );
 
@@ -108,6 +109,7 @@ extension on _Lowering {
         bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
         signature: call.signature,
         collects: heapCalls.collecting.contains(call.target),
+        line: call.line,
       ),
     );
   }

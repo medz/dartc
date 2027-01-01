@@ -45,9 +45,10 @@ extension on _Builder {
         for (final a in _arguments(node)) a.value,
       ]);
     }
-    if (receiver.kind case final _Suspended kind) {
+    if (receiver.kind is _Suspended) {
       final [passed] = _arguments(node);
-      return _resume(kind, receiver.word, passed.value);
+      final types = _receiverType(target!) as InterfaceType;
+      return _resume(receiver, passed.value, types.typeArguments);
     }
     if (receiver.kind is _Memory) {
       return _memoryCall(receiver, name, [
