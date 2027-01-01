@@ -99,7 +99,7 @@ abstract base class _Settling(
       );
     }
     final stop = finish.sum(start, bytes);
-    if (pages.commit != null) finish.call(_extendHeap, [start, end, stop]);
+    _extendTo(finish, pages, start, end, stop);
     finish.write(heap, _end, stop);
     if (reuse) {
       finish.adds(heap, end);

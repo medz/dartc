@@ -107,6 +107,71 @@ void main() {
     );
   }, tags: 'native');
 
+  test('a function whose last call fails is in the trace', () async {
+    final main = source('''
+Never fail(List<int> list, int n) {
+  if (n > 0) fail(list, n - 1);
+  throw StateError('\$list');
+}
+
+// Each calls itself, so none becomes a part of its caller.
+int count(List<int> list, int n) {
+  if (n > 100) return count(list, n - 1) + 1;
+  if (n > 3) fail(list, 1);
+  return list.length + n;
+}
+
+int last(List<int> list, int n) {
+  if (n > 100) return last(list, n - 1) + 1;
+  print(n);
+  return count(list, n + 9);
+}
+
+void main(List<String> arguments) {
+  final list = [1, 2, arguments.length];
+  try {
+    print(last(list, 1) + last(list, 3) + count(list, 3) + count(list, 4));
+  } catch (_, trace) {
+    print(trace);
+  }
+}
+''');
+    final traces = await tracesOf(main);
+    if (traces == null) return;
+    expect(
+      traces,
+      '1\n'
+      '#0 fail (main.dart:3)\n'
+      '#1 count (main.dart:9)\n'
+      '#2 last (main.dart:16)\n'
+      '#3 main (main.dart:22)\n'
+      '\n',
+    );
+  }, tags: 'native');
+
+  test('last calls that go round take no stack for a trace', () async {
+    final main = source('''
+bool even(int n, int a) => n == 0 ? a > 0 : odd(n - 1, a ^ n);
+bool odd(int n, int a) => n == 0 ? a < 0 : even(n - 1, a ^ n * 3);
+
+final steps = [one, two];
+int one(int n, int a) => n == 0 ? a : steps[a & 1](n - 1, a + n);
+int two(int n, int a) => n == 0 ? a : pass(n - 1, a * 3);
+int pass(int n, int a) {
+  if (n == 7) print('seven');
+  return steps[n & 1](n, a);
+}
+
+void main(List<String> arguments) {
+  final n = 10000000 + arguments.length;
+  print(even(n, 1) || odd(n, 1));
+  print(one(n, 1) != 0);
+}
+''');
+    final output = await tracesOf(main);
+    if (output != null) expect(output, endsWith('true\n'));
+  }, tags: 'native');
+
   test('a trace that is taken where no throw records one has lines', () async {
     final main = source('''
 void dig() {

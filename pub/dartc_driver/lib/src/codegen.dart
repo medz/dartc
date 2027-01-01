@@ -402,6 +402,7 @@ final class _Codegen(
         }
       }
     }
+    if (tracesErrors) keepFrames(bodies);
   }
 
   ConstantField? _constantField(String symbol, int field) {
