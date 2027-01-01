@@ -1,0 +1,7 @@
+{
+  "why": "With dartc run and dartc test, the last call of a function keeps its frame for stack traces, unless such calls can go round. The compiler finds the circles of such calls. What dartc build makes stays the same.",
+  "fixes": "#1065: a stack trace without the function that made the failing call, of the 100000 bytes granted for the features of 0.10.0",
+  "bytes": {
+    "dartc": 3244
+  }
+}

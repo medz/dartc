@@ -317,9 +317,11 @@ function.
 Programs that `dartc run` and `dartc test` build also tell the source and line of
 each call. Each call keeps the line that it was written on, also where its function becomes part of another one, and a
 [table](pub/dartc_driver/lib/src/call_lines.dart) has them by the address that a
-call returns to. So code that differs only in its lines is not shared, and a call
-that never returns keeps the frame of its caller. All of this is known before the
-first function is translated, so any other program carries no lines at all.
+call returns to. So code that differs only in its lines is not shared. The last call
+of a function [keeps its frame](pub/dartc_optimize/lib/src/last_calls.dart) instead
+of becoming a jump, unless such calls can go round, which would take stack without
+end. All of this is known before the first function is translated, so any other
+program carries no lines at all.
 
 What made an `async` body go on after a wait is the event loop, so there a trace
 with lines goes on with the bodies that wait for it instead. They are

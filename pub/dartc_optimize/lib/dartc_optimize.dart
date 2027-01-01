@@ -34,6 +34,7 @@ part 'src/frameless.dart';
 part 'src/half_words.dart';
 part 'src/joined_values.dart';
 part 'src/known.dart';
+part 'src/last_calls.dart';
 part 'src/leaf.dart';
 part 'src/leaf_calls.dart';
 part 'src/limits.dart';
