@@ -150,4 +150,12 @@ final class ConstructorElement(
     }
     return above.getConstructor('new');
   }();
+
+  /// Where this calls [superConstructor], which may be in no words of its own.
+  int get superOffset {
+    for (final node in initializers) {
+      if (_tree.kind(node) == .superInitializer) return _tree.start(node);
+    }
+    return offset;
+  }
 }

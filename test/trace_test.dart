@@ -239,6 +239,10 @@ import 'a.dart';
 
 int fail() => throw 'none';
 int dig(int n) => n == 0 ? fail() : dig(n - 1) + 1;
+
+mixin M {
+  final int mixed = fail();
+}
 ''');
     final main = source('''
 import 'a.dart' as a;
@@ -278,6 +282,23 @@ void main(List<String> arguments) {
   for (final digs in [First(), Second()]) {
     tell(() => digs.go(n));
   }
+  tell(() => C.to(n));
+  tell(() => D(n));
+}
+
+class C extends a.A {
+  final int other;
+  C(this.other)
+    : assert(other >= 0),
+      super();
+  C.to(int n)
+    :
+      this(n);
+}
+
+class D with b.M {
+  final int other;
+  D(this.other);
 }
 ''');
     final traces = await tracesOf(main);
@@ -300,7 +321,21 @@ void main(List<String> arguments) {
           told(dug('a.dart'), 33) +
           told(dug('b.dart'), 34) +
           told('${dug('b.dart')}#2 First.go (main.dart:14)\n', 36) +
-          told('${dug('b.dart')}#2 Second.go (main.dart:19)\n', 36),
+          told('${dug('b.dart')}#2 Second.go (main.dart:19)\n', 36) +
+          told(
+            '#0 fail (a.dart:5)\n'
+            '#1 A.value (a.dart:2)\n'
+            '#2 A.new (a.dart:1)\n'
+            '#3 C.new (main.dart:46)\n'
+            '#4 C.to (main.dart:49)\n',
+            38,
+          ) +
+          told(
+            '#0 fail (b.dart:5)\n'
+            '#1 M.mixed (b.dart:9)\n'
+            '#2 D.new (main.dart:54)\n',
+            39,
+          ),
     );
   }, tags: 'native');
 

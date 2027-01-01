@@ -145,7 +145,7 @@ extension on _Builder {
     _source = null;
     _tested = null;
     if (inner is _Routine) {
-      if (inner.element != declaring) _around = _begins;
+      if (inner.element != declaring) _around = _here;
       routine = inner;
       declaring = inner.element;
     }
@@ -182,7 +182,7 @@ extension on _Builder {
         _within(next, () => _initializeWith(next, bound, parts));
       });
     }
-    _initializeFields(c.enclosingElement, 0, parts);
+    _initializeFields(c.enclosingElement, 0, parts, c);
     for (final p in c.formalParameters) {
       if (p.field case final field?) {
         _setField(parts, _own(field), _readVariable(p));
@@ -247,7 +247,7 @@ extension on _Builder {
           _ClassScope(
             withArguments(mixin, cls._given(mixin, type.typeArguments)),
           ),
-          () => _initializeFields(mixin.element, nth, parts),
+          () => _initializeFields(mixin.element, nth, parts, c),
         );
       }
     }
@@ -256,17 +256,27 @@ extension on _Builder {
     if (base.isDartCoreObject) return;
     final next = _Routine(parent, base.typeArguments);
     final bound = _bindArguments(next, args);
-    _within(next, () => _initializeWith(next, bound, parts));
+    final above = _above(c.source, c.superOffset);
+    _within(next, () {
+      _around = above;
+      _initializeWith(next, bound, parts);
+    });
   }
 
-  /// The initializing expressions of the fields that [e] itself declares.
-  void _initializeFields(InterfaceElement e, int nth, _Construction parts) {
+  /// The initializing expressions of the fields that [e] itself declares, which
+  /// [c] evaluates.
+  void _initializeFields(
+    InterfaceElement e,
+    int nth,
+    _Construction parts,
+    ConstructorElement c,
+  ) {
     for (final field in e.fields) {
       final init = field.initializer;
       if (field.isStatic || field.isLate || init.isNone) continue;
       closures.plan(field);
       final outer = (declaring, _source, _tested, _around);
-      _around = _begins;
+      _around = _above(c.source, c.offset);
       declaring = field;
       _source = field.source;
       _tested = null;

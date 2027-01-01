@@ -188,17 +188,15 @@ final class _Builder(
     return _line = SourceLine(line, function: function, within: _around);
   }
 
-  /// Where something begins that has become part of what [declaring] does.
-  SourceLine? get _begins {
-    if (!sources.tracesErrors) return null;
-    if (declaring case final ConstructorElement c) {
-      return _lineAt(c.source, c.offset);
-    }
+  /// The line around what becomes part of this function at what is built now.
+  SourceLine? get _here {
     final at = site;
-    return at == null
-        ? null
-        : _lineAt(at.source, at.source.tree.start(at.node));
+    return at == null ? null : _above(at.source, at.source.tree.start(at.node));
   }
+
+  /// The same for what begins at [offset] in [source].
+  SourceLine? _above(Source source, int offset) =>
+      sources.tracesErrors ? _lineAt(source, offset) : null;
 
   MirFunction build(Declaration declaration, List<_Kind> types) {
     _parameters(types);
