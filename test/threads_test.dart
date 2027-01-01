@@ -174,7 +174,8 @@ void main() {
             arguments: ['--core=1', program, 'descend'],
           )
         : await runTestProgram(program, arguments: ['descend']);
-    expect(result!.exitCode, isNot(0));
+    // The signal tells that the program itself has ended so.
+    expect(result!.exitCode, Platform.isLinux ? -11 : isNot(0));
     expect(result.stdout, isEmpty);
   });
 }

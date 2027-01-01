@@ -7,9 +7,10 @@ import 'dartc:thread';
 const _length = 4096, _rounds = 3000;
 
 /// Writes each odd byte and word and looks whether they stay, until the first
-/// word says that it is enough. Counts in the second those that did not.
+/// word says that it is enough. Counts in the second those that did not, and in
+/// the third how often it has looked at all.
 void _writeOdd(int at) {
-  final done = Address(at), wrong = done + 8;
+  final done = Address(at), wrong = done + 8, looked = done + 16;
   final bytes = done + 64, words = bytes + _length;
   for (var round = 1; done.loadAcquireInt64() == 0; round++) {
     final value = round & 127;
@@ -25,13 +26,20 @@ void _writeOdd(int at) {
     for (var i = 8; i < _length; i += 16) {
       if ((words + i).int64 != value) wrong.fetchAddInt64(1);
     }
+    looked.storeReleaseInt64(round);
   }
 }
 
 void _check(String name, Address block, void Function(int round) write) {
   block.fill(64 + 2 * _length);
   final thread = Thread.start(_writeOdd, block.value);
-  for (var round = 0; round < _rounds; round++) {
+  // The second time that the thread looked, this wrote all the while before.
+  final looked = block + 16;
+  for (
+    var round = 0;
+    round < _rounds || looked.loadAcquireInt64() < 2;
+    round++
+  ) {
     write(round);
   }
   block.storeReleaseInt64(1);
