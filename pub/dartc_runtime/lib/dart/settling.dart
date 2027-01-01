@@ -180,6 +180,8 @@ bool _resize(
   }
   fillBytes(start + (1 << _heapBits), 0, (_heapBits - wideBits + 1) * 65 * 8);
   if (isWindows) extendHeap(start, end, to);
+  // MADV_DODUMP, for what the system writes of a crash.
+  if (_isLinux && end < to) adviseSystem(end, to - end, 17);
   // The array that waits for new memory may count on what was never used. The
   // largest arena so far had at least this one.
   heap[heapAdded] = _smaller(heap[heapAdded], start + largest);

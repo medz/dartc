@@ -280,7 +280,9 @@ extension on _Builder {
       () => tag,
       (c, _, _) => _classText(c, receiver),
     );
-    final table = _nameTable;
+    // Few classes gain nothing from it. To ask for the names of all would build
+    // this again whenever one of them changes.
+    final table = classes.length <= _few ? null : _nameTable;
     final tabled = {
       for (final c in classes)
         if (table != null && table.names.containsKey(c.tag)) c.tag,

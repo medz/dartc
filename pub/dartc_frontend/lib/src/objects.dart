@@ -185,12 +185,6 @@ extension on _Builder {
     _SuperOf? after,
     _Kind? held,
   }) {
-    // An expression has a static type, which can hide what `this` has.
-    final isOwn =
-        message.isOwn ||
-        receiver.type == null && _isThis(receiver) ||
-        _isProven(receiver, message, args);
-    message = _with(message, message.types, isOwn: isOwn);
     final value = _sent(receiver, message, args, result, after, held);
     return result is VoidType ? value : _refined(value, result);
   }
@@ -203,6 +197,13 @@ extension on _Builder {
     _SuperOf? after,
     _Kind? held,
   ) {
+    // An expression has a static type, which can hide what `this` has. Only
+    // ask where the answer matters, as the code is built again if it changes.
+    bool isOwn() =>
+        message.isOwn ||
+        receiver.type == null && _isThis(receiver) ||
+        _isProven(receiver, message, args);
+    _Message told() => _with(message, message.types, isOwn: isOwn());
     final kind = receiver.kind;
     if (kind case _Record(nullable: false)) {
       return _recordCall(receiver, message, args) ??
@@ -213,10 +214,10 @@ extension on _Builder {
           (throw const _OutsideSlice());
     }
     if (kind != _Value.nullValue && _isNull(receiver) != null) {
-      return _sendGeneral(receiver, message, args, result);
+      return _sendGeneral(receiver, told(), args, result);
     }
     if (kind is _Instances && kind.types.isNotEmpty) {
-      return _sendLater(receiver, message, args, _declared(result), after);
+      return _sendLater(receiver, told(), args, _declared(result), after);
     }
     final self = after == null ? receiver : _extending(receiver, after);
     _Member lookup(_Class c) =>
@@ -224,7 +225,7 @@ extension on _Builder {
         (throw const _OutsideSlice());
     _Typed run(_Member member, _Typed self) {
       _bounding(member.routine);
-      final value = _access(member, self, args, isOwn: message.isOwn);
+      final value = _access(member, self, args, isOwn: isOwn);
       return held == null ? value : _as(value, held);
     }
 
@@ -255,7 +256,7 @@ extension on _Builder {
         }
         return _sendSelected(
           self,
-          message,
+          told(),
           args,
           [for (final classes in owners.values) _Instances(classes)],
           result,
@@ -341,7 +342,7 @@ extension on _Builder {
     _Typed receiver,
     List<_Argument> args, {
     bool dynamicCall = false,
-    bool isOwn = false,
+    bool Function()? isOwn,
   }) {
     final values = [receiver, for (final a in args) a.value];
     if (_isExternal(target.element)) {
@@ -548,7 +549,7 @@ extension on _Builder {
     _Typed self,
     List<_Argument> args, {
     bool dynamicCall = false,
-    bool isOwn = false,
+    bool Function()? isOwn,
   }) {
     final _Member(:routine, :field, :handler) = member;
     if (handler != null) {
