@@ -167,7 +167,7 @@ final class InputLibrary(
 
   void _open(InputObject object) {
     object.symbols.forEach((name, symbol) {
-      if (_ofSystem.contains(name)) {
+      if (object is! InputImport && _ofSystem.contains(name)) {
         throw ImageError(
           'not supported yet: ${object.name} replaces $name of the C library.',
         );

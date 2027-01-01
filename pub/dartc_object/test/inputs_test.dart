@@ -19,6 +19,53 @@ void main() {
       isA<InputImport>().having((i) => i.place, 'place', 'value@some.dll'),
     );
   });
+  test('an import library can tell where the C library has malloc', () {
+    final library = writeImportLibrary(.x64, 'ucrtbase.dll', const ['malloc']);
+    final found = readCoffInput(library, 'ucrt.lib', .x64);
+    final code = NativeObject(
+      TextSection(
+        Uint8List.fromList(const [0xe9, 0, 0, 0, 0]),
+        const {'body': 0},
+        [Relocation(1, .call32, 'malloc')],
+      ),
+      exports: const {'value': 'body'},
+      externals: const ['malloc'],
+      alignment: 4,
+    );
+    final own = readCoffInput(writeCoffObject(code, .x64), 'a.obj', .x64);
+    final link = InputLink(
+      [InputLibrary('a.obj', () => own), InputLibrary('ucrt.lib', () => found)],
+      const {},
+      isArm64: false,
+      placeOf: (_) => null,
+    );
+    link.need(link.libraries.first, 'value', 'here');
+    expect(link.imports.map(importedName), ['malloc@ucrtbase.dll']);
+  });
+  test('a thread-local variable of Windows is refused', () {
+    final object = writeCoffObject(
+      NativeObject(
+        TextSection(Uint8List(4), const {'body': 0}, const []),
+        exports: const {'value': 'body'},
+        alignment: 4,
+      ),
+      .x64,
+    );
+    // The name of the first section follows the header of the file.
+    expect(String.fromCharCodes(object, 20, 25), '.text');
+    object.setRange(20, 25, r'.tls$'.codeUnits);
+    final found = readCoffInput(object, 'a.obj', .x64);
+    expect(
+      () => found['value']!().section(1),
+      throwsA(
+        isA<ImageError>().having(
+          (error) => error.message,
+          'message',
+          'not supported yet: thread-local variables in a.obj.',
+        ),
+      ),
+    );
+  });
   test('a library without an index says what to do', () {
     final whole = writeElfArchive(Uint8List(8), 'a.o', const []);
     // The index is the first file, with four bytes.

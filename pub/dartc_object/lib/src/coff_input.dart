@@ -207,6 +207,10 @@ final class _CoffInput(
 
   InputSection _read(int number) {
     const code = 0x20, zeros = 0x80, writable = 0x80000000;
+    // Code can reach the first value of a variable without a relocation.
+    if (_sectionName(number).split(r'$').first == '.tls') {
+      _refuse('thread-local variables in $name');
+    }
     final at = _header(number), flags = _long(at + 36);
     final size = _long(at + 16), start = _long(at + 20);
     final isZero = flags & zeros != 0;
