@@ -28,7 +28,15 @@ void _enqueue(Zone zone, Task task) {
 
 /// Lets the handlers of [zone] decide when [task] runs.
 void _offer(Zone zone, Task task) {
-  zone.scheduleMicrotask(() => task.run());
+  zone.scheduleMicrotask(() {
+    final outer = Zone._current;
+    Zone._current = zone;
+    try {
+      task.run();
+    } finally {
+      Zone._current = outer;
+    }
+  });
 }
 
 /// Reports an error that nobody handled, once no code of the program is left on

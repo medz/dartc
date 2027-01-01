@@ -1,0 +1,9 @@
+{
+  "why": "A future of the root zone for who has nothing to wait for, and the future of a controller that is made for who asks first. Waiting for the end of a stream never completed before in a zone that holds its microtasks back.",
+  "fixes": "#1132",
+  "bytes": {
+    "dart_style": 512,
+    "dartc": 416,
+    "medium": 112
+  }
+}

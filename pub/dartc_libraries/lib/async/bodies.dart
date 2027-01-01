@@ -247,7 +247,7 @@ final class _Generator<T>(
       _watch<void>(inner.cancel(), (_) => end._finish(null), end._fail);
     } else if (_isIdle && !_isScheduled) {
       _isScheduled = true;
-      _enqueue(_zone, this);
+      _enqueue(Zone._current, this);
     }
     return _end = _Future<void>();
   }
