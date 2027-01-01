@@ -1,22 +1,58 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('a wide table comes first only if it saves space', () {
-    int bytes(List<int> many, List<int> wide) => NativeObject(
+  test('a narrow table fits in the gap of a wide one', () {
+    final DataSection(:bytes) = NativeObject(
       TextSection(Uint8List(0), const {}, const []),
       tables: {
-        'many': {for (final i in many) i: 'a'},
-        'wide': {for (final i in wide) i: 'b'},
+        'many': {0: 'a', 1: 'a', 2: 'a'},
+        'wide': {0: 'b', 4: 'b'},
       },
-    ).constants.bytes.length;
+    ).constants;
+    expect(bytes, hasLength(5 * 4));
+  });
 
-    // Three adjacent words fit between the two ends of the wide table.
-    expect(bytes([0, 1, 2], [0, 4]), 5 * 4);
-    // Here the wide table fits best starting at the gap at index three.
-    expect(bytes([0, 1, 2, 4], [0, 3, 6]), 10 * 4);
+  test('small constants lie between the places of tables', () {
+    Uint8List filled(int length, int value) =>
+        Uint8List(length)..fillRange(0, length, value);
+    final data = {
+      'large': filled(100, 1),
+      'ten': filled(10, 2),
+      'six': filled(6, 3),
+      'eight': filled(8, 4),
+      'other': filled(8, 5),
+    };
+    final DataSection(:offsets, :bytes, :differences) = NativeObject(
+      TextSection(Uint8List(0), const {}, const []),
+      constants: data,
+      alignment: 8,
+      tables: {
+        // Free are four places from index one on and five from index six on.
+        'table': {0: 'a', 5: 'b', 11: 'c'},
+      },
+    ).constants;
+    final taken = <int>{
+      for (final d in differences)
+        for (var i = 0; i < 4; i++) d.offset + i,
+    };
+    expect(taken, hasLength(3 * 4));
+    final first = taken.reduce(min);
+    expect(
+      offsets.keys.where((name) => offsets[name]! > first),
+      unorderedEquals(['ten', 'eight', 'other']),
+    );
+    data.forEach((name, part) {
+      final at = offsets[name]!;
+      expect(at % 8, 0, reason: name);
+      expect(bytes.sublist(at, at + part.length), part, reason: name);
+      for (var i = 0; i < part.length; i++) {
+        expect(taken.add(at + i), isTrue, reason: name);
+      }
+    });
   });
 
   test('tables with the same functions share an address in the section', () {
