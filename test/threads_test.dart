@@ -27,6 +27,10 @@ const _refused = [
     "3:6: error: 'f' runs in a thread, but prints when it is about to fail",
   ),
   (
+    "void f(int n) { print(n.toString()); throw 'bad'; }",
+    "3:6: error: 'f' runs in a thread, but prints when it is about to fail",
+  ),
+  (
     "void f(int n) { final text = n.toString(); g(n); throw text; } "
         "void g(int n) { Thread.start(h, n); } void h(int n) {}",
     "3:6: error: 'f' runs in a thread, but starts or joins a thread "
@@ -146,7 +150,14 @@ void main() {
       );
     }
     // Only Windows tells of the exhausted stack of a thread yet.
-    final result = await runTestProgram(program, arguments: ['descend']);
+    // Linux may write all that the process reserved for its heap into a pipe to
+    // what keeps dumps, for a minute, unless the limit is one byte.
+    final result = Platform.isLinux
+        ? await runTestProgram(
+            'prlimit',
+            arguments: ['--core=1', program, 'descend'],
+          )
+        : await runTestProgram(program, arguments: ['descend']);
     expect(result!.exitCode, isNot(0));
     expect(result.stdout, isEmpty);
   });

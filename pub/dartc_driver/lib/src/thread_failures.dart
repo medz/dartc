@@ -152,7 +152,8 @@ final class _ThreadFunctions(
         ? 'writes to memory'
         : null;
     return switch (op) {
-      StaticCall(target: consoleLine) => 'prints',
+      // What nothing catches is written as an error, and the thread does that.
+      StaticCall(target: consoleLine) || WriteString(error: false) => 'prints',
       StaticCall(target: openThread || awaitThread) =>
         'starts or joins a thread',
       WriteSpan(:final owner) ||
