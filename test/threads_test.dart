@@ -94,9 +94,9 @@ void main() {
         startsWith('Unhandled exception in a thread:\n$text\n#0 $place'),
       );
     }
-    // Nothing tells of the exhausted stack of a thread yet.
+    // Only Windows tells of the exhausted stack of a thread yet.
     final result = await runTestProgram(program, arguments: ['descend']);
-    expect(result!.exitCode, isNot(anyOf(0, 1)));
+    expect(result!.exitCode, isNot(0));
     expect(result.stdout, isEmpty);
   });
 }

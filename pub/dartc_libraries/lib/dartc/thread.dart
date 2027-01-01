@@ -103,7 +103,7 @@ extension type const Mutex(Address place) {
 ///
 /// Nothing in a thread can catch. An error there writes what is wrong and ends
 /// the process, so a thread need not think of its locks in a `finally`. So does
-/// a stack of more than eight megabytes, without a word.
+/// a stack of more than eight megabytes, which only Windows tells of.
 ///
 /// A process ends when `main` is done, whatever its threads are at. A library
 /// has to [join] its threads before the program closes it.
