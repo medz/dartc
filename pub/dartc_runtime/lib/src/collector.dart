@@ -170,6 +170,7 @@ final class _Collector(
   WordBlock _call(WordBlock done) {
     final begin = f.block();
     begin.call(_markAll, [
+      heap,
       begin.number(min(threads?.most ?? _mostTracers, _mostTracers)),
       begin.number(_tracerBytes(features.plan)),
     ]);

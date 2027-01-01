@@ -41,7 +41,7 @@ const _settleHeap = Declaration(library: 'dartc:runtime', name: 'settle');
 /// Those in the order in which each comes before what it calls, with how many
 /// arguments they take.
 final nurseryFunctions = {
-  _markAll: 2,
+  _markAll: 3,
   _settleHeap: 4,
   armNooks: 0,
   renewGrant: 1,

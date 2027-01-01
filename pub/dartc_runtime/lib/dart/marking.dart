@@ -1,12 +1,13 @@
 part of 'runtime.dart';
 
-/// Marks all that the objects on the work stack lead to, until nothing is there.
+/// Marks all that the objects on the work stack of the heap with this [state]
+/// lead to, until nothing is there.
 ///
 /// An object there is newly marked, and then what it covers is marked and its
 /// bytes are counted, or remembered, and then it leaves the list. At most so
 /// many threads help, each of which needs so many [bytes] for its places.
-void markAll(int most, int bytes) {
-  final heap = _Heap(heapState()), start = heap.start;
+void markAll(int state, int most, int bytes) {
+  final heap = _Heap(state), start = heap.start;
   final bottom = start + marksEnd(_heapBits), low = _turned(heap.end - start);
   final color = heap[heapEpoch], header = color * 256 + 1;
   var top = heap[heapWorkTop];
@@ -35,7 +36,7 @@ void markAll(int most, int bytes) {
       // Marking has armed every new arrival. Only a remembered owner can already
       // be on the stack when a young collection begins.
       final old = loadUint8(object + armedPlace) != 0;
-      if (_isCommand && old && heap[heapAlone] < heap.old - heap.untraced) {
+      if (old && heap[heapAlone] < heap.old - heap.untraced) {
         store64(top, object);
         if (shareTrace(top + 8, most, bytes) != 0) {
           top = bottom;
