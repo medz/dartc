@@ -57,7 +57,13 @@ final class const SourceLine(
   /// What names it in the labels, or null for the function that has the call.
   final Declaration? function,
   final SourceLine? within,
+
+  /// Whether the call may not become a jump, which leaves the frame first.
+  final bool keepsFrame = false,
 }) {
+  SourceLine get keepingFrame =>
+      SourceLine(line, function: function, within: within, keepsFrame: true);
+
   /// This line of [callee], once its body has taken the place of a call of it
   /// at [call].
   SourceLine movedInto(Declaration callee, SourceLine? call) => SourceLine(
@@ -71,7 +77,8 @@ final class const SourceLine(
       other is SourceLine &&
       other.line == line &&
       other.function == function &&
-      other.within == within;
+      other.within == within &&
+      other.keepsFrame == keepsFrame;
 
   @override
   int get hashCode => Object.hash(line, function, within);

@@ -248,7 +248,8 @@ extension on RegisterAllocation {
   ValueId? _tail(List<(ValueId, WordOp)> definitions, Return end) {
     final at = definitions.length - end.inputs.length;
     if (at < 0) return null;
-    if (definitions[at] case (final id, final CallOp call) when _canEnd(call)) {
+    if (definitions[at] case (final id, final CallOp call)
+        when !(call.line?.keepsFrame ?? false) && _canEnd(call)) {
       for (final (i, value) in end.inputs.indexed) {
         if (laneOf(id, i) != value) return null;
       }
