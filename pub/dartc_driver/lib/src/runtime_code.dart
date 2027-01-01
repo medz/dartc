@@ -3,6 +3,8 @@ part of '../dartc_driver.dart';
 /// The functions of the runtime that are written in Dart, each before those of
 /// them that it calls. The private ones there become parts of these.
 final _writtenFunctions = [
+  rememberElement,
+  rememberStore,
   ...nurseryFunctions.keys,
   ...tracingFunctions.keys,
   ...poolFunctions,
@@ -383,9 +385,15 @@ Future<List<Uint8List>> _compileRuntime(
     return _serviceSymbol(own);
   }
 
-  final functions = _lowerRuntime([
-    for (final id in _writtenFunctions) bodies[roots[id]]!,
-  ], symbol);
+  final functions = _lowerRuntime(
+    [for (final id in _writtenFunctions) bodies[roots[id]]!],
+    symbol,
+    {
+      for (final MapEntry(key: id, value: signature)
+          in barrierSignatures.entries)
+        roots[id]!: signature,
+    },
+  );
   final named = {for (final id in bodies.keys) id: _runtimeFunction(id.name)};
   return [
     for (final (i, id) in _writtenFunctions.indexed)
@@ -418,11 +426,15 @@ Future<List<Uint8List>> _compileRuntime(
 List<LirFunction> _lowerRuntime(
   List<MirFunction> bodies,
   String Function(Declaration) symbol,
+  Map<Declaration, CallSignature> signatures,
 ) {
   final collecting = {..._allocating};
   WordOp direct(ValueId _, WordOp op) => switch (op) {
     CallDirect(target: Declaration(name: _prefetch), :final arguments) =>
       Prefetch(arguments.single),
+    CallDirect(:final target, :final arguments)
+        when signatures[target] != null =>
+      CallDirect(target, arguments, signature: signatures[target]!),
     _ => op,
   };
   while (true) {
@@ -433,9 +445,9 @@ List<LirFunction> _lowerRuntime(
               heapCalls: (collecting: collecting, retainingNothing: const {}),
             )
             case final function)
-          function.withBlocks([
+          LirFunction(function.declaration, [
             for (final block in function.blocks) block.replacing(direct),
-          ]),
+          ], signature: signatures[function.declaration] ?? function.signature),
     ];
     final known = collecting.length;
     for (final function in functions) {
