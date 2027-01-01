@@ -189,8 +189,10 @@ dartc symbolize app.debug < trace.txt     # #0 parse (lib/src/parser.dart:42)
 
 `dartc symbolize` puts the lines into a trace, with the functions that became part of
 others, and leaves any other text as it is. Where equal code of several places became
-one, it tells up to three of them. Each build has a file of its own: with that of
-another one it says that some calls are not there, and ends with exit code 1.
+one, it tells up to three of them. Each build has a file of its own, so keep it with
+the program. If the file has no function with that name at the place of a call, it is
+from another build: `dartc symbolize` says so and ends with exit code 1. It cannot
+tell if the functions are the same and only lines differ.
 
 The file is DWARF 5 in ELF for every target, so other tools read it too, as in
 `addr2line -ipfe app.debug 0x1a2b`. They tell one place for each call, and line `?`

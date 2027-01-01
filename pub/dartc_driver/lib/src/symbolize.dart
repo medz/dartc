@@ -10,19 +10,18 @@ final class Symbolizer._(final ByteData _table) {
     if (file.length > 64 && data.getUint32(0) == 0x7f454c46) {
       final sections = data.getUint64(40, .little);
       final last = data.getUint16(60, .little) - 1;
-      (int, int) section(int i) => (
-        data.getUint64(sections + 64 * i + 24, .little),
-        data.getUint64(sections + 64 * i + 32, .little),
-      );
+      int startOf(int i) => data.getUint64(sections + 64 * i + 24, .little);
       // The table of sections ends a file, so this has all of it.
       if (last > 0 && sections == file.length - 64 * (last + 1)) {
         // The writer puts the calls in front of the names of the sections.
-        final (names, _) = section(last);
-        final (start, size) = section(last - 1);
+        final start = startOf(last - 1), names = startOf(last);
         final name =
             names + data.getUint32(sections + 64 * (last - 1), .little);
-        if (name < sections && _textIn(file, name) == callsSection) {
-          return Symbolizer._(ByteData.sublistView(file, start, start + size));
+        if (0 < start &&
+            start < names &&
+            name < sections &&
+            _textIn(file, name) == callsSection) {
+          return Symbolizer._(ByteData.sublistView(file, start, names));
         }
       }
     }

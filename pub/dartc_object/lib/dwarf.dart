@@ -103,7 +103,8 @@ final class _Writer(
   final List<int> _found,
   final List<SourcePlace> _places,
 ) {
-  final _files = <String, int>{};
+  /// The number of each file. The first stands for code without one.
+  final _files = {'': 0};
   final _origins = <String, int>{};
 
   static String _nameOf(SourcePlace place) => place.$1.split(' (').first;
@@ -114,29 +115,31 @@ final class _Writer(
     return _files.putIfAbsent(file, () => _files.length);
   }
 
-  /// The number of the place that is [depth] places around that with [number].
-  int _around(int number, int depth) {
-    for (; number != 0 && depth > 0; depth--) {
-      number = _places[number - 1].$3;
-    }
-    return number;
+  /// The place that is [depth] places around that with [number].
+  SourcePlace _around(int number, int depth) {
+    final place = _places[number - 1];
+    return depth == 0 ? place : _around(place.$3, depth - 1);
   }
 
   /// The line of the place that is [depth] places around [inner], or zero if
   /// another place that the call stands for has a different line in the same
   /// function there.
   int _lineOf(int inner, int depth) {
-    final (name, line, _, _) = _places[_around(inner, depth) - 1];
-    for (var i = depth, at = inner; i >= 0; i--, at = _places[at - 1].$3) {
-      var other = _places[at - 1].$4;
-      for (; other != 0; other = _places[other - 1].$4) {
-        final place = _around(other, i);
-        if (place == 0) continue;
-        final (called, at, _, _) = _places[place - 1];
-        if (called == name && at != line) return 0;
+    final place = _around(inner, depth);
+    return _isUnsure(place, inner, depth) ? 0 : place.$2;
+  }
+
+  bool _isUnsure(SourcePlace place, int number, int depth) {
+    while (number != 0) {
+      final (name, line, around, other) = _places[number - 1];
+      if (depth == 0
+          ? name == place.$1 && line != place.$2
+          : _isUnsure(place, around, depth - 1)) {
+        return true;
       }
+      number = other;
     }
-    return line;
+    return false;
   }
 
   Uint8List info() {
@@ -192,7 +195,7 @@ final class _Writer(
   /// Tells of the functions around [place] that it is in, from the outermost on
   /// and leaving out the first [depth], and how many they are.
   int _inside(ByteWriter out, int at, int place, [int depth = 0]) {
-    final inner = _places[_around(place, depth) - 1];
+    final inner = _around(place, depth);
     if (inner.$3 == 0) return 0;
     final count = _inside(out, at, place, depth + 1) + 1;
     out
@@ -234,7 +237,7 @@ final class _Writer(
       lastLine = line;
     }
 
-    row(0, 1, 0);
+    row(0, 0, 0);
     for (final (i, call) in _calls.indexed) {
       final place = _places[_found[i] - 1];
       row(call, _fileOf(place), _lineOf(_found[i], 0));

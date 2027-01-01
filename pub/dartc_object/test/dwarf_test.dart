@@ -32,6 +32,16 @@ void main() {
     expect(file(10, 20), file(11, 20));
     expect(file(10, 10), isNot(file(11, 11)));
     expect(file(10, 10), isNot(file(10, 20)));
+
+    // The call around another place can stand for several lines too.
+    Uint8List further(int line) => _fileOf([
+      ('inner (a.dart', 5, 2, 3),
+      ('one (a.dart', line, 0, 0),
+      ('two (a.dart', 6, 4, 0),
+      ('one (a.dart', 10, 0, 5),
+      ('one (a.dart', 20, 0, 0),
+    ]);
+    expect(further(10), further(11));
   });
 }
 

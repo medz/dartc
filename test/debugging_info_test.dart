@@ -153,6 +153,22 @@ void main() {
     expect(file.readAsBytesSync().take(4), [0x7f, ...'ELF'.codeUnits]);
   });
 
+  test('the program and its lines do not go to one file', () async {
+    final program = '${work.path}/app', main = source('void main() {}');
+    final same = '${work.path}/./app';
+    final (:code, :output, :errors) = await command([
+      'build',
+      main,
+      '-o',
+      program,
+      '-S',
+      same,
+    ]);
+    expect((code, output), (64, ''));
+    expect(errors, 'The program and its lines need files of their own.\n');
+    expect(File(program).existsSync(), isFalse);
+  });
+
   test('a file that is cut short or another one is refused', () async {
     final file = File('${work.path}/lines'), path = file.path;
     await buildTo('${work.path}/program.exe', source('void main() {}'), [
@@ -161,10 +177,14 @@ void main() {
     ]);
     final bytes = file.readAsBytesSync(), text = utf8.encode('#0 main\n' * 9);
     final headless = Uint8List.fromList(bytes)..fillRange(40, 64, 0);
+    // The calls lie behind the end.
+    final misplaced = Uint8List.fromList(bytes);
+    misplaced[bytes.length - 128 + 24 + 6] = 1;
     for (final bad in [
       Uint8List(0),
       text,
       bytes.sublist(0, 80),
+      misplaced,
       bytes.sublist(0, bytes.length - 1),
       headless,
     ]) {
@@ -245,6 +265,7 @@ void main(List<String> arguments) {
     );
     final run = await runTestProgram(program);
     if (run == null) return;
+    expect(run.exitCode, 1);
     expect(await _symbolized(file, run.stderr), (
       '''
 Unhandled exception:

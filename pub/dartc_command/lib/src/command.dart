@@ -307,6 +307,11 @@ Future<String> _writeExecutable(
   Times? times,
 }) async {
   final compile = options.compile, target = compile.target.label;
+  Uri whole(String path) => Uri.base.resolveUri(Uri.file(path));
+  if (options.debugFile case final file?
+      when whole(file) == whole(options.output)) {
+    throw UsageError('The program and its lines need files of their own.');
+  }
   final demands = AssetDemands(hooks?.supplies ?? options.supplies);
   final image = await buildExecutable(
     options.source,

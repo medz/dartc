@@ -324,9 +324,9 @@ end. All of this is known before the first function is translated, so any other
 program carries no lines at all.
 
 `dartc build -S` writes the lines to a [DWARF file](pub/dartc_object/lib/dwarf.dart)
-instead. There they are only noted: the code is the same, byte for byte, and where
-equal code becomes one, its calls have the lines of all its places. DWARF can only
-tell one of them, so a section of its own has the rest, for
+instead. There they are only noted: they change no code, and where equal code becomes
+one, its calls have the lines of all its places. DWARF can only tell one of them, so
+a section of its own has the rest, for
 [`dartc symbolize`](pub/dartc_driver/lib/src/symbolize.dart). Traces tell how far each
 call is from the start of the code, and the file counts from there too, so it does not
 matter how a system lays out or loads the program.
