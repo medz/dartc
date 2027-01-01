@@ -140,11 +140,12 @@ extension on _Builder {
 
   /// Reads source of [inner] while [run] does.
   T _within<T>(_Scope inner, T Function() run) {
-    final outer = (routine, scope, declaring, _source, _tested);
+    final outer = (routine, scope, declaring, _source, _tested, _around);
     scope = inner;
     _source = null;
     _tested = null;
     if (inner is _Routine) {
+      if (inner.element != declaring) _around = _begins;
       routine = inner;
       declaring = inner.element;
     }
@@ -156,6 +157,7 @@ extension on _Builder {
       declaring = outer.$3;
       _source = outer.$4;
       _tested = outer.$5;
+      _around = outer.$6;
     }
   }
 
@@ -263,7 +265,8 @@ extension on _Builder {
       final init = field.initializer;
       if (field.isStatic || field.isLate || init.isNone) continue;
       closures.plan(field);
-      final outer = (declaring, _source, _tested);
+      final outer = (declaring, _source, _tested, _around);
+      _around = _begins;
       declaring = field;
       _source = field.source;
       _tested = null;
@@ -271,6 +274,7 @@ extension on _Builder {
       declaring = outer.$1;
       _source = outer.$2;
       _tested = outer.$3;
+      _around = outer.$4;
     }
   }
 

@@ -10,6 +10,10 @@ final class ConstructorElement(
 ) extends DeclaredFunction {
   bool get _isDeclared => !id.isNone;
 
+  /// A class without constructors stands for the one that it has.
+  @override
+  DeclarationId get place => _isDeclared ? id : enclosingElement.id;
+
   @override
   late final String name = model.text(_name);
   @override

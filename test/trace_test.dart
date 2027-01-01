@@ -9,7 +9,13 @@ import 'support/compile.dart';
 
 void main() {
   late Directory work;
-  setUp(() => work = Directory.systemTemp.createTempSync('dartc-trace-'));
+  setUp(
+    () => work = Directory(
+      Directory.systemTemp
+          .createTempSync('dartc-trace-')
+          .resolveSymbolicLinksSync(),
+    ),
+  );
   tearDown(() => work.deleteSync(recursive: true));
 
   String source(String text) =>
@@ -209,10 +215,92 @@ void main() {
 ''');
     final run = await runTestProgram(await build(main, tracesErrors: true));
     if (run == null) return;
+    expect((run.exitCode, run.stderr), (0, ''));
     expect(
       run.stdout,
       '#0 fail (${other.absolute.uri}:1)\n'
       '#1 main (${File(main).absolute.uri}:4)\n\n',
+    );
+  }, tags: 'native');
+
+  test('each line is told with the source that has it', () async {
+    File('${work.path}/a.dart').writeAsStringSync('''
+class A {
+  final int value = fail();
+}
+
+int fail() => throw 'none';
+int dig(int n) => n == 0 ? fail() : dig(n - 1) + 1;
+''');
+    File('${work.path}/b.dart').writeAsStringSync('''
+import 'a.dart';
+
+
+
+int fail() => throw 'none';
+int dig(int n) => n == 0 ? fail() : dig(n - 1) + 1;
+''');
+    final main = source('''
+import 'a.dart' as a;
+import 'b.dart' as b;
+
+class B extends a.A {
+  final int other;
+  B(this.other);
+}
+
+abstract class Digs {
+  int go(int n);
+}
+
+final class First implements Digs {
+  int go(int n) => b.dig(n);
+}
+
+final class Second implements Digs {
+  int go(int n) =>
+      b.dig(n);
+}
+
+void tell(Object? Function() run) {
+  try {
+    run();
+  } catch (_, trace) {
+    print(trace);
+  }
+}
+
+void main(List<String> arguments) {
+  final n = arguments.length;
+  tell(() => B(n));
+  tell(() => a.dig(n));
+  tell(() => b.dig(n));
+  for (final digs in [First(), Second()]) {
+    tell(() => digs.go(n));
+  }
+}
+''');
+    final traces = await tracesOf(main);
+    if (traces == null) return;
+    String told(String calls, int line) =>
+        '$calls'
+        '#${calls.split('\n').length - 1} main.<anonymous closure> (main.dart:$line)\n'
+        '#${calls.split('\n').length} tell (main.dart:24)\n'
+        '#${calls.split('\n').length + 1} main (main.dart:$line)\n\n';
+    String dug(String file) => '#0 fail ($file:5)\n#1 dig ($file:6)\n';
+    expect(
+      traces,
+      told(
+            '#0 fail (a.dart:5)\n'
+            '#1 A.value (a.dart:2)\n'
+            '#2 A.new (a.dart:1)\n'
+            '#3 B.new (main.dart:6)\n',
+            32,
+          ) +
+          told(dug('a.dart'), 33) +
+          told(dug('b.dart'), 34) +
+          told('${dug('b.dart')}#2 First.go (main.dart:14)\n', 36) +
+          told('${dug('b.dart')}#2 Second.go (main.dart:19)\n', 36),
     );
   }, tags: 'native');
 
@@ -233,6 +321,7 @@ void main(List<String> arguments) {
     expect((built.code, built.errors), (0, ''));
     final run = await runTestProgram(program);
     if (run == null) return;
+    expect((run.exitCode, run.stderr), (0, ''));
     expect(run.stdout, startsWith('#0 dig\n#1 dig\n'));
   }, tags: 'native');
 }

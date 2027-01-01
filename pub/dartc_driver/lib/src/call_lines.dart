@@ -32,14 +32,14 @@ extension on _FunctionLabels {
       return known[frame] ??= (frames..add(frame)).length;
     }
 
-    int framesOf(SourceLine line, String outermost) => switch (line.within) {
-      null => frame(outermost, line.line, 0),
-      final within => frame(
-        declared[line.function] ?? '',
-        line.line,
-        framesOf(within, outermost),
-      ),
-    };
+    int framesOf(SourceLine line, String outermost) => frame(
+      line.function == null ? outermost : declared[line.function] ?? '',
+      line.line,
+      switch (line.within) {
+        null => 0,
+        final within => framesOf(within, outermost),
+      },
+    );
 
     void add(int at, int frame) {
       if (frame == 0) return;

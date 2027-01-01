@@ -132,10 +132,26 @@ extension on _Builder {
   }
 }
 
-/// What a trace with lines tells of a call of [element]: its name and the source
-/// that has it, which lack the line and a parenthesis, or nothing where it leaves
+/// The elements that have calls with lines.
+final class _Lined() {
+  final _names = <Element, Declaration>{};
+
+  /// What a trace tells of each, by what names it in a [SourceLine]. That is the
+  /// same whatever types a function is built for.
+  final frames = <Declaration, String>{};
+
+  Declaration nameOf(Element element, Source source) {
+    if (_names[element] case final name?) return name;
+    final name = Declaration(library: 'dartc:read', name: '${_names.length}');
+    frames[name] = _frame(element, source);
+    return _names[element] = name;
+  }
+}
+
+/// What a trace with lines tells of a call in [element]: its name and its
+/// [source], which lack the line and a parenthesis, or nothing where it leaves
 /// the call out.
-String _frame(ExecutableElement element) {
+String _frame(Element element, Source source) {
   if ('${element.library.uri}' == 'dart:async') {
     switch (element.name) {
       // What only starts an `async` body.
@@ -148,7 +164,7 @@ String _frame(ExecutableElement element) {
   final name = _label(element);
   if (name.isEmpty) return name;
   // A part is a source of its own.
-  return '$name (${element.source.file.uri}';
+  return '$name (${source.file.uri}';
 }
 
 /// How a stack trace names [element], or nothing for what records the trace.

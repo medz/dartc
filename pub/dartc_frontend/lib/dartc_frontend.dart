@@ -221,7 +221,7 @@ final class LibraryMir(
   /// The variable of each deferred import, by its prefix.
   final _imports = <_Prefix, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
-  final declarations = <Declaration, ExecutableElement>{};
+  final declarations = <Declaration, ExecutableElement>{}, _lined = _Lined();
 
   /// What [entry] reaches.
   MirProgram command() {

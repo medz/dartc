@@ -15,8 +15,6 @@ Map<Declaration, MirFunction> uniteEqual(
   final united = {...bodies};
   final forms = _FirstOfForm((id) => united[id], home);
   final equals = <Declaration, Declaration>{};
-  // The line of the call of each function that only passes its call on.
-  final passing = <Declaration, SourceLine>{};
   // On a cycle a caller comes before what it calls, which can become another.
   Declaration name(Declaration id) {
     var last = id;
@@ -26,17 +24,12 @@ Map<Declaration, MirFunction> uniteEqual(
     return last;
   }
 
-  SourceLine? through(StaticCall call) => passing.isEmpty
-      ? call.line
-      : _through(call.target, name(call.target), call.line, equals, passing);
-
   for (final id in order) {
-    final body = united[id] = _calling(united[id]!, name, through);
+    final body = united[id] = _calling(united[id]!, name);
     if (kept.contains(id)) continue;
     final next = _passedOn(body);
     if (next != null && bodies.containsKey(next) && home(next) == home(id)) {
       equals[id] = next;
-      if (_passedLine(body) case final line?) passing[id] = line;
       continue;
     }
     final first = forms.of(body);
@@ -48,7 +41,7 @@ Map<Declaration, MirFunction> uniteEqual(
   while (pending.isNotEmpty) {
     final id = pending.removeLast(), body = united[id];
     if (body == null || !reached.add(id)) continue;
-    pending.addAll((united[id] = _calling(body, name, through)).callees);
+    pending.addAll((united[id] = _calling(body, name)).callees);
   }
   return {
     for (final id in bodies.keys)
@@ -56,43 +49,18 @@ Map<Declaration, MirFunction> uniteEqual(
   };
 }
 
-/// [body] with the function that [name] gives for each one it names, and the
-/// line that [through] gives for each call of one.
+/// [body] with the function that [name] gives for each one it names.
 MirFunction _calling(
   MirFunction body,
-  Declaration Function(Declaration) name, [
-  SourceLine? Function(StaticCall)? through,
-]) => body.callees.any((id) => name(id) != id)
+  Declaration Function(Declaration) name,
+) => body.callees.any((id) => name(id) != id)
     ? body.withBlocks([
         for (final b in body.blocks)
-          b.names ? b.replacing((_, op) => _naming(op, name, through)) : b,
+          b.names ? b.replacing((_, op) => _naming(op, name)) : b,
       ])
     : body;
 
-/// The line of a call of [target] once it goes to [to], which [equals] leads to
-/// from there. The functions that only passed it on are still in its trace.
-SourceLine? _through(
-  Declaration target,
-  Declaration to,
-  SourceLine? line,
-  Map<Declaration, Declaration> equals,
-  Map<Declaration, SourceLine> passing,
-) {
-  for (var id = target; id != to; id = equals[id]!) {
-    if (passing[id] case final inner?) line = inner.movedInto(id, line);
-  }
-  return line;
-}
-
-/// The line of the call in a body that [_passedOn] names a function for.
-SourceLine? _passedLine(MirFunction body) =>
-    body.blocks.first.definitions.single.$2.sourceLine;
-
-MirOp _naming(
-  MirOp op,
-  Declaration Function(Declaration) name, [
-  SourceLine? Function(StaticCall)? through,
-]) => switch (op) {
+MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
   _ when op.callees.every((id) => name(id) == id) => op,
   StaticCall o => StaticCall(
     name(o.target),
@@ -101,7 +69,7 @@ MirOp _naming(
     writes: o.writes,
     classTag: o.classTag,
     fails: o.fails,
-    line: through == null ? o.line : through(o),
+    line: o.line,
   ),
   FunctionReference(:final target) => FunctionReference(name(target)),
   SelectedFunction(:final index, :final table) => SelectedFunction(
@@ -136,7 +104,13 @@ Declaration? _passedOn(MirFunction body) => switch (body.blocks) {
       definitions: [
         (
           final id,
-          StaticCall(:final target, :final arguments, :final signature),
+          // A trace tells of the function that has a call with a line.
+          StaticCall(
+            :final target,
+            :final arguments,
+            :final signature,
+            line: null,
+          ),
         ),
       ],
       end: Return(:final value),

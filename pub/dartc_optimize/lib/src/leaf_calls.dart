@@ -36,11 +36,9 @@ final class LeafInliner(
 }) {
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
-  /// The first function of each form, what others of that form became, and the
-  /// line of the call of each that only passes its call on.
+  /// The first function of each form, and what others of that form became.
   late final _forms = _FirstOfForm(bodyOf, _home);
   final _equals = <Declaration, Declaration>{};
-  final _passing = <Declaration, SourceLine>{};
 
   /// Functions that nothing calls any longer. They are most of a large program,
   /// and an equal function can still bring one back.
@@ -134,9 +132,7 @@ final class LeafInliner(
           writes: _writes[target],
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
-          line: _passing.isEmpty
-              ? line
-              : _through(target, _firstOf(target), line, _equals, _passing),
+          line: line,
         ),
       Invoke call when only.containsKey(call.function) => named(
         call.calling(only[call.function]!),
@@ -199,8 +195,6 @@ final class LeafInliner(
       // If the first body was unused, it inherits the calls of its equal.
       final shared = _knownToAll(bodyOf(first)!, body);
       if (_install(shared) == null) return;
-    } else if (_passedLine(body) case final line?) {
-      _passing[id] = line;
     }
     for (final target in _calls(body)) {
       uses[target] = uses[target]! - 1;

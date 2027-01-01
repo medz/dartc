@@ -33,7 +33,10 @@ extension on LibraryMir {
               base: _namesBase,
               names: {
                 for (final MapEntry(:key, :value) in declarations.entries)
-                  key: tracesErrors ? _frame(value) : _label(value),
+                  key: tracesErrors
+                      ? _frame(value, value.source)
+                      : _label(value),
+                ..._lined.frames,
               },
             )
           : null,

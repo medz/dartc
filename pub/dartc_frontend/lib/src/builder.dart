@@ -156,7 +156,10 @@ final class _Builder(
   var _leftOut = false;
 
   /// The line that the last call got, which the next one often has too.
-  var _line = const SourceLine(0);
+  SourceLine? _line;
+
+  /// The line around what is read, if that has become part of this function.
+  SourceLine? _around;
 
   /// Adds [operation], a call or a wait, with the line of what is read if a
   /// stack trace tells that. It is the line of the node's own token, such as the
@@ -167,13 +170,34 @@ final class _Builder(
   MirOp _withLine(FunctionOp operation) {
     if (_leftOut) return operation.atLine(const SourceLine(-1));
     final at = site;
-    if (at == null) return operation;
-    final (line, _) = model.lineOf(
-      at.source.file,
-      at.source.tree.start(at.node),
-    );
-    if (_line.line != line) _line = SourceLine(line);
-    return operation.atLine(_line);
+    return at == null
+        ? operation
+        : operation.atLine(_lineAt(at.source, at.source.tree.start(at.node)));
+  }
+
+  /// The line of [offset] in [source], where [declaring] is.
+  SourceLine _lineAt(Source source, int offset) {
+    final (line, _) = model.lineOf(source.file, offset);
+    final function = sources._lined.nameOf(declaring, source);
+    if (_line case final last?
+        when last.line == line &&
+            last.function == function &&
+            identical(last.within, _around)) {
+      return last;
+    }
+    return _line = SourceLine(line, function: function, within: _around);
+  }
+
+  /// Where something begins that has become part of what [declaring] does.
+  SourceLine? get _begins {
+    if (!sources.tracesErrors) return null;
+    if (declaring case final ConstructorElement c) {
+      return _lineAt(c.source, c.offset);
+    }
+    final at = site;
+    return at == null
+        ? null
+        : _lineAt(at.source, at.source.tree.start(at.node));
   }
 
   MirFunction build(Declaration declaration, List<_Kind> types) {
