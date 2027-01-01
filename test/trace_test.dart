@@ -223,6 +223,60 @@ void main() {
     );
   }, tags: 'native');
 
+  test('the body of a constructor keeps those around it', () async {
+    final main = source('''
+class A {
+  A(int n) {
+    print(StackTrace.current);
+  }
+}
+class B extends A {
+  B(super.n) : super();
+}
+class C extends A {
+  C(int n)
+    :
+      super(n * n + 1) {
+    print(StackTrace.current);
+  }
+  C.to(int n)
+    :
+      this(n * n + 2);
+}
+void main(List<String> arguments) {
+  final n = arguments.length;
+  B(n);
+  C(n);
+  C.to(n);
+}
+''');
+    final traces = await tracesOf(main);
+    if (traces == null) return;
+    expect(
+      traces,
+      '#0 A.new (main.dart:3)\n'
+      '#1 B.new (main.dart:7)\n'
+      '#2 main (main.dart:21)\n'
+      '\n'
+      '#0 A.new (main.dart:3)\n'
+      '#1 C.new (main.dart:12)\n'
+      '#2 main (main.dart:22)\n'
+      '\n'
+      '#0 C.new (main.dart:13)\n'
+      '#1 main (main.dart:22)\n'
+      '\n'
+      '#0 A.new (main.dart:3)\n'
+      '#1 C.new (main.dart:12)\n'
+      '#2 C.to (main.dart:17)\n'
+      '#3 main (main.dart:23)\n'
+      '\n'
+      '#0 C.new (main.dart:13)\n'
+      '#1 C.to (main.dart:17)\n'
+      '#2 main (main.dart:23)\n'
+      '\n',
+    );
+  }, tags: 'native');
+
   test('each line is told with the source that has it', () async {
     File('${work.path}/a.dart').writeAsStringSync('''
 class A {

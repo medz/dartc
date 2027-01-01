@@ -151,9 +151,8 @@ final class _Builder(
   OpenBlock _block([int parameters = 0]) => block(parameters);
   ValueId _define(MirOp operation) => add(operation);
 
-  /// Whether the calls that are built are left out of traces together with the
-  /// function that has them.
-  var _leftOut = false;
+  /// The line of each call that is built, if that is not where its node is.
+  SourceLine? _told;
 
   /// The line that the last call got, which the next one often has too.
   SourceLine? _line;
@@ -168,7 +167,7 @@ final class _Builder(
       _define(sources.tracesErrors ? _withLine(operation) : operation);
 
   MirOp _withLine(FunctionOp operation) {
-    if (_leftOut) return operation.atLine(const SourceLine(-1));
+    if (_told case final line?) return operation.atLine(line);
     final at = site;
     return at == null
         ? operation
