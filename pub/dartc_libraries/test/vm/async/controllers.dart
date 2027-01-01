@@ -381,6 +381,27 @@ void _subscriptions() {
     );
   });
 
+  test('an error does not come after a second cancellation', () {
+    for (final isCanceled in [false, true]) {
+      expect(
+        run((log) {
+          final controller = StreamController<int>(
+            onCancel: () => Future<void>.delayed(Duration(milliseconds: 1)),
+          );
+          final subscription = controller.stream.listen(
+            log,
+            onError: log,
+            cancelOnError: true,
+          );
+          controller.addError('x');
+          if (!isCanceled) return;
+          Timer.run(() => subscription.cancel().then((_) => log('canceled')));
+        }),
+        [isCanceled ? 'canceled' : 'x'],
+      );
+    }
+  });
+
   test('asFuture ends with the done event or an error', () {
     expect(result(() => Stream.value(1).listen(null).asFuture<int>(5)), 5);
     expect(result(() => Stream<int>.error('x').listen(null).asFuture<int>(5)), [

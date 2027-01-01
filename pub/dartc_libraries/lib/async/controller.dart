@@ -152,7 +152,7 @@ abstract base class _ControllerBase<T>()
     with _Hub<T>
     implements StreamController<T> {
   /// What [done] gives, once somebody has asked. So it is of a zone that waits
-  /// for it, as that of this may run nothing meanwhile.
+  /// for it, as the one that made this may run nothing meanwhile.
   _Future<void>? _done;
 
   /// The stream that [addStream] adds.
@@ -170,8 +170,7 @@ abstract base class _ControllerBase<T>()
   /// A cancellation ends the events, whatever [onCancel] still does. It can wait
   /// for this itself.
   @override
-  Future<void> get done =>
-      _done ??= _isAbandoned ? _Future.ended() : _Future<void>();
+  Future<void> get done => _done ??= _isAbandoned ? _nothing : _Future<void>();
 
   /// Whether nobody will ever get an event of this controller.
   bool get _isAbandoned;
@@ -202,6 +201,8 @@ abstract base class _ControllerBase<T>()
     if (isClosed) return done;
     if (_added != null) _checkOpen();
     isClosed = true;
+    // The event can end this at once, and then nobody waits for listeners.
+    if (isBroadcast) _done ??= _Future<void>();
     _send(_Event(.done, null, null));
     return done;
   }
@@ -209,25 +210,15 @@ abstract base class _ControllerBase<T>()
   @override
   Future addStream(Stream<T> source, {bool? cancelOnError}) {
     _checkOpen();
-    if (_isAbandoned) return _Future<void>.ended();
+    if (_isAbandoned) return _Future<void>.valued(null);
     final added = _added = _AddedStream(this);
     added._start(source, cancelOnError ?? false);
     return added._finished;
   }
 
   void _finishDone() {
-    final done = _done ??= _Future.ended();
-    if (!done._isSettled) done._settle(null, later: true);
-  }
-
-  /// Gives what there is to wait for, which no zone can hold up once it is over.
-  Future<void>? _runOnCancel() {
-    final callback = onCancel;
-    if (callback == null) return null;
-    final result = Future<void>.sync(callback);
-    return result is _Future<void> && result._state == _hasValue
-        ? _Future.ended(result._value)
-        : result;
+    final done = _done;
+    if (done != null && !done._isSettled) done._settle(null, later: true);
   }
 }
 
@@ -257,7 +248,7 @@ final class _AddedStream<T>(final _ControllerBase<T> _controller) {
   /// An error of this belongs to who cancels.
   Future<void> _cancel() {
     _controller._added = null;
-    return _finishing(_subscription.cancel(), _finish);
+    return _subscription.cancel().whenComplete(_finish);
   }
 }
 
@@ -340,16 +331,26 @@ base class _Controller<T>(
   @override
   Future<void>? _cancel(_HubSubscription<T> subscription) {
     _subscription = null;
-    final added = _added?._cancel();
-    final own = _runOnCancel();
-    final all = added == null || own != null && _isDone(added)
-        ? own
-        : own == null || _isDone(own)
+    final added = _added?._cancel(), callback = onCancel;
+    final canceled = callback == null
         ? added
-        : added.whenComplete(() => own);
-    if (all != null) return _finishing(all, _finishDone);
+        : added == null
+        ? _canceledBy(callback)
+        : added.whenComplete(callback);
+    if (canceled != null) return canceled.whenComplete(_finishDone);
     _finishDone();
     return null;
+  }
+
+  /// Runs [callback], and gives the future to wait for if there is one.
+  Future<void>? _canceledBy(FutureOr<void> Function() callback) {
+    try {
+      final Object? result = callback() as Object?;
+      return result is Future<void> ? result : null;
+    } catch (error, stackTrace) {
+      return _Future<void>()
+        .._failLater(_intercept(Zone._current, error, stackTrace));
+    }
   }
 }
 

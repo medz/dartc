@@ -252,8 +252,12 @@ base class _Subscription<T>(
       _isOver = true;
       _dropEvents();
       _canceled = _cancelSource();
+    } else {
+      // The event that canceled this can still wait to be delivered.
+      _onDone = null;
+      _onError = _ignore;
     }
-    return _canceled ?? _Future.ended();
+    return _canceled ?? _nothing;
   }
 
   @override
@@ -267,16 +271,7 @@ base class _Subscription<T>(
   }
 }
 
-/// Whether [future] has a value, so that what waits for it can go on at once.
-bool _isDone(Future<void> future) =>
-    future is _Future<void> && future._state == _hasValue;
-
-/// Runs [finish] after [canceled], whose error belongs to who gets the result.
-Future<void> _finishing(Future<void> canceled, void Function() finish) {
-  if (!_isDone(canceled)) return canceled.whenComplete(finish);
-  finish();
-  return canceled;
-}
+void _ignore(Object error, StackTrace stackTrace) {}
 
 /// Cancels [subscription] and calls [callback] once its source is done with
 /// that. Nobody else gets the error of a source that fails to end.
@@ -285,7 +280,7 @@ void _afterCancel(
   void Function() callback,
 ) {
   final canceled = subscription.cancel();
-  if (_isDone(canceled)) return callback();
+  if (identical(canceled, _nothing)) return callback();
   final zone = Zone._current;
   _watch<void>(canceled, (_) => callback(), (error) {
     callback();
