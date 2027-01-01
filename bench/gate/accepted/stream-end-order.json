@@ -1,0 +1,7 @@
+{
+  "why": "A stream runs onCancel after the stream that it adds has ended, and a second cancellation drops the event that waits for the first.",
+  "bytes": {
+    "dartc": 184,
+    "medium": 40
+  }
+}

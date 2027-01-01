@@ -84,17 +84,17 @@ base class _BroadcastController<T>(
       for (final other in _subscriptions)
         if (!identical(other, subscription)) other,
     ];
-    return _subscriptions.isEmpty && !_isSending ? _leave() : null;
+    if (_subscriptions.isEmpty && !_isSending) _leave();
+    return null;
   }
 
   /// Tells that nobody listens any more, once an event has reached everyone.
-  Future<void>? _leave() {
-    final wasListenedTo = _isListenedTo;
-    // The callback itself can close this or listen again.
-    _isListenedTo = false;
-    final canceled = wasListenedTo ? _runOnCancel() : null;
+  void _leave() {
     if (isClosed) _finishDone();
-    return canceled;
+    if (!_isListenedTo) return;
+    // The callback itself can listen again.
+    _isListenedTo = false;
+    _callBack(onCancel);
   }
 }
 

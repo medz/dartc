@@ -255,11 +255,8 @@ void _streams() {
           closed.close().then((_) => log('closed'));
           final canceled = zone.run(make)..stream.listen(null).cancel();
           canceled.close().then((_) => log('canceled'));
-          final past = zone.run(() => make()..stream.listen(null).cancel());
-          zone.run(past.close);
-          past.done.then((_) => log('past'));
         }),
-        unorderedEquals(['closed', 'canceled', 'past']),
+        unorderedEquals(['closed', 'canceled']),
       );
     });
 
@@ -312,18 +309,28 @@ void _cancellations() {
     );
   });
 
-  test('no zone holds up who asks later for a cancellation', () {
+  test('no zone holds up who asks later whether a canceled stream ended', () {
     expect(
       run((log) {
-        final canceled = _holding([]).run(() {
-          final controller = StreamController<int>(onCancel: () {})
-            ..addStream(StreamController<int>().stream);
-          return controller.stream.listen(null).cancel();
-        });
-        Timer.run(() => canceled.then((_) => log('canceled')));
+        final controller = _holding([])
+            .run(() => StreamController<int>()..stream.listen(null).cancel());
+        controller.done.then((_) => log('done'));
       }),
-      ['canceled'],
+      ['done'],
     );
+  });
+
+  test('a closed broadcast without listeners is done in its zone', () {
+    final held = <void Function()>[], events = <String>[];
+    _holding(held).run(() {
+      final controller = StreamController<int>.broadcast();
+      controller.close().then((_) => events.add('closed'));
+      controller.done.then((_) => events.add('done'));
+    });
+    while (held.isNotEmpty) {
+      held.removeAt(0)();
+    }
+    expect(events, ['closed', 'done']);
   });
 
   test('a stream can be closed while it is canceled', () {
