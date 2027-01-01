@@ -40,7 +40,11 @@ extension on _Builder {
       'hostEnd' ||
       'imageEnd' ||
       'traceCode' ||
-      'traceOwner' => _integer(_define(FunctionReference(id))),
+      'traceOwner' ||
+      'signalStack' ||
+      'exhaustedText' ||
+      'exhaustedCode' ||
+      'isolateExhaustedCode' => _integer(_define(FunctionReference(id))),
       _ => _calling(id, args, _declared(target.returnType)!),
     };
   }

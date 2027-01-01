@@ -127,7 +127,6 @@ final isolateCalls = {
 List<LirFunction> isolateServices(
   IsolateLayout layout, {
   LibraryIsolates? library,
-  required SignalHost signals,
   required bool watches,
   required bool resources,
 
@@ -139,7 +138,6 @@ List<LirFunction> isolateServices(
   final threads = _IsolateThreads(
     layout,
     library: library,
-    signals: signals,
     watches: watches,
     resources: resources,
     symbol: symbol,
@@ -147,15 +145,12 @@ List<LirFunction> isolateServices(
   return [
     if (library?.startsWorkers ?? true) threads._main(),
     if (ends) threads._finish(),
-    if (watches && layout.host != .windows) threads._release(),
-    if (watches) threads._exhausted(),
   ];
 }
 
 final class _IsolateThreads(
   final IsolateLayout layout, {
   required final LibraryIsolates? library,
-  required final SignalHost signals,
   required final bool watches,
 
   /// Whether objects hold resources of C, which end with their isolate.
@@ -175,9 +170,8 @@ final class _IsolateThreads(
       ..write(block, isolateStackBase, b.add(FrameAddress()));
     if (library != null) _enterWorker(b, block);
     // The first isolate has set the handlers.
-    if (watches && layout.host == .windows) b.call(watchStack, []);
-    if (watches && layout.host != .windows) {
-      _setSignalStack(b, signals, b.data(signalStack));
+    if (watches) {
+      b.call(layout.host == .windows ? watchStack : _watchThread, []);
     }
     b
       ..add(
@@ -193,36 +187,6 @@ final class _IsolateThreads(
     final f = WordBuilder(endIsolate), b = f.block();
     if (resources) b.call(closeResourcesAtExit, []);
     b.end = Return(b.call(_leaving, []));
-    return f.finish();
-  }
-
-  /// The thread answers no signal on the stack that goes.
-  LirFunction _release() {
-    final f = WordBuilder(_releaseIsolate), b = f.block();
-    final stack = b.add(StackSpace(24)), zero = b.number(0);
-    final disabled = b.number(signals.linux ? 2 : 4);
-    b
-      ..write(stack, 0, zero)
-      ..write(stack, 8, signals.linux ? disabled : zero)
-      ..write(stack, 16, signals.linux ? zero : disabled)
-      ..call(_alternateStack, [stack, zero])
-      ..end = Return(b.call(_leaveIsolate, []));
-    return f.finish();
-  }
-
-  /// Runs at the start of the exhausted stack, all frames of which are gone.
-  /// What they were about to change can be in any state, so nothing of the heap
-  /// is used again.
-  LirFunction _exhausted() {
-    final f = WordBuilder(isolateExhausted), b = f.block();
-    final block = b.data(isolateState);
-    b
-      ..add(
-        CallAddress(b.read(block, isolateAbandon), [
-          b.read(block, isolateMailbox),
-        ]),
-      )
-      ..end = Return(b.call(_leaving, []));
     return f.finish();
   }
 }

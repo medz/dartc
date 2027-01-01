@@ -25,6 +25,7 @@ part 'isolates.dart';
 part 'libraries.dart';
 part 'marking.dart';
 part 'nursery.dart';
+part 'overflow.dart';
 part 'program_threads.dart';
 part 'refill.dart';
 part 'settling.dart';

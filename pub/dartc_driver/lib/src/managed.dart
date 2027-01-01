@@ -368,7 +368,6 @@ void _addIsolates(
   if (isolates != null) {
     final services = isolateServices(
       isolates,
-      signals: _signalHost(target),
       library: library,
       watches: watches,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),

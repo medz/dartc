@@ -15,19 +15,13 @@ List<LirFunction> _helpers(
   GeneralTags? general,
   IsolateLayout? isolates,
 }) => [
-  if (called.contains(_serviceSymbol(watchStack)))
-    ...target.kernel == .windows
-        ? windowsStackServices(
-            _serviceSymbol,
-            isolates: isolates != null,
-            heap: _hasHeap(called),
-            arm64: target.architecture == .arm64,
-          )
-        : stackServices(
-            _signalHost(target),
-            symbol: _serviceSymbol,
-            isolates: isolates,
-          ),
+  if (target.kernel == .windows && called.contains(_serviceSymbol(watchStack)))
+    ...windowsStackServices(
+      _serviceSymbol,
+      isolates: isolates != null,
+      heap: _hasHeap(called),
+      arm64: target.architecture == .arm64,
+    ),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(host: hostOf(target)),
@@ -52,11 +46,6 @@ List<LirFunction> _helpers(
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(hostOf(target)),
 ];
-
-SignalHost _signalHost(Target target) => signalHost(
-  linux: target.kernel == .linux,
-  arm64: target.architecture == .arm64,
-);
 
 enum _Arguments() {
   direct,
@@ -427,6 +416,10 @@ NativeObject _linkable(
     zeroFill: {
       ...image.zeroFill,
       ..._runtimeStorage(called),
+      if (isolates == null &&
+          target.kernel != .windows &&
+          called.contains(_serviceSymbol(watchStack)))
+        signalStack: signalStackBytes,
       if (backed == null && isolates == null && bindings.length > 0)
         bindingData: bindings.length,
       ...assets.storage,
