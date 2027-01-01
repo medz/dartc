@@ -44,6 +44,8 @@ const _failures = {
   '(int, {int \$1}) a = b;': 11,
   '(int, {int _b}) a = b;': 11,
   'var a = b is c is d;': 15,
+  'var a = b as c<(@d<> e,)>;': 16,
+  'var a = b as c<Function<@d<> e>()>;': 23,
   'class A { b() => super; }': 17,
   'class A { b() => 1 + super; }': 21,
   'f() { switch (a) { default: case 1: } }': 28,
@@ -132,6 +134,9 @@ void main() {
       'a ? [b] : c;': '⟨s ⟨e a ? [ b ] : c ⟩ ⟩',
       'a ? b?[c] : d;': '⟨s ⟨e a ? b ? [ c ] : d ⟩ ⟩',
       'a is b ? c : d;': '⟨s ⟨e ⟨e a is ⟨t b ⟩ ⟩ ? c : d ⟩ ⟩',
+      'a as b < c && d > e;':
+          '⟨s ⟨e ⟨e ⟨e a as ⟨t b ⟩ ⟩ < c ⟩ && ⟨e d > e ⟩ ⟩ ⟩',
+      'a as b<c> == d;': '⟨s ⟨e ⟨e a as ⟨t b < ⟨t c ⟩ > ⟩ ⟩ == d ⟩ ⟩',
       'a as b? ?? c;': '⟨s ⟨e ⟨e a as ⟨t b ? ⟩ ⟩ ?? c ⟩ ⟩',
       'f(a<b, c>(d));': '⟨s f ( a < ⟨t b ⟩ ⟨t c ⟩ > ( d ) ) ⟩',
       'f(a < b, c > d);': '⟨s f ( ⟨e a < b ⟩ ⟨e c > d ⟩ ) ⟩',

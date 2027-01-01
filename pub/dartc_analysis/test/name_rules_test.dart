@@ -118,6 +118,7 @@ extension Numbers on int {
   int get twice => this * 2;
   static int one() => 1;
   String toString() => ''; //! 'toString' is a member of every object
+  int hash() => 1;
 }
 int twice() => Numbers(1).twice;
 int text() => Numbers('').twice; //! expected int, found String
