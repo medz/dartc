@@ -115,6 +115,10 @@ final class Earlier() {
   final _reading = analysis.Reading();
   final _digests = Map<Tree, String>.identity();
 
+  /// What each library was read from, and those that had no errors then.
+  var _trees = <Uri, List<Tree>>{};
+  final _clean = <Uri>{};
+
   /// The files that the program was read from, or would have been if they were
   /// there. Those of the language are not among them.
   Set<String> paths = const {};
@@ -163,6 +167,63 @@ final class _Loader(
     }
   }
 
+  /// The libraries whose errors can be others than before: those that changed,
+  /// and all that see another declaration. Any other one had none.
+  Set<analysis.Library> _unsure(List<analysis.Library> libraries) {
+    final Earlier(_trees: before, _clean: clean) = _earlier;
+    final now = {
+      for (final l in libraries) l.uri: [for (final f in l.files) f.tree],
+    };
+    final unsure = <analysis.Library>{}, next = <analysis.Library>[];
+    for (final library in libraries) {
+      final old = before[library.uri], own = now[library.uri]!;
+      final isSame =
+          old != null &&
+          old.length == own.length &&
+          [for (final (i, t) in own.indexed) identical(t, old[i])].every(
+            (same) => same,
+          );
+      if (isSame && clean.contains(library.uri)) continue;
+      unsure.add(library);
+      if (!isSame && !_looksSame(old, own)) next.add(library);
+    }
+    final users = <analysis.Library, List<analysis.Library>>{};
+    if (next.isNotEmpty) {
+      for (final library in libraries) {
+        for (final used in [...library.imports, ...library.exports]) {
+          (users[used.library] ??= []).add(library);
+        }
+      }
+    }
+    final seen = {...next};
+    while (next.isNotEmpty) {
+      for (final user in users[next.removeLast()] ?? const <analysis.Library>[]) {
+        if (!seen.add(user)) continue;
+        unsure.add(user);
+        next.add(user);
+      }
+    }
+    // Those without errors come back.
+    for (final library in unsure) {
+      clean.remove(library.uri);
+    }
+    _earlier._trees = now;
+    return unsure;
+  }
+
+  static bool _looksSame(List<Tree>? before, List<Tree> now) {
+    if (before == null || before.length != now.length) return false;
+    for (final (i, tree) in now.indexed) {
+      if (identical(tree, before[i])) continue;
+      final a = outlineOf(before[i].source), b = outlineOf(tree.source);
+      if (a.length != b.length) return false;
+      for (final MapEntry(:key, :value) in a.entries) {
+        if (b[key] != value) return false;
+      }
+    }
+    return true;
+  }
+
   /// The static errors in [libraries]. The package of the program itself is
   /// always checked.
   List<SourceProblem> _problemsIn(
@@ -186,13 +247,18 @@ final class _Loader(
     }
     final problems = <(Uri, int), SourceProblem>{};
     final wrong = <analysis.Library>{};
+    final unsure = _unsure(libraries);
     for (final library in libraries) {
-      if (known.contains(library)) continue;
+      if (known.contains(library) || !unsure.contains(library)) continue;
       final found = checks.failuresIn(library);
       for (final failure in found) {
         problems[(failure.source, failure.offset)] ??= _problem(failure);
       }
-      if (found.isNotEmpty) wrong.add(library);
+      if (found.isEmpty) {
+        _earlier._clean.add(library.uri);
+      } else {
+        wrong.add(library);
+      }
     }
     records.forEach((used, record) {
       if (!known.contains(used.first) && !used.any(wrong.contains)) {
