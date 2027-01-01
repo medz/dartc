@@ -204,12 +204,12 @@ Future<void> expectResult(
 /// (ETXTBSY). Tests in this process write programs while others start
 /// theirs, so a child forked during a write holds that descriptor until it
 /// executes its own program. That exec ends the refusal, so this loop ends.
-Future<Process> _start(
-  String executable,
-  List<String> arguments,
+Future<Process> startProgram(
+  String executable, [
+  List<String> arguments = const [],
   Map<String, String>? environment,
   String? workingDirectory,
-) async {
+]) async {
   while (true) {
     try {
       return await Process.start(
@@ -243,7 +243,12 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
       await process!.exitCode;
     }
   });
-  process = await _start(executable, arguments, environment, workingDirectory);
+  process = await startProgram(
+    executable,
+    arguments,
+    environment,
+    workingDirectory,
+  );
   if (ended) {
     process.kill(ProcessSignal.sigkill);
     return null;
