@@ -89,7 +89,7 @@ There is no cycle.
 | `dartc_libraries` | The `dart:` libraries, in Dart. On Android, clients without a certificate use `pub/tls` for secure connections. | They ask the machine through `primitives.dart` alone. |
 | `dartc_isa` | What instruction sets have in common: the interface [`Isa`](pub/dartc_isa/lib/dartc_isa.dart), registers, moves, the order of blocks. | It encodes nothing. |
 | `dartc_aarch64`, `dartc_x86_64` | Select and encode the instructions of one instruction set. | They know no system. |
-| `dartc_object` | Sections, symbols and relocations, and the formats of objects and archives. | It knows nothing of Dart objects. |
+| `dartc_object` | Sections, symbols and relocations, and the formats of objects and archives, which it also reads. It chooses what a program needs of the code of C. | It knows nothing of Dart objects. |
 | `dartc_linker` | Places sections, resolves symbols, applies relocations. The interface [`Platform`](pub/dartc_linker/lib/dartc_linker.dart). | It writes no format. |
 | `dartc_macos`, `dartc_linux`, `dartc_windows` | Images, entries and signatures of one system. The last two also give what a C library would. | |
 | `dartc_driver` | Chooses what is compiled for which target and in what order. | It has no knowledge of an instruction set or a format. |

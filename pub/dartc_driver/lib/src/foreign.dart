@@ -49,8 +49,9 @@ bool _hasOp(MirFunction body, bool Function(MirOp) test) =>
 final class _ForeignTypes(
   Target target,
   final _Assets assets,
-  final Program _program,
-) implements ForeignTypes {
+  final Program _program, [
+  final _ForeignCode? _linked,
+]) implements ForeignTypes {
   final NativeTypes types = NativeTypes(target);
   final CAbi abi = .of(target);
 
@@ -91,13 +92,45 @@ final class _ForeignTypes(
   }
 
   @override
-  Declaration? imported(Element target) {
+  Declaration? imported(Element target, Site at) {
+    if (_linked case final linked?) {
+      final note = nativeAnnotation(target);
+      if (note != null && linked.holds(note.asset)) {
+        return _bound(target, note.symbol, note.asset, linked, at);
+      }
+    }
     if (types.target.kernel != .windows) return null;
     final note = nativeAnnotation(target);
     if (note == null || !_isOwnAsset(note.asset)) return null;
     final function = Declaration(library: windowsLibrary, name: note.symbol);
     assets.signatures?[function] =
         (target as ExecutableElement).formalParameters.length;
+    return function;
+  }
+
+  Declaration _bound(
+    Element target,
+    String symbol,
+    String asset,
+    _ForeignCode linked,
+    Site at,
+  ) {
+    if (!linked.defines(asset, symbol)) {
+      final (:path, :line, :column) = _program.positionAt(
+        at.source.file,
+        at.offset,
+      );
+      throw AssetFailure(
+        '$path:$line:$column: error: ${linked.fileOf(asset)} has no '
+        "'$symbol'",
+      );
+    }
+    assets.demanded.add(asset);
+    final function = linked.declare(asset, symbol);
+    // A variable has an address like a function, and nothing calls it.
+    assets.signatures?[function] = target is ExecutableElement
+        ? target.formalParameters.length
+        : 0;
     return function;
   }
 

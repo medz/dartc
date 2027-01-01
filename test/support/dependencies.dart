@@ -111,6 +111,7 @@ const _imports = <String, Set<String>>{
     'dartc_linker/dartc_linker.dart',
     'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',
+    'dartc_object/macho.dart',
     'dartc_object/macho_archive.dart',
     'dartc_object/macho_symbols.dart',
     'dartc_x86_64/dartc_x86_64.dart',

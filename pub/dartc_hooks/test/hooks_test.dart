@@ -535,10 +535,6 @@ void _refusals() {
   test('what dartc cannot place is refused', () async {
     for (final (mode, told) in [
       (
-        'StaticLinking',
-        '"package:other/b.dart" has a link mode "static", which',
-      ),
-      (
         'LookupInExecutable',
         'other: Not supported yet: LookupInExecutable for package:other/b.dart.',
       ),

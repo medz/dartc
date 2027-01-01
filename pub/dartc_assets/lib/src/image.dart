@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 /// Why programs for [target], such as `macos_arm64`, cannot load [bytes] as
@@ -29,6 +30,22 @@ import 'dart:typed_data';
     problem: problem,
     installName: found is _Library ? found.installName : null,
   );
+}
+
+/// Whether what [file] holds from [at] on is an object of C or a library of
+/// objects, not a dynamic library.
+bool isLinkable(RandomAccessFile file, [int at = 0]) {
+  file.setPositionSync(at);
+  final data = ByteData.sublistView(file.readSync(32));
+  if (data.lengthInBytes < 32) return false;
+  return switch (data.getUint32(0)) {
+    0x213c6172 => data.getUint32(4) == 0x63683e0a, // !<arch> and a new line.
+    0x7f454c46 => data.getUint16(16, .little) == 1,
+    0xcffaedfe || 0xcefaedfe => data.getUint32(12, .little) == 1,
+    // What it has for one processor tells what it has for the others.
+    _universalMagic when at == 0 => isLinkable(file, data.getUint32(16)),
+    _ => false,
+  };
 }
 
 sealed class const _Header();

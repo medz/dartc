@@ -256,4 +256,11 @@ abstract interface class Platform() {
   /// What linkers need to bind a program to the shared library called
   /// [file], if they do not read the library itself.
   Uint8List? writeLinkedNames(String file, Iterable<String> names);
+
+  /// The file [name] with code of C that [bytes] gives, an object or a library
+  /// of them. A use of it throws [ImageError] if programs cannot have it.
+  InputLibrary readInput(Uint8List Function() bytes, String name);
+
+  /// Chooses what a program needs of [libraries].
+  InputLink chooseFrom(List<InputLibrary> libraries);
 }

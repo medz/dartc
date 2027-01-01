@@ -67,17 +67,32 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
   /// A section symbol names its base. Local references add their byte offset.
   List<ElfSymbol> get _symbols => [
     for (var i = 1; i <= _sections.length; i++)
-      (name: '', type: .section, section: i, value: 0, isGlobal: false),
+      (
+        name: '',
+        type: .section,
+        section: i,
+        value: 0,
+        binding: .local,
+        bytes: 0,
+      ),
     for (final MapEntry(:key, :value) in code.exports.entries)
       (
         name: key,
         type: .function,
         section: 1,
         value: code.text.symbols[value]!,
-        isGlobal: true,
+        binding: .global,
+        bytes: 0,
       ),
     for (final name in code.externals)
-      (name: name, type: .none, section: 0, value: 0, isGlobal: true),
+      (
+        name: name,
+        type: .none,
+        section: 0,
+        value: 0,
+        binding: .global,
+        bytes: 0,
+      ),
   ];
 
   /// The symbol and what is added to its address, for what is called [name].

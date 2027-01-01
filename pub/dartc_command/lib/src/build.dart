@@ -56,7 +56,7 @@ Future<CommandImage> buildExecutable(
       linesRoot: linesRoot,
       collectsAlways: collectsAlways,
     );
-    await plan.readCommand(program);
+    await plan.readCommand(program, assets);
     times?.end('translate');
     return plan;
   }

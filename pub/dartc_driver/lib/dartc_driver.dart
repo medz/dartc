@@ -78,6 +78,7 @@ part 'src/program.dart';
 part 'src/thread_failures.dart';
 part 'src/unwinding.dart';
 part 'src/foreign.dart';
+part 'src/foreign_code.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
 part 'src/interrupts.dart';
@@ -188,6 +189,7 @@ final class ObjectPlan({
       id != uncaughtObject &&
       !libraryServices.containsKey(id) &&
       id.library != windowsLibrary &&
+      id.library != _cLibrary &&
       !_code._assets.owns(id);
 
   /// What [bodies] reach from [roots]. Throws [Refusal] at the first
@@ -223,9 +225,15 @@ final class ObjectPlan({
   };
 
   /// Reads what the entry point of [program] reaches.
-  Future<void> readCommand(Program program) async {
+  Future<void> readCommand(Program program, [AssetDemands? assets]) async {
     _code.libraries = program.standard;
-    final foreign = _ForeignTypes(target, _code._assets, program);
+    _code._foreignCode = _ForeignCode.of(assets, target);
+    final foreign = _ForeignTypes(
+      target,
+      _code._assets,
+      program,
+      _code._foreignCode,
+    );
     final read = readShared(program.tables, (model) {
       final entry = model.entryPoint;
       if (entry == null) throw Refusal('no entry point');

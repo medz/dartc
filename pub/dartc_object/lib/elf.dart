@@ -10,6 +10,7 @@ import 'dartc_object.dart';
 import 'src/common_archive.dart';
 
 part 'src/elf_headers.dart';
+part 'src/elf_input.dart';
 part 'src/elf_object.dart';
 part 'src/elf_symbols.dart';
 

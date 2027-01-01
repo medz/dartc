@@ -6,6 +6,7 @@ extension on ElfMachine {
       ? '/lib/ld-linux-aarch64.so.1'
       : '/lib64/ld-linux-x86-64.so.2';
   int get slotRelocation => this == .arm64 ? 1025 : 6;
+  int get copyRelocation => this == .arm64 ? 1024 : 5;
   int get baseRelocation => this == .arm64 ? 1027 : 8;
   int get indirectRelocation => this == .arm64 ? 1032 : 37;
   int get resolverBytes => this == .arm64 ? 48 : 53;
