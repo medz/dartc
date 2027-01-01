@@ -188,6 +188,37 @@ void main() async => print([value(), await Isolate.run(() => value())]);
       skip: Platform.isLinux ? false : 'Only Linux has threads without libc.',
     );
 
+    test('a variable that two objects declare keeps what each needs', () async {
+      Future<CommandResult> build(String first, String second) async {
+        final objects = <String>[];
+        for (final (name, source) in [('first', first), ('second', second)]) {
+          final file = File('${work.path}/$name.c')..writeAsStringSync(source);
+          final object = '${work.path}/$name.o';
+          await compileC(['-c', '-fcommon', file.path, '-o', object]);
+          objects.add(object);
+        }
+        return buildWith(caller(), {'a': await libraryOf(objects, 'lib.a')});
+      }
+
+      const other = 'int other(void) { return ++x; }';
+      const use = 'int other(void); int value(void) { return other() + x; }';
+      expect((await build('int x; $use', 'int x; $other')).code, 0);
+      await expectRuns('${work.path}/program', output: '[2]\n');
+      for (final (first, second) in [
+        ('__attribute__((weak)) int x = 7; $use', 'int x; $other'),
+        ('int x; $use', 'int x[9]; int other(void) { return ++x[8]; }'),
+      ]) {
+        final built = await build(first, second);
+        expect(built.code, 1);
+        expect(
+          built.errors,
+          contains(
+            'not supported yet: second.o in lib.a replaces x of first.o',
+          ),
+        );
+      }
+    }, tags: 'native');
+
     test('what several could mean is refused', () async {
       const other = 'int next(void) { return 1; }';
       await refuses(

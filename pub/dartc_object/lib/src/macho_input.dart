@@ -116,6 +116,7 @@ final class _MachoInput(
           _headers.length + _commons.length,
           0,
           isWeak: true,
+          sharedBytes: value,
         );
         _commons.add(
           InputSection(.data, Uint8List(0), value, alignment, () => const []),

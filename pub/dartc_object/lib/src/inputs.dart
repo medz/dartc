@@ -60,7 +60,17 @@ final class InputSymbol(
   final int section,
   final int offset, {
   required final bool isWeak,
-});
+
+  /// The size of a variable that several objects can declare without a value,
+  /// or else 0. One of them holds it if nothing else defines it for good.
+  final int sharedBytes = 0,
+}) {
+  int get _strength => !isWeak
+      ? 2
+      : sharedBytes > 0
+      ? 1
+      : 0;
+}
 
 /// What a compiler for C made of one source, of a library called [name].
 abstract interface class InputObject() {
@@ -120,7 +130,10 @@ final class InputLibrary(
       final other = _symbols[name];
       if (other == null) {
         _symbols[name] = (object, symbol);
-      } else if (other.$2.isWeak && !symbol.isWeak) {
+      } else if (symbol._strength > other.$2._strength ||
+          symbol.isWeak &&
+              symbol.sharedBytes > other.$2.sharedBytes &&
+              other.$2.sharedBytes > 0) {
         // What was found before could be in use already.
         throw ImageError(
           'not supported yet: ${object.name} replaces $name of '
