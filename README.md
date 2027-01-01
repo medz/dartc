@@ -169,12 +169,39 @@ outside a project is deleted then.
 An error that nothing catches ends the program with its text and, with `dartc run`
 and `dartc test`, its stack trace. A program from `dartc build` prints the trace too
 if it records traces anyway, as one with `async` functions or `catch (error, trace)`
-does. A failed cast or null check may still print only its text there. Any other
-program prints only the text, which keeps it small.
+does. A failed cast or null check may still print only its text there, unless it is
+built with `-S`. Any other program prints only the text, which keeps it small.
 
 With `dartc run` and `dartc test`, a stack trace names the file and line of each
 call. After an `await` it goes on with the bodies that wait. That of a program from
 `dartc build` only names functions, and not those that became part of others.
+
+#### Lines of a built program
+
+With `-S`, `dartc build` writes the lines to a file that stays with you. The program
+always records traces then, and they tell where in its code each call is:
+
+```sh
+dartc build bin/main.dart -o app -S app.debug
+./app 2> trace.txt                        # #0 parse (0x1a2b)
+dartc symbolize app.debug < trace.txt     # #0 parse (lib/src/parser.dart:42)
+```
+
+`dartc symbolize` puts the lines into a trace, with the functions that became part of
+others, and leaves any other text as it is. Where equal code of several places became
+one, it tells up to three of them. Each build has a file of its own, so keep it with
+the program. If the file has no function with that name at the place of a call, it is
+from another build: `dartc symbolize` says so and ends with exit code 1. It cannot
+tell if the functions are the same and only lines differ.
+
+The file is DWARF 5 in ELF for every target, so other tools read it too, as in
+`addr2line -ipfe app.debug 0x1a2b`. They tell one place for each call, and line `?`
+if it could be another of the same function. Paths count from the project. Only calls
+have lines, so it serves traces, and not to step through the program or to see which
+lines take time. Apart from the addresses in traces and the trace of a failed check,
+a program that records traces anyway has the same code as without `-S`. So a function
+whose last call was compiled to a jump is missing, and so are the bodies that wait
+after an `await`.
 
 `dartc test` compiles the tests of a package, which use `package:test`, and runs
 each file in a process of its own:
@@ -574,6 +601,7 @@ dartc build [source.dart] [-o <output>] [options]
 dartc run [options] [source.dart or package] [arguments]
 dartc test [options] [files or directories]
 dartc check [source.dart] [options]
+dartc symbolize <file>
 dartc init [directory]
 dartc create [options] <template> [directory]
 dartc install [--locked]
@@ -613,6 +641,7 @@ command line has one.
 | `--enable-asserts` | Check assertions. |
 | `--no-optimize` | Compile in less time to a slower program. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
+| `-S <path>` | Write the files and lines of calls to this file, and have stack traces tell [where each call is](#lines-of-a-built-program). Also `--save-debugging-info`. |
 | `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program and its garbage collections, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
 | `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |

@@ -98,6 +98,15 @@ void _arguments() {
     (['add', '-d'], 'Name a package, such as http.'),
     (['remove'], 'Name a package, such as http.'),
     (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
+    (
+      ['build', 'a.dart', '-o', 'x', '-S', 'y', '--split'],
+      '--save-debugging-info is not supported with --split yet.',
+    ),
+    (
+      ['build', 'a.dart', '-o', 'x', '--emit=static', '-S', 'y'],
+      '--save-debugging-info is for programs.',
+    ),
+    (['symbolize'], 'Name one file that dartc build -S wrote.'),
     (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
     (['build', 'a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
     (['build', 'a.dart', '-o', 'x', '-D', 'name'], 'Expected name=value: name'),

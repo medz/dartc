@@ -17,6 +17,7 @@ import 'kept.dart';
 import 'names.dart';
 import 'options.dart';
 import 'packages.dart';
+import 'symbolize.dart';
 import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
@@ -70,10 +71,9 @@ Future<int> runCommand(
       output.writeln(usageOf(given.command));
       return 0;
     }
-    if (given.command == .create) {
-      if (templateProgram(given) case final program?) {
-        given = Arguments(['run', program, ...given.sources.skip(1)]);
-      }
+    final isCreated = given.command == .create;
+    if (isCreated ? templateProgram(given) : null case final program?) {
+      given = Arguments(['run', program, ...given.sources.skip(1)]);
     }
     if (given.command.isForPackages) {
       await (switch (given.command) {
@@ -83,6 +83,7 @@ Future<int> runCommand(
       })(given, output);
       return 0;
     }
+    if (given.command == .symbolize) return symbolize(given, output, errors);
     writesJson = given.writesJson;
     // Tools read the errors as JSON, and what a program writes is its own.
     final tells = writesJson ? StringBuffer() : errors;
@@ -151,7 +152,13 @@ Future<int> _do(
       }
       if (times != null) errors.write(times.finish());
       return 0;
-    case .init || .create || .install || .add || .remove || .update:
+    case .symbolize ||
+        .init ||
+        .create ||
+        .install ||
+        .add ||
+        .remove ||
+        .update:
       throw StateError('These have no program');
   }
 }
@@ -300,6 +307,11 @@ Future<String> _writeExecutable(
   Times? times,
 }) async {
   final compile = options.compile, target = compile.target.label;
+  Uri whole(String path) => Uri.base.resolveUri(Uri.file(path));
+  if (options.debugFile case final file?
+      when whole(file) == whole(options.output)) {
+    throw UsageError('The program and its lines need files of their own.');
+  }
   final demands = AssetDemands(hooks?.supplies ?? options.supplies);
   final image = await buildExecutable(
     options.source,
@@ -310,6 +322,7 @@ Future<String> _writeExecutable(
     files: files,
     splits: options.splits,
     tracesErrors: options.command != .build,
+    linesRoot: options.debugFile == null ? null : options.root,
     times: times,
   );
   final String path;
@@ -328,6 +341,9 @@ Future<String> _writeExecutable(
   await assets.placeBeside(path, write);
   if (image.modules case final modules?) {
     _writeModules(modules, '$path.features');
+  }
+  if ((options.debugFile, image.debugFile) case (final file?, final bytes?)) {
+    writeOutput(bytes, file, isExecutable: false);
   }
   times?.end('optimize and write');
   if (options.reportsAssets) {

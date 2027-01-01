@@ -164,7 +164,7 @@ final class _Builder(
   /// stack trace tells that. It is the line of the node's own token, such as the
   /// name of a member or an operator, and not of where its receiver starts.
   ValueId _traced(FunctionOp operation) =>
-      _define(sources.tracesErrors ? _withLine(operation) : operation);
+      _define(sources._hasLines ? _withLine(operation) : operation);
 
   MirOp _withLine(FunctionOp operation) {
     if (_told case final line?) return operation.atLine(line);
@@ -184,7 +184,12 @@ final class _Builder(
             identical(last.within, _around)) {
       return last;
     }
-    return _line = SourceLine(line, function: function, within: _around);
+    return _line = SourceLine(
+      line,
+      function: function,
+      within: _around,
+      isNoted: sources.notesLines,
+    );
   }
 
   /// The line around what becomes part of this function at what is built now.
@@ -195,7 +200,13 @@ final class _Builder(
 
   /// The same for what begins at [offset] in [source].
   SourceLine? _above(Source source, int offset) =>
-      sources.tracesErrors ? _lineAt(source, offset) : null;
+      sources._hasLines ? _lineAt(source, offset) : null;
+
+  /// The line of a call by which this function only hands on to its own body. A
+  /// trace that tells lines leaves it out.
+  SourceLine? get _start => sources.tracesErrors
+      ? const SourceLine(-1)
+      : _above(source, element.offset);
 
   MirFunction build(Declaration declaration, List<_Kind> types) {
     _parameters(types);

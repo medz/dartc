@@ -4,7 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart' show LirFunction;
-import 'package:dartc_ir/ssa.dart' show Declaration;
+import 'package:dartc_ir/ssa.dart' show Declaration, SourceLine;
 import 'package:dartc_object/dartc_object.dart';
 
 import 'allocation.dart' show RegisterFile;
@@ -30,10 +30,10 @@ abstract base class Assembler() {
   List<CallLine> lines = const [];
 
   /// The call that was emitted last, which returns to here, has [line].
-  void called(Object? line) {
+  void called(SourceLine? line) {
     if (line == null) return;
     if (lines.isEmpty) lines = [];
-    lines.add((offset: offset, line: line));
+    lines.add((offset: offset, line: line, isNoted: line.isNoted));
   }
 
   void bind(CodeLabel label) => label._offset = offset;

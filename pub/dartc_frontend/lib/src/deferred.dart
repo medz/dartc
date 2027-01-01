@@ -1,5 +1,8 @@
 part of '../dartc_frontend.dart';
 
+/// Ends the build of a body that needs what the front end cannot give.
+final class const _OutsideSlice() implements Exception;
+
 /// A function whose code depends on the classes that the program creates, so
 /// it is built when they are known. It reads names as [scope] does. Its
 /// [emit] gives the result, or null if it returned on each path.
