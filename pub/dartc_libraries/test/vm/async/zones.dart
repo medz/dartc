@@ -9,6 +9,7 @@ void main() {
   group('callbacks', _callbacks);
   group('specifications', _specifications);
   group('streams', _streams);
+  group('cancellations', _cancellations);
 }
 
 void _zones() {
@@ -290,7 +291,9 @@ void _streams() {
     expect(held.single, throwsA('of a listener'));
     expect(Zone.current, same(Zone.root));
   });
+}
 
+void _cancellations() {
   test('no zone holds up a cancellation with nothing to wait for', () {
     expect(
       run((log) {
