@@ -380,6 +380,9 @@ of work qualify:
   all alone if no helper starts.
 - A function that has to do [without the heap](pub/dartc_driver/lib/src/heapless.dart)
   stays on the thread that calls it.
+- A [thread that the program starts](pub/dartc_runtime/lib/dart/program_threads.dart)
+  has no isolate, so nothing catches there. It runs [copies](pub/dartc_driver/lib/src/thread_failures.dart)
+  of the functions that can fail, which end the process instead.
 - A program without such work has no code for threads.
 
 [Measurements](bench/parallel.md)

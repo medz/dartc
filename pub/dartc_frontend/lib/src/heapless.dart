@@ -59,3 +59,40 @@ extension on LibraryMir {
     _ => false,
   };
 }
+
+/// Whether the library of threads declares [element].
+bool _isOfThreads(Element element) =>
+    '${element.library.uri}' == 'dartc:thread';
+
+extension on _Builder {
+  /// A call of [target], which starts a thread. No isolate knows that, so the
+  /// function that it runs has to be known here.
+  _Typed _startThread(ExecutableElement target, Node node) {
+    final [body, argument] = [for (final a in _arguments(node)) a.value];
+    final function = _staticTarget(body) ?? (throw const _OutsideSlice());
+    final code = _codeOf(_threadEntry(function));
+    final thread = switch (target.name) {
+      'start' => _callOwn('_startThread', const [], [code, argument]),
+      _ => _primitive('openThread', [code, argument]),
+    };
+    return thread.typed(target.returnType);
+  }
+
+  /// What the thread enters for [target], with the address of the argument.
+  Declaration _threadEntry(_Target target) {
+    final Declaration(:library, :name) = target.routine.declaration;
+    final id = Declaration(library: library, name: '$name of a thread');
+    sources.entries[id] = (
+      prototype: _takesWord,
+      isolate: .current,
+      heapless: .onThread,
+    );
+    _deferred(id, const [_Value.integer], _Value.integer, (f, words) {
+      f._callFunction(f._functionObject(target, target.arguments, const []), [
+        (name: null, value: f._primitive('loadInt64', words)),
+      ], target.routine.returnType);
+      return f._number(0);
+    });
+    return id;
+  }
+}

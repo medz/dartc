@@ -11,4 +11,4 @@ analyzer:
     # Programs that are only compiled.
     - test/{analysis,assets,callbacks,collection,hooks,isolates,iteration,language}/**
     - test/{library,lists,mobile,objects,parallel,programs,suspension}/**
-    - test/{values,windows}/**
+    - test/{threads,values,windows}/**

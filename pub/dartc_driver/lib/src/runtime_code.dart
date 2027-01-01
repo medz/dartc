@@ -7,6 +7,7 @@ final _writtenFunctions = [
   ...hostFunctions,
   ...isolateFunctions,
   ...workerFunctions,
+  ...threadFunctions.keys,
   isUnloaded,
   isEnding,
   lookupFrame,
@@ -48,6 +49,7 @@ final _writtenAddresses = {
 final _namedCalls = {
   ...poolCalls,
   ...isolateSystem,
+  ...threadSystem,
   ...nurseryCalls,
   'strayThrow': (strayThrow, 3),
 };
@@ -180,19 +182,20 @@ extension on _Codegen {
 
   /// The packed code of each function in [_writtenFunctions] for a program that
   /// has [isolates] if its [heap] is for one of them. One without layouts has
-  /// no heap, and needs nothing if its [code] leaves no loops to threads.
+  /// no heap, and needs nothing if its [code] starts no threads.
   Future<List<Uint8List>> _runtimeFor(
     _RuntimeUse use,
     _CompiledCode code,
     Map<int, HeapLayout> heap,
     IsolateLayout? isolates,
   ) async {
-    final pool = _serviceSymbol(runRanges);
+    final pool = _serviceSymbol(runRanges), thread = _serviceSymbol(openThread);
     if (heap.isEmpty &&
         !_throws(code.fragments) &&
         isolates == null &&
         !code.fragments.any(
-          (f) => f.relocations.any((r) => r.symbol == pool),
+          (f) =>
+              f.relocations.any((r) => r.symbol == pool || r.symbol == thread),
         )) {
       return const [];
     }

@@ -48,6 +48,7 @@ part 'src/overflow.dart';
 part 'src/peaks.dart';
 part 'src/pool.dart';
 part 'src/process_end.dart';
+part 'src/program_threads.dart';
 part 'src/settling.dart';
 part 'src/shared_tracer.dart';
 part 'src/sharing.dart';
@@ -96,6 +97,7 @@ final heapServices = {
 /// Word counts of calls implemented by the runtime at the library boundary.
 final libraryServices = {
   ...heapServices,
+  ...threadFunctions,
   copyString: 3,
   joinStrings: 2,
   commandError: 1,

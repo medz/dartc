@@ -69,6 +69,7 @@ part 'src/export_order.dart';
 part 'src/features.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
+part 'src/thread_failures.dart';
 part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';

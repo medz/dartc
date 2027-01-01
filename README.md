@@ -384,7 +384,28 @@ with `allocate`, and takes all of them back with `close`.
 numbers. dartc then refuses to compile it where it, or anything that it calls,
 makes or uses an object.
 
-`package:dartc/thread.dart` lets isolates sleep until another one has changed such
+`package:dartc/thread.dart` has threads that work on such memory. `Thread.start`
+runs a function with a number in one, and `join` waits for it. A thread belongs to
+no isolate, so its function keeps to what `@heapless` allows, and an error in it
+ends the process:
+
+```dart
+import 'package:dartc/memory.dart';
+import 'package:dartc/thread.dart';
+
+void square(int at) {
+  Address(at).int64 *= Address(at).int64;
+}
+
+void main() {
+  final number = Address.allocate(8)..int64 = 12;
+  Thread.start(square, number.value).join();
+  print(number.int64); // 144
+  number.free();
+}
+```
+
+The library also lets threads and isolates sleep until another one has changed such
 memory: `waitInt64` and `wake` for a word, and a `Mutex` in one. A sleeping isolate
 takes no messages. In a library, that needs `--isolate-per-thread` if a later call
 is to wake it.
