@@ -24,7 +24,8 @@ final class _ThreadFunctions(
   final _isFit = <Declaration, bool>{};
 
   /// Changes the [entries] of threads, which nothing else calls, and adds what
-  /// they need. Gives all that they reach.
+  /// they need. Gives all that they reach. Throws a [CompileFailure] if one of
+  /// them does more than to fail where a thread cannot go on.
   Iterable<Declaration> make(List<Declaration> entries) {
     for (final pending = [...entries]; pending.isNotEmpty;) {
       final id = pending.removeLast();
@@ -36,6 +37,16 @@ final class _ThreadFunctions(
         );
       }
     }
+    final problems = [
+      for (final MapEntry(key: id, value: ends) in _ends.entries)
+        if (_lostOf(_bodies[id]!, ends) case final what?)
+          _tell(
+            (path: [id], what: '$what when it is about to fail'),
+            _facts,
+            'runs in a thread',
+          ),
+    ];
+    if (problems.isNotEmpty) throw CompileFailure(problems);
     final repeated = _repeated(_bodies);
     for (final MapEntry(key: id, value: ends) in _ends.entries) {
       if (ends.isNotEmpty ||
@@ -101,6 +112,66 @@ final class _ThreadFunctions(
         ? block.definitions.length - 1
         : null;
   }
+
+  /// What others would see of the code of [body] from [ends] on, if anything. A
+  /// thread leaves that out, and may leave out only how an error is made.
+  String? _lostOf(MirFunction body, Map<BlockId, int> ends) {
+    final seen = <Declaration>{}, after = <BlockId>{};
+    String? lost(MirFunction body, Iterable<(ValueId, MirOp)> definitions) {
+      for (final (_, op) in definitions) {
+        if (_seenOf(body, op) case final what?) return what;
+        for (final next in op.callees.map((id) => _bodies[id]).nonNulls) {
+          if (!seen.add(next.declaration)) continue;
+          for (final block in next.blocks) {
+            if (lost(next, block.definitions) case final what?) return what;
+          }
+        }
+      }
+      return null;
+    }
+
+    for (final pending = [...ends.entries]; pending.isNotEmpty;) {
+      final MapEntry(key: id, value: from) = pending.removeLast();
+      final block = body.blockTable[id]!;
+      if (lost(body, block.definitions.skip(from)) case final what?) {
+        return what;
+      }
+      for (final edge in block.end.edges) {
+        if (after.add(edge.block)) pending.add(MapEntry(edge.block, 0));
+      }
+    }
+    return null;
+  }
+
+  /// What others see of [op] in [body]. The libraries also ask the system and
+  /// call functions of objects to make the text of an error.
+  static String? _seenOf(MirFunction body, MirOp op) {
+    final isOwn = _isOfProgram(body.declaration);
+    final writes = isOwn || _ofMemory.contains(body.declaration.library)
+        ? 'writes to memory'
+        : null;
+    return switch (op) {
+      // What nothing catches is written as an error, and the thread does that.
+      StaticCall(target: consoleLine) || WriteString(error: false) => 'prints',
+      StaticCall(target: openThread || awaitThread) =>
+        'starts or joins a thread',
+      // Other objects can have the memory here too, as a struct does.
+      WriteSpan() || FillSpan() || CopySpan() || WriteShared() => writes,
+      StaticCall(target: compareExchange) => writes,
+      // The name goes on with how the arguments come.
+      StaticCall(target: Declaration(library: 'dart:ffi', :final name))
+          when name.startsWith('_externalBuffer') =>
+        'makes a list on memory',
+      StaticCall(target: Declaration(:final library))
+          when isOwn && const {'dart:io', 'dart:isolate'}.contains(library) =>
+        'uses $library',
+      ForeignCall() when isOwn => 'calls a function of C',
+      Invoke() when isOwn => 'calls what only a run tells',
+      _ => null,
+    };
+  }
+
+  static const _ofMemory = {'dart:ffi', 'dartc:memory', 'dartc:thread'};
 
   MirFunction _changedFor(
     Declaration name,

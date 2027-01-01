@@ -28,9 +28,7 @@ int _threadStack() {
     _waitForEnd(spare + isolateStackBytes - 8);
     return spare;
   }
-  final stack = mapPages(0, isolateStackBytes, 3, 0x4022, -1, 0);
-  protectPages(stack, stackGuardBytes, 0);
-  return stack;
+  return _mapStack();
 }
 
 /// Waits until the kernel has cleared the half word at [word], since the thread
