@@ -8,7 +8,7 @@ part of 'runtime.dart';
 void markAll(int most, int bytes) {
   final heap = _Heap(heapState()), start = heap.start;
   final bottom = start + marksEnd(_heapBits), low = _turned(heap.end - start);
-  final header = heap[heapEpoch] * 256 + 1, layouts = heapLayouts();
+  final color = heap[heapEpoch], layouts = heapLayouts();
   var top = heap[heapWorkTop];
   while (top != bottom) {
     top -= 8;
@@ -20,7 +20,7 @@ void markAll(int most, int bytes) {
       var at = object - 1;
       object = 0;
       while (at < end && object == 0) {
-        object = _found(at, start, bottom, low, header);
+        object = _found(at, start, bottom, low, color);
         at += 8;
       }
       if (object == 0) {
@@ -72,7 +72,7 @@ void markAll(int most, int bytes) {
       object = 0;
       for (var at = layout + 8; at < limit; at += 4) {
         final place = owner + loadUint32(at);
-        final child = _found(place, start, bottom, low, header);
+        final child = _found(place, start, bottom, low, color);
         if (child == 0) continue;
         if (object != 0) {
           store64(top, object);
@@ -88,16 +88,17 @@ void markAll(int most, int bytes) {
 /// Marks what the reference at [slot] names, if that is in the heap and has no
 /// mark, and gives its address, or else zero. If it is in a chunk it gets another
 /// place, unless a root names it.
-int _found(int slot, int start, int bottom, int low, int header) {
+int _found(int slot, int start, int bottom, int low, int color) {
   final object = loadInt64(slot), index = _turned(object - start);
   if (!isIndex(index, low)) return 0;
   // The marks lie closer together than the headers, and most are set.
   final marks = loadInt64(bottom - (index >>> 6) * 8 - 8);
   if (marks << (index & 63) < 0) return 0;
-  if (loadUint8(object + markPlace) == header >>> 8) return 0;
-  final pins = loadUint32(start + (index >>> 12) * 4 + nooksPlace(_heapBits));
+  if (loadUint8(object + markPlace) == color) return 0;
+  final nooks = nooksPlace(_heapBits) - marksEnd(_heapBits);
+  final pins = loadUint32(bottom + (index >>> 12) * 4 + nooks);
   final place = pins != 0 ? move(slot, object) : object;
-  if (place != 0) store16(place + armedPlace, header);
+  if (place != 0) store16(place + armedPlace, color * 256 + 1);
   return place;
 }
 
