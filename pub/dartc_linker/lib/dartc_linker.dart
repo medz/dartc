@@ -161,6 +161,52 @@ extension ImageSections on NativeObject {
   }
 }
 
+/// Where the sections of a linked image are in memory and in the file.
+typedef LinkedPlace = ({int address, int offset});
+
+/// What a tool needs to change parts of an image that is linked.
+abstract interface class LinkedPlaces() {
+  NativeObject get object;
+  Map<String, int> get addresses;
+  LinkedPlace get text;
+  LinkedPlace get constants;
+  LinkedPlace get objects;
+  LinkedPlace get data;
+
+  /// Notes in [words], the file, which words hold addresses among the [bytes]
+  /// at [start]: those at the addresses [wanted], and none else.
+  void markAddresses(ByteData words, int start, int bytes, Set<int> wanted);
+
+  /// Has the word at [address], which holds one, hold [target].
+  void setAddress(ByteData words, int address, int target);
+}
+
+/// Whether the next image that is linked tells its [lastPlaces].
+bool keepsPlaces = false;
+
+/// The places of the image that was linked last, if its system tells them.
+LinkedPlaces? lastPlaces;
+
+/// Writes at the place [local] of [words] what the code at the address [at] has
+/// for its reference [site], on x64.
+void bindText(
+  ByteData words,
+  int local,
+  int at,
+  Relocation site,
+  Map<String, int> symbols,
+) {
+  final target = symbolAddress(symbols, site.symbol) + site.addend;
+  switch (site.kind) {
+    case .call32 || .relative32:
+      words.setUint32(local, _signed(target - (at + 4), site.symbol), .little);
+    case .inImage:
+      words.setUint32(local, target, .little);
+    default:
+      throw ImageError('Only code for x64 can change.');
+  }
+}
+
 /// Relocations can arrive in instruction-selection order. Bucket them once
 /// by file offset and only copy the current chunk if it needs patching.
 Iterable<Uint8List> _relocate<T>(

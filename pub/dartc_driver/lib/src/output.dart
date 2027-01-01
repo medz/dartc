@@ -153,6 +153,8 @@ final class CommandImage._(
   final ProgramModules? modules, [
   final Uint8List? debugFile,
 ]) {
+  new ofBytes(Uint8List bytes) : this._(ByteImage([bytes], bytes.length), null);
+
   Stream<Uint8List> get stream => _file.stream;
   Uint8List get bytes => _file.bytes;
 }

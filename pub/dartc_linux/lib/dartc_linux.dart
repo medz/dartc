@@ -123,7 +123,9 @@ final class _ElfImage(
   late final ({_ElfLayout layout, _ElfBaseFixups? packed}) _image = () {
     final fallback = _layout(null);
     final packed =
-        !_interpreted || fallback.data.address + data.memoryBytes >= 1 << 32
+        !_interpreted ||
+            keepsPlaces ||
+            fallback.data.address + data.memoryBytes >= 1 << 32
         ? null
         : _ElfBaseFixups.pack(
             _fixups,

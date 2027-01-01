@@ -31,6 +31,9 @@ ByteImage linkLinuxCommand(
     namesFunctions: namesFunctions,
     threadBytes: hasThreadWord ? 8 : 0,
   );
+  lastPlaces = keepsPlaces && machine == ElfMachine.x64
+      ? _Places(result)
+      : null;
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();
 }
@@ -80,4 +83,71 @@ TextSection _x64Start(String main, {required bool keepsStack}) {
     ..call(_libcStart)
     ..breakpoint();
   return a.finish().text;
+}
+
+final class _Places(final _ElfImage _image) implements LinkedPlaces {
+  LinkedPlace _of(String part) {
+    final ElfPart(:address, :offset) = _image.layout[part];
+    return (address: address, offset: offset);
+  }
+
+  @override
+  NativeObject get object => _image.code;
+  @override
+  late final Map<String, int> addresses = _image.addresses;
+  @override
+  late final LinkedPlace text = _of('text');
+  @override
+  late final LinkedPlace constants = _of('constants');
+  @override
+  late final LinkedPlace objects = _of('constObjects');
+  @override
+  late final LinkedPlace data = _of('data');
+
+  /// The entry of the loader's table for each address that it fills in.
+  late final _entries = () {
+    final first = _image._imported.length + _image.code.copies.length;
+    final at = _image.layout['rela'].offset;
+    return {
+      for (final (i, fixup) in _image._fixups.indexed)
+        _image._fixupAddress(fixup):
+            at + (first + i) * ElfHeaders.relocationBytes,
+    };
+  }();
+
+  @override
+  void setAddress(ByteData words, int address, int target) {
+    if (_image._standalone) {
+      final place = address < data.address ? objects : data;
+      words.setUint64(address - place.address + place.offset, target, .little);
+    } else {
+      words.setUint64(_entries[address]! + 16, target, .little);
+    }
+  }
+
+  @override
+  void markAddresses(ByteData words, int start, int bytes, Set<int> wanted) {
+    // The loader fills in all of them, with what does no harm.
+    if (!_image._standalone) return;
+    final relative = _image.layout['relative'];
+    var from = 0;
+    for (var at = relative.offset; at < relative.end; at += 8) {
+      final word = words.getUint64(at, .little);
+      if (word.isEven) {
+        from = word + 8;
+        continue;
+      }
+      if (from < start + bytes && from + 8 * _placesPerWord > start) {
+        var bits = word >>> 1;
+        for (var i = 0; i < _placesPerWord; i++) {
+          final address = from + 8 * i;
+          // The run can start with the first of these.
+          if (address < start || address >= start + bytes) continue;
+          bits = wanted.contains(address) ? bits | 1 << i : bits & ~(1 << i);
+        }
+        words.setUint64(at, bits << 1 | 1, .little);
+      }
+      from += 8 * _placesPerWord;
+    }
+  }
 }

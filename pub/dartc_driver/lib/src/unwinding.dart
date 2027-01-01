@@ -11,12 +11,16 @@ bool _enters(Iterable<Fragment> fragments, Declaration service) {
 UnwindTable _unwindTable(
   Target target,
   String anchor,
-  Iterable<Fragment> fragments,
-) => UnwindTable(
+  Iterable<Fragment> fragments, {
+  bool isLarge = false,
+}) => UnwindTable(
   anchor,
   UnwindLayout(
     unit: target.architecture == .arm64 ? 2 : 1,
-    exits: [for (final f in fragments) ?f.exit],
+    exits: [
+      for (final f in fragments) ?f.exit,
+      if (isLarge) ...[for (var i = 0; i < 1 << 16; i++) (i, 0)],
+    ],
   ),
 );
 

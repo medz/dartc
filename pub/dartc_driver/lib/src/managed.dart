@@ -207,6 +207,9 @@ _ProgramImage _assembleProgram(
   Map<String, String> hosts = const {},
   bool quickly = false,
 }) {
+  final space =
+      split?.space ??
+      (quickly ? FeatureSpace(_roomSymbol, stride: _room, count: 1) : null);
   final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
@@ -224,11 +227,13 @@ _ProgramImage _assembleProgram(
   );
   final used = _requested(isa, all, code.imports, hosts);
   _addRuntime(code, runtime, used, symbolOf, hosts);
-  final uses = _frameUses(all);
-  final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
+  final uses = quickly ? FrameUses.all() : _frameUses(all);
+  final unwinding = _throws(all)
+      ? _unwindTable(target, anchor, all, isLarge: quickly)
+      : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
   _addServices(code, runtime, symbolOf, unwinding, [
-    ..._throwServices(unwinding, split?.space, fragments).map(compiled),
+    ..._throwServices(unwinding, space, fragments).map(compiled),
     ..._throwEntries(target, all, unwinding, isolated),
     if (heap != null)
       for (final service in heap._services(
@@ -237,7 +242,7 @@ _ProgramImage _assembleProgram(
         anchor,
         uses,
         grant: grant,
-        modules: split?.space,
+        modules: space,
         tracers: tracers,
         program: all,
       ))
@@ -245,6 +250,14 @@ _ProgramImage _assembleProgram(
   ], shares: tracers != null);
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
+  if (quickly) {
+    fragments.add(
+      Fragment.assembled(
+        _roomSymbol,
+        TextSection(Uint8List(_room), const {}, const []),
+      ),
+    );
+  }
   final wrapper = _startup(target, entry, fragments);
   final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(

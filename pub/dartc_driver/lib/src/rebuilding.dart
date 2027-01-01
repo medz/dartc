@@ -66,6 +66,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   /// Whether the last program needed an [ObjectPlan].
   var _isWhole = false;
   _Arguments _arguments = .unused;
+  _LinkedBase? _base;
 
   this {
     _start();
@@ -78,6 +79,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     _numbering = Numbering(keepsLines: _plan.tracesErrors);
     _kept = {};
     _surroundings = null;
+    _base = null;
   }
 
   /// Makes [program] as it is now. Little of what this needs for that is used
@@ -177,18 +179,34 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         if (reached.contains(id)) id: (changed.made[id] ?? _kept[id])!,
     };
     final live = _kept.values;
-    _code._tables.clear();
-    _kept.forEach((id, kept) {
-      if (kept.table case final table?) {
-        _code._placeTable(id, table, emission.symbol);
+    _placeTables(emission);
+    if (_base case final base?) {
+      try {
+        final bytes = base.patched(
+          [
+            for (final MapEntry(:key, :value) in _kept.entries)
+              if (!identical(value, base._kept[key])) key,
+          ],
+          _kept,
+          _code,
+          facts.layouts,
+          bindings,
+          _arguments,
+          surroundings,
+        );
+        _mark('patched');
+        return .ofBytes(bytes);
+      } on _NeedsLink catch (error) {
+        _mark('LINK ${error.why}');
       }
-    });
+    }
     final _CompiledCode code = (
       fragments: [for (final f in live) ...f.code],
       imports: {...emission.imports, for (final f in live) ...f.imports},
     );
     _mark('gather ${live.length}');
     if (Platform.environment['DARTC_PARTS'] != null) _tellSizes(read);
+    keepsPlaces = true;
     final image = await _code._image(
       root,
       code,
@@ -209,13 +227,41 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       quickly: true,
     );
     _mark('link and write');
+    _base = switch (lastPlaces) {
+      final places? => _LinkedBase(
+        image.bytes,
+        places,
+        _kept,
+        _layouts(live, facts.layouts),
+        (
+          literals: {..._code._literals},
+          constants: {..._code.constants},
+          tables: {..._code._tables},
+        ),
+        _arguments,
+        surroundings,
+        bindings._words,
+      ),
+      _ => null,
+    };
+    lastPlaces = null;
+    keepsPlaces = false;
+    _mark('base');
     return image;
   }
 
+  void _placeTables(_Emission emission) {
+    _code._tables.clear();
+    _kept.forEach((id, kept) {
+      if (kept.table case final table?) {
+        _code._placeTable(id, table, emission.symbol);
+      }
+    });
+  }
+
   void _tellSizes(MirProgram read) {
-    final sizes = <String, List<int>>{}, own = {
-      for (final r in _kept.keys) r.library,
-    };
+    final sizes = <String, List<int>>{},
+        own = {for (final r in _kept.keys) r.library};
     final kinds = <String, String>{}, kindOf = <String, String>{};
     final root = Platform.environment['DARTC_OWN'] ?? 'package:dartdoc/';
     for (final id in own) {
@@ -244,12 +290,20 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         s[5] += f.safepoints.length;
         for (final r in f.relocations) {
           final to = kinds[r.symbol];
-          s[switch (to) { 'own' => 6, 'dep' => 7, 'sdk' => 8, 'late' => 9, _ => 10 }]++;
+          s[switch (to) {
+            'own' => 6,
+            'dep' => 7,
+            'sdk' => 8,
+            'late' => 9,
+            _ => 10,
+          }]++;
         }
       }
     });
-    stderr.writeln('SIZES kind functions tables mir code relocations safepoints '
-        'to own, dep, sdk, late, other');
+    stderr.writeln(
+      'SIZES kind functions tables mir code relocations safepoints '
+      'to own, dep, sdk, late, other',
+    );
     sizes.forEach((k, v) => stderr.writeln('SIZES $k ${v.join(' ')}'));
     stderr.writeln('SIZES rss ${ProcessInfo.currentRss >> 20}');
     collectNext();
@@ -438,7 +492,10 @@ final class _Changed(
     for (final id in reached) {
       if (_plan._isMissing(id, _functions)) {
         if (Platform.environment['DARTC_PARTS'] != null) {
-          stderr.writeln('MISSING $id from ${[for (final k in reached) if ((made[k] ?? _kept[k])?.callees.contains(id) ?? false) k]}');
+          stderr.writeln(
+            'MISSING $id from ${[for (final k in reached)
+              if ((made[k] ?? _kept[k])?.callees.contains(id) ?? false) k]}',
+          );
         }
         throw _read.facts.refusals[id]!;
       }

@@ -3,7 +3,7 @@
 library;
 
 import 'dart:async' show StreamIterator, unawaited;
-import 'dart:collection' show Queue;
+import 'dart:collection' show Queue, UnmodifiableMapBase;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:io' show ProcessInfo, Platform, stderr;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
@@ -23,6 +23,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
+import 'package:dartc_linker/dartc_linker.dart'
+    show ImageSections, LinkedPlaces, bindText, keepsPlaces, lastPlaces;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/dwarf.dart';
@@ -86,6 +88,7 @@ part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/rebuilding.dart';
+part 'src/linked_base.dart';
 part 'src/traces.dart';
 part 'src/runtime_code.dart';
 
@@ -242,18 +245,19 @@ final class ObjectPlan({
       program,
       _code._foreignCode,
     );
-    MirProgram translated() => readShared(program.tables, found: numbering?.shared, (model) {
-      final entry = model.entryPoint;
-      if (entry == null) throw Refusal('no entry point');
-      return _frontEnd(
-        program,
-        model,
-        foreign,
-        entry,
-        false,
-        numbering,
-      ).command();
-    });
+    MirProgram translated() =>
+        readShared(program.tables, found: numbering?.shared, (model) {
+          final entry = model.entryPoint;
+          if (entry == null) throw Refusal('no entry point');
+          return _frontEnd(
+            program,
+            model,
+            foreign,
+            entry,
+            false,
+            numbering,
+          ).command();
+        });
     MirProgram read;
     try {
       read = translated();

@@ -370,6 +370,7 @@ typedef _Pool = ({
     backed: backed,
     isolates: isolates,
     split: split,
+    quickly: quickly,
   );
   return (object, image.entry!);
 }
@@ -388,6 +389,7 @@ NativeObject _linkable(
   required DataFragment? backed,
   required IsolateLayout? isolates,
   required _Split? split,
+  bool quickly = false,
 }) {
   final (plain, pointers) = _constantData(
     target,
@@ -397,6 +399,7 @@ NativeObject _linkable(
       ...image.constants,
       ...?labels?.data(called, image.text),
       ...?split?.tables,
+      if (quickly) ..._roomTable,
     },
     index: assets.index,
     has: split?.isThereFromTheStart,
@@ -410,6 +413,7 @@ NativeObject _linkable(
     objects: {
       isolates == null ? bindingData : isolateTemplate: ?backed,
       ...pointers,
+      if (quickly) _objectRoomSymbol: _objectRoomData,
     },
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {
