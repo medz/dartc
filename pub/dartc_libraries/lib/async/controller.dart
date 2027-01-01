@@ -151,7 +151,9 @@ final class _HubSink<T>(final StreamController<T> _controller)
 abstract base class _ControllerBase<T>()
     with _Hub<T>
     implements StreamController<T> {
-  final _done = _Future<void>();
+  /// What [done] gives, once somebody has asked. So it is of a zone that waits
+  /// for it, as that of this may run nothing meanwhile.
+  _Future<void>? _done;
 
   /// The stream that [addStream] adds.
   _AddedStream<T>? _added;
@@ -166,7 +168,8 @@ abstract base class _ControllerBase<T>()
   StreamSink<T> get sink => _HubSink(this);
 
   @override
-  Future<void> get done => _done;
+  Future<void> get done =>
+      _done ??= _isAbandoned ? _Future.ended() : _Future<void>();
 
   /// Whether nobody will ever get an event of this controller.
   bool get _isAbandoned;
@@ -194,31 +197,33 @@ abstract base class _ControllerBase<T>()
 
   @override
   Future<void> close() {
-    if (isClosed) return _done;
+    if (isClosed) return done;
     if (_added != null) _checkOpen();
     isClosed = true;
     _send(_Event(.done, null, null));
-    return _done;
+    return done;
   }
 
   @override
   Future addStream(Stream<T> source, {bool? cancelOnError}) {
     _checkOpen();
-    if (_isAbandoned) return _Future<void>.valued(null);
+    if (_isAbandoned) return _Future<void>.ended();
     final added = _added = _AddedStream(this);
     added._start(source, cancelOnError ?? false);
     return added._finished;
   }
 
   void _finishDone() {
-    if (!_done._isSettled) _done._settle(null, later: true);
+    final done = _done ??= _Future.ended();
+    if (!done._isSettled) done._settle(null, later: true);
   }
 
+  /// Gives what there is to wait for.
   Future<void>? _runOnCancel() {
     final callback = onCancel;
     if (callback == null) return null;
-    final Object result = Future<void>.sync(callback);
-    return result as Future<void>;
+    final result = Future<void>.sync(callback);
+    return _isDone(result) ? null : result;
   }
 }
 
