@@ -17,12 +17,22 @@ extern void nobody_has_this(void) __attribute__((weak));
 
 int counter = 5;
 static char zeros[100000];
+// More than a page, so that what the program itself has moves. All but the last
+// stays zero.
+static int64_t untouched[2100] = {[2099] = 7};
 static int twice(int x) { return x * 2; }
 static int square(int x) { return x * x; }
 static int (*const operations[])(int) = {twice, square, from_other};
 static int *middle = &shared_table[2];
 
 int via_table(int operation, int x) { return operations[operation](x); }
+
+int is_untouched(void) {
+  for (int i = 0; i < 2099; i++) {
+    if (((volatile int64_t *)untouched)[i]) return 0;
+  }
+  return ((volatile int64_t *)untouched)[2099] == 7;
+}
 
 int via_pointer(void) { return *middle + middle[1]; }
 

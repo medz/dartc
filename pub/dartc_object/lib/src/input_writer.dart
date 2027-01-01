@@ -282,7 +282,8 @@ extension on TextSection {
 
 extension on DataSection {
   /// What only has zeros at the end of this stays there, so the bytes of
-  /// [other] come before it and move it.
+  /// [other] come before it and move it. It moves by whole pages of ADRP, as
+  /// code can have built in that a symbol starts one.
   DataSection _followedBy(DataSection other) {
     if (other.memoryBytes == 0) return this;
     final boundary = max(alignment, other.alignment);
@@ -290,7 +291,7 @@ extension on DataSection {
     final filled = start + other.bytes.length;
     final hasZeros = zeroBytes != 0 || _next > bytes.length;
     final moved = hasZeros && other.bytes.isNotEmpty
-        ? aligned(filled - bytes.length, boundary)
+        ? aligned(filled - bytes.length, max(boundary, 4096))
         : 0;
     final int ownEnd = max(filled, moved + max(memoryBytes, _next));
     final zerosFrom = aligned(

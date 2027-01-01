@@ -37,6 +37,9 @@ external double power(double x, double y);
 )
 external int callBack(Pointer<NativeFunction<Int Function(Int)>> f, int x);
 
+@Native<Int Function()>(symbol: 'is_untouched')
+external int isUntouched();
+
 @Native<Int>()
 external int counter;
 @Native<Array<Int>>(symbol: 'shared_table')
@@ -69,6 +72,6 @@ void main() async {
         return true;
       }),
   ]);
-  print(kept);
+  print([kept, isUntouched()]);
   tell(nameOf(6));
 }

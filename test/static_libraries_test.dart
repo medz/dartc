@@ -97,7 +97,7 @@ zero one two three four five six many
 [1, 1, 2, 1]
 [1, 1.4142135623730951]
 16
-[true, true, true, true]
+[[true, true, true, true], 1]
 six
 ''',
           stderr: 'six\n',
