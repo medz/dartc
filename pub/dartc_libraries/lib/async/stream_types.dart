@@ -146,8 +146,8 @@ base class _StreamIterator<T>(Stream<T> stream) implements StreamIterator<T> {
 
   @override
   Future cancel() {
-    if (_isOver) return _Future<void>.ended();
+    if (_isOver) return _nothing;
     _end()?._settle(false, later: true);
-    return _subscription?.cancel() ?? _Future<void>.ended();
+    return _subscription?.cancel() ?? _nothing;
   }
 }
