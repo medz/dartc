@@ -249,6 +249,13 @@ extension CallLines on MirOp {
     _ => this,
   };
 
+  /// This operation, which also stands for one at [line] if that is noted.
+  MirOp alsoAt(SourceLine? line) {
+    if (line == null || !line.isNoted) return this;
+    final own = sourceLine, all = own?.or(line) ?? line;
+    return identical(all, own) ? this : atLine(all);
+  }
+
   /// This operation, of the body of [callee], once that body takes the place
   /// of [call] and [use] gives its values.
   MirOp movedInto(

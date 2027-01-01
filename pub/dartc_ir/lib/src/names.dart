@@ -60,9 +60,44 @@ final class const SourceLine(
 
   /// Whether the call may not become a jump, which leaves the frame first.
   final bool keepsFrame = false,
+
+  /// Whether this is only for a file beside the program. The code is then what
+  /// it is without lines, and equal code of several places becomes one.
+  final bool isNoted = false,
+
+  /// Other places that the same call stands for, in code that became one.
+  final List<SourceLine> others = const [],
 }) {
+  /// How many [others] are kept. One more than a trace tells, which shows that
+  /// there are more.
+  static const _mostOthers = 3;
+
   SourceLine get keepingFrame =>
       SourceLine(line, function: function, within: within, keepsFrame: true);
+
+  /// This line for a call that also stands for one at [other].
+  SourceLine or(SourceLine? other) {
+    if (other == null || others.length == _mostOthers) return this;
+    final own = SourceLine(
+      other.line,
+      function: other.function,
+      within: other.within,
+      isNoted: isNoted,
+    );
+    final more = [
+      for (final line in [own, ...other.others])
+        if (line != this && !others.contains(line)) line,
+    ];
+    return more.isEmpty
+        ? this
+        : SourceLine(
+            line,
+            function: function,
+            within: within,
+            isNoted: isNoted,
+            others: [...others, ...more.take(_mostOthers - others.length)],
+          );
+  }
 
   /// This line of [callee], once its body has taken the place of a call of it
   /// at [call].
@@ -70,8 +105,13 @@ final class const SourceLine(
     line,
     function: function ?? callee,
     within: within?.movedInto(callee, call) ?? call ?? const SourceLine(0),
+    isNoted: isNoted || (call?.isNoted ?? false),
+    others: others.isEmpty
+        ? others
+        : [for (final other in others) other.movedInto(callee, call)],
   );
 
+  /// Whether [other] is the same place, whatever [others] it has.
   @override
   bool operator ==(Object other) =>
       other is SourceLine &&

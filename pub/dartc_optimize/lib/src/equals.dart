@@ -30,7 +30,9 @@ final class _Form(
         ..add(b.definitions.length);
       for (final (_, op) in b.definitions) {
         // A trace shows the line, which one of the two would lose.
-        if (op.sourceLine case final line?) _parts.add(line);
+        if (op.sourceLine case final line? when !line.isNoted) {
+          _parts.add(line);
+        }
         _parts
           ..add(_formOf(op))
           ..add(op.inputs.length)
@@ -192,7 +194,7 @@ MirFunction _shareEqual(MirFunction body) {
 }
 
 /// [kept] with no more knowledge of its objects than [other] has, which does
-/// the same.
+/// the same, and with the lines of both.
 BasicBlock<MirOp> _knownToBoth(
   BasicBlock<MirOp> kept,
   BasicBlock<MirOp> other,
@@ -205,7 +207,7 @@ BasicBlock<MirOp> _knownToBoth(
           (FieldAccess a, FieldAccess b) when b.size < a.size => a.sized(
             b.size,
           ),
-          _ => op,
+          (_, final same) => op.alsoAt(same.sourceLine),
         },
       ),
   ],

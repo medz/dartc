@@ -132,8 +132,13 @@ extension on _Builder {
   }
 }
 
+extension on LibraryMir {
+  /// Whether calls have lines, for traces or only for a file.
+  bool get _hasLines => tracesErrors || notesLines;
+}
+
 /// The elements that have calls with lines.
-final class _Lined() {
+final class _Lined({required final bool hidesStarts}) {
   final _names = <Element, Declaration>{};
 
   /// What a trace tells of each, by what names it in a [SourceLine]. That is the
@@ -143,16 +148,16 @@ final class _Lined() {
   Declaration nameOf(Element element, Source source) {
     if (_names[element] case final name?) return name;
     final name = Declaration(library: 'dartc:read', name: '${_names.length}');
-    frames[name] = _frame(element, source);
+    frames[name] = _frame(element, source, hidesStarts: hidesStarts);
     return _names[element] = name;
   }
 }
 
 /// What a trace with lines tells of a call in [element]: its name and its
 /// [source], which lack the line and a parenthesis, or nothing where it leaves
-/// the call out.
-String _frame(Element element, Source source) {
-  if ('${element.library.uri}' == 'dart:async') {
+/// the call out. It [hidesStarts] of bodies if it tells who waits for them.
+String _frame(Element element, Source source, {bool hidesStarts = true}) {
+  if (hidesStarts && '${element.library.uri}' == 'dart:async') {
     switch (element.name) {
       // What only starts an `async` body.
       case '_begin':

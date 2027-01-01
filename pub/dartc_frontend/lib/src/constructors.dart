@@ -204,8 +204,7 @@ extension on _Builder {
       final words = [
         for (final p in sources._bodyParameters(target)) _locals[p]!,
       ];
-      // A function that only makes the object hands it on to its own body.
-      final line = _around ?? const SourceLine(-1);
+      final line = _around ?? _start;
       parts.bodies.add((object) {
         _told = line;
         _staticCall(target.body, [object, ...words]);

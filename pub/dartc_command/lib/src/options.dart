@@ -41,6 +41,9 @@ final class CommandOptions._({
 
   /// Whether the program loads what it imports deferred from files.
   required final bool splits,
+
+  /// Where the lines of the calls go, if the command asks for them.
+  required final String? debugFile,
   required final bool reportsTimes,
   required final CompileOptions compile,
 }) {
@@ -49,6 +52,13 @@ final class CommandOptions._({
   /// The configuration file that tells where the packages of the program are.
   late final String? configuration =
       entry.configuration ?? Packages.fileAround(source)?.path;
+
+  /// The directory of the project, or else of the source.
+  String get root =>
+      '${switch (configuration) {
+        final file? => File(file).absolute.parent.parent.uri,
+        null => File(source).absolute.parent.uri,
+      }}';
 
   /// What the program that dartc runs is told, which is where its packages are.
   /// A program does not know where it was compiled.
@@ -94,10 +104,14 @@ final class CommandOptions._({
       runsHooks: !given.has(.noHooks),
       reportsAssets: given.has(.reportAssets),
       splits: given.has(.split),
+      debugFile: given.last(.saveDebuggingInfo),
       reportsTimes: given.has(.timings),
       compile: CompileOptions(
         target: target,
-        define: {for (final text in given.all(.define)) ..._definition(text)},
+        define: {
+          for (final text in given.all(.define)) ..._definition(text),
+          if (given.has(.saveDebuggingInfo)) 'dartc.addresses': 'true',
+        },
         enableAsserts: command == .test || given.has(.enableAsserts),
         symbols: given.has(.symbols),
         threads: _numberOf(given, .threads),
@@ -134,11 +148,18 @@ final class CommandOptions._({
         Option.noHooks,
         Option.reportAssets,
         Option.split,
+        Option.saveDebuggingInfo,
       ]) {
         if (given.has(option)) {
           throw UsageError('${option.name} is for programs.');
         }
       }
+    }
+    if (given.has(.split) && given.has(.saveDebuggingInfo)) {
+      throw UsageError(
+        '${Option.saveDebuggingInfo.name} is not supported with '
+        '${Option.split.name} yet.',
+      );
     }
     if (given.command != .check && !target.makes(kind)) {
       throw UsageError(

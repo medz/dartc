@@ -36,6 +36,10 @@ final class _Codegen(
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
   var tracesErrors = false;
+
+  /// The directory that the paths in a file with the lines of calls count from,
+  /// or null without such a file.
+  String? linesRoot;
   late final Set<Declaration> _scalars;
 
   /// The functions that threads without an isolate can run.
@@ -369,7 +373,7 @@ final class _Codegen(
             ? null
             : (id) => (features?[id], _heapless.contains(id)),
         tags: general,
-        keepsLines: tracesErrors,
+        keepsLines: tracesErrors || linesRoot != null,
       );
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
       bodyOf = inliner.bodyOf;

@@ -1,5 +1,8 @@
 part of 'core.dart';
 
+/// Whether a trace also tells where each call is, for a file that has its line.
+const _tellsPlaces = bool.fromEnvironment('dartc.addresses');
+
 abstract interface class StackTrace {
   static const StackTrace empty = _StringStackTrace('');
   StackTrace();
@@ -88,6 +91,13 @@ final class _CallTrace implements StackTrace {
       final first = text._narrow[from];
       if (first > 0x0a) {
         count++;
+        if (_tellsPlaces) {
+          final start = namesBase() + loadInt32(functionNames());
+          final place = _addresses.getInt64(at) - 1 - start;
+          text
+            .._length -= 1
+            ..write(' (0x${place.toRadixString(16)})\n');
+        }
       } else {
         text._length = start;
         if (first == 1) break;

@@ -32,6 +32,7 @@ Future<CommandImage> buildExecutable(
   List<String>? files,
   bool splits = false,
   bool tracesErrors = false,
+  String? linesRoot,
   bool collectsAlways = false,
   Times? times,
 }) async {
@@ -52,6 +53,7 @@ Future<CommandImage> buildExecutable(
       options,
       splits: splits,
       tracesErrors: tracesErrors,
+      linesRoot: linesRoot,
       collectsAlways: collectsAlways,
     );
     await plan.readCommand(program);
@@ -135,6 +137,7 @@ ObjectPlan _plan(
   bool isLibrary = false,
   bool splits = false,
   bool tracesErrors = false,
+  String? linesRoot,
   required bool collectsAlways,
 }) => ObjectPlan(
   target: options.target,
@@ -144,6 +147,8 @@ ObjectPlan _plan(
   collectsAlways: collectsAlways,
   isolatePerThread: isLibrary && options.isolatePerThread,
   tracesErrors: tracesErrors,
+  linesRoot: linesRoot,
+  tellsPlaces: options.define.containsKey('dartc.addresses'),
   splits: splits,
 );
 

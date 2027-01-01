@@ -4,7 +4,7 @@ library;
 
 import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue;
-import 'dart:convert' show JsonEncoder, ascii, jsonEncode, utf8;
+import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:io' show Platform;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
@@ -25,6 +25,7 @@ import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
+import 'package:dartc_object/dwarf.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
@@ -42,6 +43,7 @@ import 'package:dartc_windows/services.dart'
 import 'src/other_collector.dart'
     if (dartc.library.collector) 'dartc:collector';
 import 'src/output.dart';
+import 'src/symbolize.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
@@ -52,6 +54,8 @@ export 'src/output.dart'
 
 export 'package:dartc_ir/program.dart' show Refusal;
 
+export 'src/symbolize.dart' show Symbolizer;
+
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
@@ -59,6 +63,7 @@ part 'src/own_services.dart';
 part 'src/bindings.dart';
 part 'src/call_lines.dart';
 part 'src/command.dart';
+part 'src/debugging.dart';
 part 'src/heap.dart';
 part 'src/heapless.dart';
 part 'src/interface.dart';
@@ -114,11 +119,20 @@ final class ObjectPlan({
   /// Whether every program records traces, for the report of what ends it.
   final bool tracesErrors = false,
 
+  /// The directory from which paths count in a file with the lines of calls, if
+  /// a command gives one. Apart from that it only records traces.
+  final String? linesRoot,
+
+  /// Whether traces tell where calls are in the code, which the report of any
+  /// failed check then has too.
+  final bool tellsPlaces = false,
+
   /// Whether a command loads what it imports deferred from files.
   final bool splits = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
-  final _Codegen _code = _Codegen(target, threads, simplifies: simplifies);
+  final _Codegen _code = _Codegen(target, threads, simplifies: simplifies)
+    ..linesRoot = linesRoot;
   late final ProgramFacts _front;
 
   /// The functions of a command until [command] opens them.
@@ -143,6 +157,7 @@ final class ObjectPlan({
     entry: entry,
     checksAssertions: checksAssertions,
     tracesErrors: tracesErrors,
+    notesLines: linesRoot != null,
     hasManyHosts: isolatePerThread,
     splits: splits,
     isRuntime: isRuntime,
