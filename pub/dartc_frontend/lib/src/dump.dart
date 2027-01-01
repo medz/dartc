@@ -9,8 +9,8 @@ final _tagNames = <int, String>{for (var i = 0; i < 6; i++) i: 'g$i'};
 
 String _wordsOf(Object name) => switch (name) {
   InterfaceElement() => '${name.library.uri} ${name.name}',
-  (final ExecutableElement e, final DartType type) =>
-    'fn ${declarationOf(e)} $type',
+  (final _Routine code, final _Kind? _, final DartType type) =>
+    'fn ${declarationOf(code.element)} $type',
   InterfaceType() => name.objectShape.key,
   _ => '$name',
 };

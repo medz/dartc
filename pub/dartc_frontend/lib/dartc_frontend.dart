@@ -249,6 +249,7 @@ final class LibraryMir(
             result.facts,
             old.idle,
             old.classes,
+            {...old.recipes, ..._recipes()},
           )
           .._endPart(isDone: true);
         return result;
@@ -408,6 +409,11 @@ final class LibraryMir(
           'left ${bodies.length}',
         );
       }
+      final idle = {
+        for (final i in _instances.values)
+          if (i.waits) i.id,
+      };
+      final recipes = numbering == null ? null : _recipes();
       // Whoever gets them decides how long they last.
       _instances.clear();
       _copies.clear();
@@ -421,14 +427,12 @@ final class LibraryMir(
           LibraryMirStored._treesOf(libraries),
           _worldOf(),
           facts,
-          {
-            for (final i in _instances.values)
-              if (i.waits) i.id,
-          },
+          idle,
           [
             for (final c in _objects.created)
               (_TypeWriter(model)..add(c.shape)).words,
           ],
+          recipes!,
         );
         _constants.leave();
         return MirProgram(facts, numbering._settled, known);

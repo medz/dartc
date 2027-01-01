@@ -233,7 +233,11 @@ final class _Closures(final LibraryMir sources) {
       (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
     );
     final canonical = routine.canonical, type = _typeOf(canonical);
-    final tag = sources._tags.take((canonical.element, type), type, .function);
+    final tag = sources._tags.take(
+      (canonical, bound, type),
+      type,
+      .function,
+    );
     final made = _Target(
       canonical,
       bound,

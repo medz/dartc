@@ -188,6 +188,8 @@ extension on _Codegen {
   }) async {
     final _RuntimeUse use = thread == .linuxHost ? .hostedCommand : .command;
     final split = _split(features), labels = _functionLabels;
+    final own = await _runtimeFor(use, code, heap, isolates, watches: watches);
+    _mark('  runtime');
     final (object, main) = _commandObject(
       target,
       code,
@@ -207,11 +209,13 @@ extension on _Codegen {
       layouts: usesHeap ? heap : null,
       collectsAlways: collectsAlways,
       tracers: _tracers,
-      runtime: await _runtimeFor(use, code, heap, isolates, watches: watches),
+      runtime: own,
       quickly: quickly,
     );
+    _mark('  tables and constants');
     final (closed, entry) = _started(object, target, main, arguments, thread);
-    return linkNativeExecutable(
+    _mark('  services');
+    final image = linkNativeExecutable(
       _foreignCode?.joinedTo(closed) ?? closed,
       target,
       entry: entry,
@@ -222,6 +226,8 @@ extension on _Codegen {
       modules: split?.files,
       debugFile: labels?.fileFor(target),
     );
+    _mark('  relocations');
+    return image;
   }
 }
 

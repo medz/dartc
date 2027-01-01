@@ -188,6 +188,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       imports: {...emission.imports, for (final f in live) ...f.imports},
     );
     _mark('gather ${live.length}');
+    if (Platform.environment['DARTC_PARTS'] != null) _tellSizes(read);
     final image = await _code._image(
       root,
       code,
@@ -209,6 +210,49 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     );
     _mark('link and write');
     return image;
+  }
+
+  void _tellSizes(MirProgram read) {
+    final sizes = <String, List<int>>{}, own = {
+      for (final r in _kept.keys) r.library,
+    };
+    final kinds = <String, String>{}, kindOf = <String, String>{};
+    final root = Platform.environment['DARTC_OWN'] ?? 'package:dartdoc/';
+    for (final id in own) {
+      kindOf[id] = id.startsWith('dartc:') && !id.startsWith('dartc:_')
+          ? 'late'
+          : id.startsWith('dart')
+          ? 'sdk'
+          : id.startsWith(root) || id.startsWith('file:')
+          ? 'own'
+          : 'dep';
+    }
+    _kept.forEach((id, k) {
+      final kind = kindOf[id.library]!;
+      for (final f in k.code) {
+        kinds[f.symbol] = kind;
+      }
+    });
+    _kept.forEach((id, k) {
+      final s = sizes[kindOf[id.library]!] ??= List.filled(12, 0);
+      s[0]++;
+      if (k.table != null) s[1]++;
+      s[2] += k.source?.code.size ?? 0;
+      for (final f in k.code) {
+        s[3] += f.code.length;
+        s[4] += f.relocations.length;
+        s[5] += f.safepoints.length;
+        for (final r in f.relocations) {
+          final to = kinds[r.symbol];
+          s[switch (to) { 'own' => 6, 'dep' => 7, 'sdk' => 8, 'late' => 9, _ => 10 }]++;
+        }
+      }
+    });
+    stderr.writeln('SIZES kind functions tables mir code relocations safepoints '
+        'to own, dep, sdk, late, other');
+    sizes.forEach((k, v) => stderr.writeln('SIZES $k ${v.join(' ')}'));
+    stderr.writeln('SIZES rss ${ProcessInfo.currentRss >> 20}');
+    collectNext();
   }
 
   /// The [functions] that do without the heap.

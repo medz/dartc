@@ -182,6 +182,7 @@ final class _LastingTags() extends _Tags {
       final known = _named[name];
       if (known == null) break;
       if (_live.add(known)) return known;
+      stderr.writeln('TWICE $name');
       name += "'";
     }
     final tag = _named[name] = add();
@@ -192,8 +193,8 @@ final class _LastingTags() extends _Tags {
   static String _textOf(Object name) => switch (name) {
     InterfaceElement() => '${name.library.uri} ${name.name}',
     // Most closures come after others whose lines change.
-    (final ExecutableElement e, final DartType type) =>
-      '${declarationOf(e)} ${type.key}',
+    (final _Routine code, final _Kind? bound, final DartType type) =>
+      '${code.declaration} ${bound?.key} ${type.key}',
     final DartType type => type.key,
     _ => '$name',
   };

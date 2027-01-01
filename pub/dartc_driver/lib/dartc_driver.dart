@@ -5,7 +5,7 @@ library;
 import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
-import 'dart:io' show Platform, stderr;
+import 'dart:io' show ProcessInfo, Platform, stderr;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';

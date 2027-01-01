@@ -149,8 +149,12 @@ final class _Changes(
   /// The libraries whose functions are translated again.
   final Set<String> touched,
 
-  /// The names whose declarations look different from outside.
+  /// The names of members of classes whose declarations look different from
+  /// outside. What chooses among classes goes by them.
   final Set<String> names,
+
+  /// All declarations that do, each with its library and class.
+  final Set<String> members,
 );
 
 /// Tells that only the whole program answers what a function asks.
@@ -167,7 +171,22 @@ final class _Stored(
 
   /// The classes of the objects, by what [_TypeWriter] says of each.
   final List<List<String>> classes,
+
+  /// How to ask for the instances of generic functions.
+  final Map<Declaration, _Recipe> recipes,
 );
+
+/// Names a function of a library, with the [types] that stand for its type
+/// parameters as a [_TypeWriter] says them.
+final class _Recipe(
+  final String library,
+  final String owner,
+  final String name,
+  final List<List<String>> types, {
+  required final int sort,
+  required final bool isBody,
+  required final int nth,
+});
 
 /// Writes types as words that mean the same in the next program.
 final class _TypeWriter(final Model model) {
@@ -245,12 +264,51 @@ final class _TypeReader(final LibraryMir sources) {
     return isNullable ? type.orNull : type;
   }
 
+  InterfaceElement _classOf(String uri, String name) =>
+      _classes[(uri, name)] ??= [
+        for (final e in _libraries[uri]?.declarations ?? const <Element>[])
+          if (e is InterfaceElement && e.name == name) e,
+      ].firstOrNull ?? (throw NeedsWhole('no class $uri $name'));
+
+  static int sortOf(ExecutableElement e) => switch (e) {
+    GetterElement() => 1,
+    SetterElement() => 2,
+    ConstructorElement() => 3,
+    _ => 0,
+  };
+
+  /// The function that [recipe] names, or null if there is none any more.
+  _Routine? routine(_Recipe recipe) {
+    final _Recipe(:library, :owner, :name, :sort) = recipe;
+    final within = [
+      for (final e in _libraries[library]?.declarations ?? const <Element>[])
+        if (owner.isNotEmpty && e is InstanceElement && e.name == owner)
+          ...[...e.members, if (e is InterfaceElement) ?e.getConstructor(name)]
+        else if (owner.isEmpty)
+          e,
+    ];
+    final found = [
+      for (final e in within)
+        for (final f in [
+          if (e is ExecutableElement) e,
+          if (e is PropertyInducingElement) ...[e.getter, ?e.setter],
+        ])
+          if (f.name == name && sortOf(f) == sort) f,
+    ].firstOrNull;
+    return found == null
+        ? null
+        : _Routine(
+            found,
+            ownTypes(_Routine._parametersOf(found), [
+              for (final t in recipe.types) read(t),
+            ]),
+            isBody: recipe.isBody,
+            nth: recipe.nth,
+          );
+  }
+
   InterfaceType _class() {
-    final uri = _word(), name = _word();
-    final element = _classes[(uri, name)] ??= [
-      for (final e in _libraries[uri]?.declarations ?? const <Element>[])
-        if (e is InterfaceElement && e.name == name) e,
-    ].firstOrNull ?? (throw NeedsWhole('no class $uri $name'));
+    final element = _classOf(_word(), _word());
     final count = int.parse(_word());
     return element.instantiate([for (var i = 0; i < count; i++) _next()]);
   }
@@ -275,7 +333,7 @@ extension LibraryMirStored on LibraryMir {
   _Changes _changesSince(_Stored old) {
     final now = _treesOf(libraries);
     if (now.length != old.trees.length) throw NeedsWhole('libraries');
-    final touched = <String>{}, names = <String>{};
+    final touched = <String>{}, names = <String>{}, members = <String>{};
     var isSeen = false;
     now.forEach((uri, trees) {
       final before = old.trees[uri];
@@ -295,10 +353,13 @@ extension LibraryMirStored on LibraryMir {
             final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
             if (a.containsKey('$owner{')) throw NeedsWhole('class: $key');
             if (!isNew) throw NeedsWhole('declaration: $key');
-          } else if (!key.startsWith('f .')) {
-            names.add(name.replaceAll('=', ''));
-          } else if (!isNew) {
-            names.add(name.replaceAll('=', ''));
+          } else {
+            final plain = name.replaceAll('=', '');
+            final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
+            if (owner.isNotEmpty) {
+              names.add(plain.startsWith('_') ? '$uri $plain' : plain);
+            }
+            if (!isNew) members.add('$uri $owner.$plain');
           }
         }
       }
@@ -320,7 +381,7 @@ extension LibraryMirStored on LibraryMir {
         }
       }
     }
-    return _Changes(touched, names);
+    return _Changes(touched, names, members);
   }
 
   /// All that functions which are only made at the end follow from, as names.
@@ -363,16 +424,22 @@ extension LibraryMirStored on LibraryMir {
   /// [NeedsWhole] if more than the functions of those libraries follows.
   MirProgram _partly(Declaration root, _Stored old, _Changes changes) {
     final kept = numbering!._functions, stale = <Declaration>{};
-    if (changes.names.isNotEmpty) {
+    if (changes.names.isNotEmpty || changes.members.isNotEmpty) {
       final words = RegExp(
-        '\\b(?:${changes.names.map(RegExp.escape).join('|')})\\b',
+        '(?:method|call|etter) '
+        '(?:${changes.names.map(RegExp.escape).join('|')})\\[',
       );
       for (final MapEntry(key: id, :value) in kept.entries) {
-        if (!id.library.startsWith('dartc:')) continue;
-        if (words.hasMatch(id.name) ||
+        // Those of the libraries begin in the same way.
+        if (!id.library.startsWith('dartc:') ||
+            id.library.startsWith('dartc:_')) {
+          continue;
+        }
+        if (changes.names.isNotEmpty && words.hasMatch(id.name) ||
             value.callees.any(
               (c) =>
-                  changes.touched.contains(c.library) && words.hasMatch(c.name),
+                  changes.touched.contains(c.library) &&
+                  changes.members.contains(_memberOf(c)),
             )) {
           stale.add(id);
         }
@@ -436,11 +503,22 @@ extension LibraryMirStored on LibraryMir {
             isMore = true;
           }
           if (isMore) continue;
+          for (final id in later) {
+            if (old.recipes[id] case final recipe? when made.add(id)) {
+              final routine = reader.routine(recipe);
+              if (routine == null) continue;
+              final limits = _limitsOf(routine);
+              if (limits.contains(null)) continue;
+              _request(routine, [for (final k in limits) k!]);
+              isMore = true;
+            }
+          }
+          if (isMore) continue;
           // What declares a closure can be out of the program by now.
           for (final id in later) {
-            final end = id.name.lastIndexOf('.closure@');
-            if (end < 0) continue;
-            final around = id.name.substring(0, end);
+            final parts = id.name.split('.closure@');
+            for (final (n, _) in parts.skip(1).indexed) {
+              final around = parts.take(n + 1).join('.closure@');
             for (final i in _instances.values.toList()) {
               if (i.body != null ||
                   i.id.library != id.library ||
@@ -450,6 +528,7 @@ extension LibraryMirStored on LibraryMir {
               i.waits = false;
               i.body = _packed(_build(i, false));
               isMore = true;
+            }
             }
           }
           if (isMore) continue;
@@ -585,13 +664,46 @@ extension LibraryMirStored on LibraryMir {
     }
   }
 
+  /// The declaration that [id] is code of, as [_Changes] names it.
+  static String _memberOf(Declaration id) {
+    final end = id.name.indexOf(RegExp(r'[<\[@]'));
+    final name = (end < 0 ? id.name : id.name.substring(0, end)).replaceFirst(
+      RegExp(r'\b[gs]et:'),
+      '',
+    );
+    return '${id.library} ${name.contains('.') ? '' : '.'}$name';
+  }
+
+  Map<Declaration, _Recipe> _recipes() => {
+    for (final _Instance(:id, :routine) in _instances.values)
+      if (routine.types.isNotEmpty &&
+          routine.place == null &&
+          routine.alias == null &&
+          routine.inherited == null &&
+          !routine.isForwarder &&
+          !id.library.startsWith('dart') &&
+          routine.element is! LocalFunctionElement)
+        id: _Recipe(
+          '${routine.library.uri}',
+          routine.element.enclosingElement?.name ?? '',
+          routine.element.name,
+          [for (final t in routine.shape) (_TypeWriter(model)..add(t)).words],
+          sort: _TypeReader.sortOf(routine.element),
+          isBody: routine.isBody,
+          nth: routine.nth,
+        ),
+  };
+
   String _why(
     String what,
     Declaration id,
     Map<Declaration, Declaration> from,
     Map<Declaration, BuiltFunction> kept,
   ) {
-    final path = <String>[];
+    final path = <String>[
+      'recipe ${numbering!._stored!.recipes[id]?.types} of '
+          '${numbering!._stored!.recipes.length}',
+    ];
     for (Declaration? at = id; at != null && path.length < 3; at = from[at]) {
       path.add('${kept.containsKey(at) ? 'old' : 'NEW'} '
           '${_instances[at]?.waits} ${at.library} ${at.name}');
