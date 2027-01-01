@@ -39,11 +39,56 @@ final class Numbering({required final bool keepsLines}) {
     ];
   }
 
-  void _endPart({required bool isDone}) {
-    _tags.endPart();
-    if (!isDone) _stored = null;
+  /// The program after the last one that [mark] took, and its functions.
+  _Stored? _nextStored;
+  Map<Declaration, BuiltFunction>? _next;
+
+  /// Whether the next program can come from the marked one and what it touches.
+  bool _goesOn = true;
+
+  /// Whether the last program changed what the marked one has, which then does
+  /// not come back.
+  bool isOther = false;
+
+  /// How many functions the last program had translated, and whether these were
+  /// all.
+  int translated = 0;
+  bool isWhole = true;
+
+  /// How much there was of each at the last [mark].
+  ({int operations, int constants, int tables})? _marked;
+
+  /// The constants with symbols that stand for other data in each program.
+  Iterable<String> get reserved => _constants._reserved;
+
+  /// Has the next programs go on from this one.
+  void mark() {
+    if (_next case final next?) _functions = next;
+    if (_nextStored case final next?) _stored = next;
+    _next = _nextStored = null;
+    _goesOn = true;
+    isOther = false;
+    _tags.mark();
+    _marked = (
+      operations: _packs.operations.length,
+      constants: _constants._keys.length,
+      tables: _tables.length,
+    );
   }
 
+  /// Takes back all since the last [mark], so that the next program gets what
+  /// it would have got right after that.
+  void reset() {
+    final (:operations, :constants, :tables) = _marked!;
+    _next = _nextStored = null;
+    _goesOn = true;
+    _tags.reset();
+    _packs.shorten(operations);
+    if (_settled.length > operations) _settled.length = operations;
+    _shorten(_constants._keys, constants);
+    _constants._reserved.removeWhere((s) => int.parse(s.split(".").last) >= constants);
+    _shorten(_tables, tables);
+  }
 
   /// How many operations and constants the first program had.
   int _first = 0;
@@ -69,6 +114,7 @@ final class Numbering({required final bool keepsLines}) {
         changed.add(op);
       }
     }
+    isOther = _tags.moved || changed.isNotEmpty;
     if (_first == 0) _first = _count;
     // Seldom any.
     bool isChanged(PackedFunction function) =>
@@ -82,7 +128,7 @@ final class Numbering({required final bool keepsLines}) {
               ),
             );
     return [
-      ...(_functions = {
+      ...(_next = {
         for (final body in bodies)
           body.code.declaration: switch (_functions[body.code.declaration]) {
             final old?
@@ -93,6 +139,12 @@ final class Numbering({required final bool keepsLines}) {
       }).values,
     ];
   }
+}
+
+/// Takes out of [map] all that came after its first [length] entries.
+void _shorten<K, V>(Map<K, V> map, int length) {
+  if (map.length == length) return;
+  map.keys.skip(length).toList().forEach(map.remove);
 }
 
 /// The tags of a program that changes. What has the same name as before gets
@@ -122,21 +174,77 @@ final class _LastingTags() extends _Tags {
   /// Whether the last [settle] gave other numbers to tags that had some.
   bool moved = false;
 
+  /// What there was at the last [mark].
+  ({
+    int free,
+    int named,
+    int families,
+    Set<int> live,
+    Set<int> classes,
+    Set<int> gone,
+    Map<int, int> counts,
+    Map<int, List<int>> unused,
+    Map<int, int> starts,
+    Map<int, int> ends,
+    Map<_Tagged, int> spare,
+  })?
+  _marked;
+
   Set<int> _others = const {};
+
+  void mark() {
+    _live.addAll(_others);
+    _others = const {};
+    _marked = (
+      free: _free,
+      named: _named.length,
+      families: _families.length,
+      live: {..._live},
+      classes: {..._classes},
+      gone: {..._gone},
+      counts: {..._counts},
+      unused: _unused.map((row, tags) => MapEntry(row, [...tags])),
+      starts: {..._starts},
+      ends: {..._ends},
+      spare: {..._spare},
+    );
+  }
+
+  void reset() {
+    final old = _marked!;
+    _free = old.free;
+    _shorten(_named, old.named);
+    _shorten(_families, old.families);
+    _others = const {};
+    _after = const {};
+    void renew<K, V>(Map<K, V> map, Map<K, V> old) => map
+      ..clear()
+      ..addAll(old);
+    for (final (set, old) in [
+      (_live, old.live),
+      (_classes, old.classes),
+      (_gone, old.gone),
+    ]) {
+      set
+        ..clear()
+        ..addAll(old);
+    }
+    renew(_counts, old.counts);
+    renew(_unused, old.unused.map((row, tags) => MapEntry(row, [...tags])));
+    renew(_starts, old.starts);
+    renew(_ends, old.ends);
+    renew(_spare, old.spare);
+  }
 
   /// Starts what is new in the same program.
   void beginPart() {
-    _others = {..._live};
+    _others = _marked!.live;
     _live.clear();
-  }
-
-  void endPart() {
-    _live.addAll(_others);
-    _others = const {};
   }
 
   /// Starts another program.
   void begin() {
+    if (_marked != null) return _live.clear();
     _named.removeWhere((_, tag) {
       if (_live.contains(tag)) return false;
       if (_classes.contains(tag)) {

@@ -25,11 +25,7 @@ final class PackedForms({
 
   /// The place of an operation that does all that [op] does.
   int placeOf(MirOp op) {
-    final key = switch (op) {
-      StaticCall(:final target) => target,
-      FieldAccess(:final field, :final size) => size << 32 ^ field,
-      _ => null,
-    };
+    final key = _keyOf(op);
     if (key == null) return _places[_whole(op)] ??= _add(op);
     final first = _latest[key];
     for (var at = first; at != null; at = _previous[at]) {
@@ -67,6 +63,27 @@ final class PackedForms({
     operations.add(op.sourceLine == null ? op : op.atLine(null));
     return operations.length - 1;
   }
+
+  /// Takes out all but the first [length] operations.
+  void shorten(int length) {
+    for (var place = operations.length - 1; place >= length; place--) {
+      final op = operations.removeLast();
+      final key = _keyOf(op);
+      if (key == null) {
+        _places.remove(_whole(op));
+      } else if (_previous.remove(place) case final before?) {
+        _latest[key] = before;
+      } else {
+        _latest.remove(key);
+      }
+    }
+  }
+
+  static Object? _keyOf(MirOp op) => switch (op) {
+    StaticCall(:final target) => target,
+    FieldAccess(:final field, :final size) => size << 32 ^ field,
+    _ => null,
+  };
 
   /// Has [change] for each operation in its place. No function is packed later.
   /// A [FunctionOp] stays one and nothing else becomes one, since the lines of a

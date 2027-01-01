@@ -610,7 +610,10 @@ extension LibraryMirStored on LibraryMir {
     for (final f in settled) {
       bodies[f.code.declaration] = f;
     }
-    numbering!._functions = bodies;
+    numbering!
+      .._next = bodies
+      ..translated = made.length
+      ..isWhole = false;
     final facts = _joined(old.facts, _facts(own, const {}), bodies);
     stderr.writeln('PARTLY ${made.length} of ${bodies.length}');
     return MirProgram(facts, numbering!._settled, [...bodies.values]);
@@ -738,9 +741,10 @@ extension LibraryMirStored on LibraryMir {
     entries: a.entries,
     heapless: a.heapless,
     places: {...a.places, ...b.places},
+    // Only the whole program tells all that the form of a type has.
     constants: {...b.constants, ...a.constants},
-    failures: {...b.failures, ...a.failures},
-    layouts: {...b.layouts, ...a.layouts},
+    failures: {...a.failures, ...b.failures},
+    layouts: {...a.layouts, ...b.layouts},
     generalTags: a.generalTags,
     labels: switch ((a.labels, b.labels)) {
       (final a?, final b?) => (base: a.base, names: {...a.names, ...b.names}),

@@ -144,6 +144,12 @@ final class _Codegen(
     return true;
   });
 
+  /// Takes out the names of all but the first symbols and [texts].
+  void _shorten(int names, int texts) {
+    symbols.keys.skip(names).toList().forEach(symbols.remove);
+    _literals.keys.skip(texts).toList().forEach(_literals.remove);
+  }
+
   void _placeTable(
     Declaration id,
     TableOp<Object> table,

@@ -48,8 +48,9 @@ List<Fragment> _throwEntries(
   Target target,
   Iterable<Fragment> code,
   UnwindTable? table,
-  Map<String, int> isolated,
-) {
+  Map<String, int> isolated, {
+  bool savesAll = false,
+}) {
   if (table == null) return const [];
   final symbol = _serviceSymbol(throwOutward);
   final thrower = _serviceSymbol(throwObject);
@@ -60,7 +61,9 @@ List<Fragment> _throwEntries(
       thrower,
       search: _serviceSymbol(table.layout.search),
       // Only a register that some frame saves can differ where a handler is.
-      saved: code.fold(0, (bits, f) => bits | (f.exit?.$1 ?? 0)),
+      saved: savesAll
+          ? (1 << isaOf(target).registers.bank.length) - 1
+          : code.fold(0, (bits, f) => bits | (f.exit?.$1 ?? 0)),
       anchor: table.anchor,
       caught: isolated[caughtObject],
     ),

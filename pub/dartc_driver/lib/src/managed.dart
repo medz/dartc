@@ -234,7 +234,7 @@ _ProgramImage _assembleProgram(
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
   _addServices(code, runtime, symbolOf, unwinding, [
     ..._throwServices(unwinding, space, fragments).map(compiled),
-    ..._throwEntries(target, all, unwinding, isolated),
+    ..._throwEntries(target, all, unwinding, isolated, savesAll: quickly),
     if (heap != null)
       for (final service in heap._services(
         target,

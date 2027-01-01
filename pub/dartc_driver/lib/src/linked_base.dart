@@ -36,12 +36,28 @@ final class _LinkedBase(
   final _Arguments arguments,
   final _Surroundings surroundings,
   final List<({int bits, String? reference})> _words,
+  final Map<Declaration, int> _started,
+  final Map<Declaration?, int>? _circles,
+
+  /// How many symbols and texts had names.
+  final int _symbolCount,
+  final int _textCount,
+  final _WordPlaces _wordPlaces,
 ) {
   NativeObject get _object => _places.object;
 
   /// The code here of each function that has been another since, or null for one
   /// that is not here.
   final _before = <Declaration, _KeptCode?>{};
+
+  /// Has [kept] be as it was here.
+  void leave(Map<Declaration, _KeptCode> kept) {
+    _before.forEach((id, own) {
+      own == null ? kept.remove(id) : kept[id] = own;
+    });
+    _before.clear();
+    surroundings.words.goBack(_wordPlaces);
+  }
 
   /// Notes that [id], which had the code [own] so far, has another now.
   void before(Declaration id, _KeptCode? own) =>
@@ -51,6 +67,7 @@ final class _LinkedBase(
   Uint8List patched(
     Map<Declaration, _KeptCode> kept,
     _Codegen code,
+    Iterable<String> reserved,
     String Function(Declaration) symbolOf,
     Map<int, InstanceEdges> edges,
     _Bindings bindings,
@@ -65,7 +82,18 @@ final class _LinkedBase(
     for (final (i, word) in bindings._words.indexed) {
       if (word != _words[i]) throw _NeedsLink('variables');
     }
-    if (Platform.environment['DARTC_CHECK'] != null) _checkPool(code._pool);
+    final pool = code._pool;
+    final data = [
+      for (final symbol in reserved)
+        if (_places.addresses.containsKey(symbol) &&
+            pool.constants.containsKey(symbol) &&
+            _textOf(pool.constants[symbol]!) !=
+                _textOf(_pool.constants[symbol]!))
+          symbol,
+    ];
+    if (Platform.environment['DARTC_CHECK'] != null) {
+      _checkPool(pool, {...data});
+    }
     final own = _changed(kept);
     _mark('  own ${own.length}');
     for (final id in own) {
@@ -73,7 +101,6 @@ final class _LinkedBase(
         code._placeTable(id, table, symbolOf);
       }
     }
-    final pool = code._pool;
     final tables = <String, Map<int, String>>{
       for (final id in own)
         if (kept[id]!.table != null)
@@ -83,6 +110,7 @@ final class _LinkedBase(
     final module = _module(
       code,
       own,
+      data,
       fragments,
       tables,
       _layoutsWith(_before.keys, kept, edges),
@@ -114,16 +142,19 @@ final class _LinkedBase(
       ..sort((a, b) => '$a'.compareTo('$b'));
   }
 
-  void _checkPool(_Pool pool) {
-    String text(ConstantData? c) => '${c?.tag} ${c?.text} ${c?.fields}';
+  static String _textOf(ConstantData c) => '${c.tag} ${c.text} ${c.fields}';
+
+  void _checkPool(_Pool pool, Set<String> changed) {
     final others = [
       for (final MapEntry(:key, :value) in pool.constants.entries)
         if (_pool.constants[key] case final old?
-            when !identical(old, value) && text(old) != text(value))
+            when !identical(old, value) &&
+                !changed.contains(key) &&
+                _textOf(old) != _textOf(value))
           key,
     ];
     if (others.isNotEmpty) {
-      throw _NeedsLink('${others.length} other constants, ${others.first}');
+      throw _NeedsLink('${others.length} other constants, ${others.first} ${_textOf(_pool.constants[others.first]!)} now ${_textOf(pool.constants[others.first]!)}');
     }
   }
 
@@ -133,7 +164,7 @@ final class _LinkedBase(
     if (a.table != null || b.table != null) return false;
     for (final (i, f) in a.code.indexed) {
       final g = b.code[i];
-      if (!sameValues(f.packed, g.packed) ||
+      if (!_areSame(f.packed, g.packed) ||
           f.lines.length != g.lines.length ||
           [for (final (i, line) in f.lines.indexed) line != g.lines[i]]
               .contains(true)) {
@@ -172,19 +203,28 @@ final class _LinkedBase(
         have(shape.tag, _layoutOf(shape, {shape.tag: ?own}));
       }
     }
+    // The collector has only what it needs for the objects here.
+    if (others.values.any((l) => l.weak != null) ||
+        others.isNotEmpty && !_layouts.values.any((l) => l.stride != 0)) {
+      throw _NeedsLink('objects');
+    }
     return others.isEmpty ? null : {..._layouts, ...others};
   }
+
+  static bool _areSame(List<int> a, List<int> b) =>
+      a.length == b.length && sameValues(a, b);
 
   static bool _isSameLayout(HeapLayout a, HeapLayout? b) =>
       b != null &&
       a.fields == b.fields &&
       a.stride == b.stride &&
-      sameValues(a.references, b.references) &&
-      sameValues(a.deferred, b.deferred);
+      _areSame(a.references, b.references) &&
+      _areSame(a.deferred, b.deferred);
 
   NativeObject _module(
     _Codegen code,
     List<Declaration> own,
+    List<String> data,
     List<Fragment> fragments,
     Map<String, Map<int, String>> tables,
     Map<int, HeapLayout>? layouts,
@@ -211,10 +251,12 @@ final class _LinkedBase(
       unwinding: unwinding.output,
       quickly: true,
     );
-    final pool = code._pool, ours = {...text.symbols.keys, ...tables.keys};
+    final pool = code._pool,
+        ours = {...text.symbols.keys, ...tables.keys, ...data};
     bool has(String symbol) =>
         ours.contains(symbol) || !_places.addresses.containsKey(symbol);
     final named = {
+      ...data,
       for (final f in fragments)
         for (final r in f.relocations)
           if (has(r.symbol) && !text.symbols.containsKey(r.symbol)) r.symbol,
@@ -249,7 +291,8 @@ final class _LinkedBase(
     final addresses = _places.addresses;
     final start = addresses[_roomSymbol]!;
     final constantsAt = aligned(
-      start + module.text.bytes.length,
+      // A throw reads the word behind a call.
+      start + module.text.bytes.length + 8,
       max(16, module.constants.alignment),
     );
     final objectsAt = aligned(

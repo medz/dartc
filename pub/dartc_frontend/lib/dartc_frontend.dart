@@ -238,24 +238,24 @@ final class LibraryMir(
 
   /// What [entry] reaches.
   MirProgram command() {
-    if (numbering case Numbering(_stored: final old?)) {
+    if (numbering case Numbering(_goesOn: true, _stored: final old?)) {
       try {
         final changes = _changesSince(old);
         final result = _partly(start!, old, changes);
-        numbering!
-          .._stored = _Stored(
-            LibraryMirStored._treesOf(libraries),
-            old.world,
-            result.facts,
-            old.idle,
-            old.classes,
-            {...old.recipes, ..._recipes()},
-          )
-          .._endPart(isDone: true);
+        numbering!._nextStored = _Stored(
+          LibraryMirStored._treesOf(libraries),
+          old.world,
+          result.facts,
+          old.idle,
+          old.classes,
+          {...old.recipes, ..._recipes()},
+        );
         return result;
       } on NeedsWhole catch (problem) {
         stderr.writeln('WHOLE ${problem.why}');
-        numbering!._endPart(isDone: false);
+        numbering!
+          ..reset()
+          .._goesOn = false;
         rethrow;
       }
     }
@@ -422,8 +422,9 @@ final class LibraryMir(
       _settleTags();
       if (numbering case final numbering?) {
         final known = numbering._settle(this, bodies);
+        numbering.isWhole = true;
         final facts = _facts(known, exports);
-        numbering._stored = _Stored(
+        numbering._nextStored = _Stored(
           LibraryMirStored._treesOf(libraries),
           _worldOf(),
           facts,
@@ -560,8 +561,8 @@ final class LibraryMir(
   final _unsendable = <InterfaceElement, bool>{};
 
   late final _Tags _tags = switch (numbering) {
-    Numbering(:final _tags, :final _stored) =>
-      _stored == null ? (_tags..begin()) : (_tags..beginPart()),
+    Numbering(:final _tags, :final _stored, :final _goesOn) =>
+      _stored == null || !_goesOn ? (_tags..begin()) : (_tags..beginPart()),
     null => _Tags(_objects.endTag),
   };
 

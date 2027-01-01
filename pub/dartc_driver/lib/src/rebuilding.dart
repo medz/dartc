@@ -79,6 +79,10 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   _LinkedBase? _base;
   var _last = _LastTime();
 
+  /// How many functions are translated for a program before the next ones start
+  /// from that one.
+  static const _most = 2000;
+
   /// Keeps no code.
   void _forget() {
     _kept = {};
@@ -91,6 +95,8 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   }
 
   _Codegen get _code => _plan._code;
+  bool get _collectsAlways =>
+      _plan.collectsAlways || Platform.environment['DARTC_ALWAYS'] != null;
 
   void _start() {
     _plan = _newPlan();
@@ -122,14 +128,20 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     if (_isWhole || (assets?.linked.isNotEmpty ?? false)) return await whole();
     if (_numbering.isWorn) _start();
     _mark('read, check, run');
+    if (_base case final base?) _goBack(base);
     try {
       await _plan.readCommand(program, numbering: _numbering);
     } on Refusal {
       // The numbering stopped in between.
-      _start();
+      if (_base == null) _start();
       rethrow;
     }
     _mark('translate');
+    if (_numbering.isOther ||
+        _numbering.isWhole || _numbering.translated > _most) {
+      // The next ones would have to do as much again.
+      _base = null;
+    }
     final read = _plan._read!;
     _plan._read = null;
     if (_needsWhole(read.facts)) {
@@ -149,6 +161,18 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   static bool _needsWhole(ProgramFacts facts) =>
       facts.features != null ||
       facts.entries.values.any((e) => e.heapless == .onThread);
+
+  /// Has all be as it was when [base] was made.
+  void _goBack(_LinkedBase base) {
+    _numbering.reset();
+    base.leave(_kept);
+    _arguments = base.arguments;
+    _surroundings = base.surroundings;
+    _last
+      ..started = base._started
+      ..circles = base._circles;
+    _code._shorten(base._symbolCount, base._textCount);
+  }
 
   Future<CommandImage> _build(
     MirProgram read, {
@@ -206,6 +230,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         final bytes = base.patched(
           _kept,
           _code,
+          _numbering.reserved,
           emission.symbol,
           facts.layouts,
           bindings,
@@ -248,10 +273,11 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       demands: demands,
       identifier: identifier,
       namesFunctions: namesFunctions,
-      collectsAlways: _plan.collectsAlways,
+      collectsAlways: _collectsAlways,
       quickly: true,
     );
     _mark('link and write');
+    _numbering.mark();
     _base = switch (lastPlaces) {
       final places? => _LinkedBase(
         image.bytes,
@@ -265,6 +291,11 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         _arguments,
         surroundings,
         bindings._words,
+        _last.started!,
+        _last.circles,
+        _code.symbols.length,
+        _code._literals.length,
+        surroundings.words.places,
       ),
       _ => null,
     };
@@ -413,7 +444,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         threadWord: surroundings.threadWord,
         bindings: bindings.offsets,
         needsClassTags: true,
-        everyAllocation: _plan.collectsAlways,
+        everyAllocation: _collectsAlways,
         entered: entered,
         exports: null,
         returnsErrors: false,
@@ -685,6 +716,10 @@ final class _Changed(
   }
 }
 
+/// Which word is where, and the places without one, of which the first are for
+/// those that the collector looks at.
+typedef _WordPlaces = (Map<BindingWord, int>, List<int>, List<int>);
+
 /// The places of the words of all variables, which keep them while the program
 /// changes. The traced ones come first, and both have room for more.
 final class _LastingWords(final int _traced, final int _others) {
@@ -694,6 +729,19 @@ final class _LastingWords(final int _traced, final int _others) {
 
   List<int> _freeFor(BindingWord word) =>
       word.traced ? _freeTraced : _freeOthers;
+
+  _WordPlaces get places => ({..._places}, [..._freeTraced], [..._freeOthers]);
+
+  void goBack(_WordPlaces old) {
+    _places
+      ..clear()
+      ..addAll(old.$1);
+    for (final (free, old) in [(_freeTraced, old.$2), (_freeOthers, old.$3)]) {
+      free
+        ..clear()
+        ..addAll(old);
+    }
+  }
 
   bool has(Set<BindingWord> words) => words.every(_places.containsKey);
 

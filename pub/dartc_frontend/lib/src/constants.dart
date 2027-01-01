@@ -33,8 +33,15 @@ final class _Constants() {
   final made = <Constant, Declaration>{};
 
   /// The symbol of the data that comes later for [key], which no field is.
-  String reserve(String key) =>
-      _keys.putIfAbsent((-1, key), () => 'dartc.constant.${_keys.length}');
+  String reserve(String key) => _keys.putIfAbsent((-1, key), () {
+    final symbol = 'dartc.constant.${_keys.length}';
+    _reserved.add(symbol);
+    return symbol;
+  });
+
+  /// The symbols of all such data. What it has follows from the whole program,
+  /// while any other symbol always has the same.
+  final _reserved = <String>[];
 
   /// The constant with these [fields]. Its [types] tell it from others where
   /// no field does.
