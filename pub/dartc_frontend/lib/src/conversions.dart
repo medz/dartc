@@ -358,13 +358,9 @@ extension on _Builder {
   /// first unboxing, including dynamic arguments and covariant overrides.
   /// An extension type is its representation at run time.
   _Typed _checked(DartType type, _Typed value, {DartType? own}) {
+    if (!_needsCheck(type, value, own: own)) return value;
     type = scope.resolve(type);
     final kind = value.kind;
-    own = value.type ?? own;
-    if (own != null && model.isSubtypeOf(scope.resolve(own), type) ||
-        _proves(value, type)) {
-      return value;
-    }
     final test = _hasType(value, type);
     if (_answerOf(test) == false) _fail(.typeError);
     _require(test, .typeError);
@@ -375,6 +371,14 @@ extension on _Builder {
     return _sharesValues(kind, to)
         ? _narrowedTo(value, type).typed(type)
         : _null;
+  }
+
+  /// Whether only a test tells that [value] has the [type].
+  bool _needsCheck(DartType type, _Typed value, {DartType? own}) {
+    type = scope.resolve(type);
+    own = value.type ?? own;
+    return (own == null || !model.isSubtypeOf(scope.resolve(own), type)) &&
+        !_proves(value, type);
   }
 
   /// The value of [node], one of those that the expression [whole] can have.
