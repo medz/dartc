@@ -40,8 +40,9 @@ Map<String, String> _versionsOf(Map<String, String> names) => {
     for (final name in names.split(' ')) name: 'GLIBC_$version',
 };
 
-/// The bytes of each variable of glibc for which code can be built to have it
-/// in the program. Names of one variable are on one line.
+/// The bytes of each variable of glibc, which code can be built to have in the
+/// program. Names of one variable are on one line. Nothing else tells it from a
+/// function, so none that new code can use is missing here.
 const _glibcVariables = {
   'stdin': 8,
   'stdout': 8,
@@ -59,6 +60,37 @@ const _glibcVariables = {
   'program_invocation_name __progname_full': 8,
   'program_invocation_short_name __progname': 8,
   'signgam __signgam': 4,
+  '_IO_2_1_stdin_': 224,
+  '_IO_2_1_stdout_': 224,
+  '_IO_2_1_stderr_': 224,
+  '_IO_list_all': 8,
+  '_IO_file_jumps': 168,
+  '_IO_wfile_jumps': 168,
+  '__check_rhosts_file': 4,
+  '__curbrk ___brk_addr': 8,
+  '__fpu_control': 4,
+  '__libc_single_threaded': 1,
+  '__rcmd_errstr': 8,
+  '_libc_intl_domainname': 5,
+  '_nl_default_dirname': 18,
+  '_nl_domain_bindings': 8,
+  '_nl_msg_cat_cntr': 4,
+  '_res_hconf': 72,
+  'argp_err_exit_status': 4,
+  'argp_program_bug_address': 8,
+  'argp_program_version': 8,
+  'argp_program_version_hook': 8,
+  'error_message_count': 4,
+  'error_one_per_line': 4,
+  'error_print_progname': 8,
+  'getdate_err': 4,
+  'h_errlist': 40,
+  'h_nerr': 4,
+  'obstack_alloc_failed_handler': 8,
+  'obstack_exit_failure': 4,
+  're_max_failures': 4,
+  're_syntax_options': 8,
+  'rexecoptions': 4,
 };
 
 /// The variables of the C library by each of their names.

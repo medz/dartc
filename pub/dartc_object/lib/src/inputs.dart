@@ -164,6 +164,9 @@ final class InputLink(
   /// What no object defines, and the first that needs it.
   final missing = <String, String>{};
 
+  /// Whether the system may have something that the code uses.
+  bool usesSystem = false;
+
   /// Takes the function or variable [name] of [owner] with what it needs. The
   /// program calls it [alias].
   void need(InputLibrary owner, String name, String alias) {
@@ -178,7 +181,9 @@ final class InputLink(
           _take(library, object, to.section);
         } else if (_find(library, to.name) case (final owner, final found)?) {
           _take(owner, found.$1, found.$2.section);
-        } else if (!object.optional.contains(to.name)) {
+        } else {
+          usesSystem = true;
+          if (object.optional.contains(to.name)) continue;
           _checkMissing(object, to.name);
           missing[to.name] ??= object.name;
         }

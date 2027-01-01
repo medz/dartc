@@ -41,7 +41,7 @@ bool isLinkable(RandomAccessFile file, [int at = 0]) {
   return switch (data.getUint32(0)) {
     0x213c6172 => data.getUint32(4) == 0x63683e0a, // !<arch> and a new line.
     0x7f454c46 => data.getUint16(16, .little) == 1,
-    0xcffaedfe => data.getUint32(12, .little) == 1,
+    0xcffaedfe || 0xcefaedfe => data.getUint32(12, .little) == 1,
     // What it has for one processor tells what it has for the others.
     _universalMagic when at == 0 => isLinkable(file, data.getUint32(16)),
     _ => false,

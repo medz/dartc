@@ -146,8 +146,10 @@ six
         final source = File('${work.path}/names.c')
           ..writeAsStringSync(
             '#include <stdlib.h>\nextern char **environ, **__environ; '
+            'extern const char *argp_program_version; '
             'int value(void) { setenv("DARTC_NAMES", "1", 1); '
-            'return environ == __environ && environ != 0; }',
+            'return environ == __environ && environ != 0 && '
+            '!argp_program_version; }',
           );
         // Not for a shared library, GCC builds the address of each into x64 code.
         final object = '${work.path}/names.o';
@@ -161,6 +163,29 @@ six
       },
       tags: 'native',
       skip: Platform.isLinux ? false : 'glibc has them.',
+    );
+
+    test(
+      'what the system may lack works on all threads',
+      () async {
+        final object = await objectOf(
+          'extern int *__errno_location(void) __attribute__((weak)); '
+          'int value(void) { int *at = __errno_location ? '
+          '__errno_location() : 0; if (at) *at = 7; return at ? *at : 0; }',
+        );
+        final main = File('${work.path}/main.dart')
+          ..writeAsStringSync('''
+import 'dart:ffi';
+import 'dart:isolate';
+@Native<Int Function()>(assetId: 'a', symbol: 'value') external int value();
+void main() async => print([value(), await Isolate.run(() => value())]);
+''');
+        final built = await buildWith(main.path, {'a': object});
+        expect(built.code, 0, reason: built.errors);
+        await expectRuns('${work.path}/program', output: '[7, 7]\n');
+      },
+      tags: 'native',
+      skip: Platform.isLinux ? false : 'Only Linux has threads without libc.',
     );
 
     test('what several could mean is refused', () async {

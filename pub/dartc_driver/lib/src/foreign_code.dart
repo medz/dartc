@@ -47,7 +47,7 @@ final class _ForeignCode._(
       Declaration(library: _cLibrary, name: '${_ids.indexOf(id)}.$name');
 
   /// Whether the code of C needs the C library, which then starts the program.
-  bool get needsSystem => _link.missing.isNotEmpty;
+  bool get needsSystem => _link.usesSystem;
 
   /// Takes what [bodies] still use after all optimizations.
   void select(Iterable<MirFunction> bodies) {
