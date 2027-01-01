@@ -53,9 +53,14 @@ final class Watch(
   final _files = <String, String>{};
   var _hookFiles = const <String>{};
 
+  /// How far the clock of a file system can be behind.
+  static const _margin = Duration(milliseconds: 20);
+
   /// Runs the program until a signal ends that, and gives the exit code.
   Future<int> run() async {
     try {
+      // What was saved just before would seem to have changed since.
+      await _pause(_margin);
       while (_stop == null) {
         await _update();
         await _change();
@@ -176,8 +181,7 @@ final class Watch(
         if (!Uri.file(file).path.contains('/.dart_tool/dartc/')) file,
     };
     _files.removeWhere((file, _) => !files.contains(file));
-    // The clock of a file system can be behind.
-    final start = begin.subtract(const Duration(milliseconds: 20));
+    final start = begin.subtract(_margin);
     for (final file in files) {
       // What is known already is as it was before. One that changed since then
       // can have been read before that or after.
@@ -205,7 +209,7 @@ final class Watch(
       final now = _look(own) | (looksAtAll && _look(others));
       if (hasChanged && !now) return;
       hasChanged |= now;
-      await _pause(Duration(milliseconds: hasChanged ? 20 : 100));
+      await _pause(hasChanged ? _margin : const Duration(milliseconds: 100));
     }
   }
 
