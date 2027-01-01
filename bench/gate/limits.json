@@ -2,17 +2,17 @@
   "bytes": {
     "class_types": {
       "start": 31400,
-      "lowest": 15792
+      "lowest": 15568
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 1783744
+      "lowest": 1777152
     },
     "dartc": {
       "start": 6049652,
       "lowest": 4677380,
-      "loan": 346146,
-      "owed": 346146
+      "loan": 413834,
+      "owed": 413834
     },
     "hello": {
       "start": 1344,
@@ -20,7 +20,7 @@
     },
     "kept": {
       "start": 4488,
-      "lowest": 4408
+      "lowest": 4376
     },
     "lists": {
       "start": 1888,
@@ -28,25 +28,23 @@
     },
     "medium": {
       "start": 59336,
-      "lowest": 47720,
-      "loan": 8,
-      "owed": 8
+      "lowest": 47184
     },
     "record_list": {
       "start": 21792,
-      "lowest": 20112
+      "lowest": 19792
     },
     "record_map": {
       "start": 10168,
-      "lowest": 9528
+      "lowest": 9304
     },
     "record_set": {
       "start": 22080,
-      "lowest": 20016
+      "lowest": 19696
     },
     "record_sum": {
       "start": 24400,
-      "lowest": 21504
+      "lowest": 21136
     },
     "sieve": {
       "start": 2448,
@@ -54,22 +52,28 @@
     },
     "sum": {
       "start": 24400,
-      "lowest": 21504
+      "lowest": 21136
     },
     "trees": {
       "start": 4680,
-      "lowest": 4584
+      "lowest": 4568
     }
   },
   "counted": [
+    "advise-to-build.json",
+    "arena.json",
     "call-objects-as-functions.json",
     "cases-of-dynamic.json",
     "collection-without-heap.json",
+    "collections-without-heap.json",
+    "compiler-library.json",
     "concurrent-native-ports.json",
     "constant-constructors.json",
     "contravariant-reads.json",
     "covariant-reads.json",
+    "create-from-templates.json",
     "create.json",
+    "dartc-libraries.json",
     "digest-next-nonce.json",
     "dynamic-bounds.json",
     "dynamic-spreads.json",
@@ -78,8 +82,10 @@
     "functions-in-patterns.json",
     "generic-combinations.json",
     "handles-of-any-type.json",
+    "heapless.json",
     "inherited-covariance.json",
     "isolate-ends-in-library.json",
+    "isolate-per-thread.json",
     "isolates-and-c.json",
     "judged-by-the-spec.json",
     "kept-conditions.json",
@@ -87,7 +93,11 @@
     "keys-and-certificates-in-dart.json",
     "kill-busy-isolates.json",
     "known-parts-of-bounds.json",
+    "language-tests.json",
+    "last-calls.json",
     "late-initializer-locals.json",
+    "locks.json",
+    "memory.json",
     "mixin-applications-as-mixins.json",
     "names-of-annotations.json",
     "names-of-late-objects.json",
@@ -95,14 +105,18 @@
     "nearer-sines.json",
     "objects-in-generic-code.json",
     "operators-of-extension-types.json",
+    "package-runs-dartc.json",
     "packages-without-version.json",
     "packages.json",
     "parts-with-imports.json",
     "pub-get.json",
     "shared-ipv6-servers.json",
     "skip-reads-no-skipped-element.json",
+    "thread-failures.json",
+    "threads.json",
     "tls-for-android.json",
     "tls-servers-for-android.json",
+    "trace-lines.json",
     "unquoted-imports.json",
     "zones-of-listeners.json"
   ]
