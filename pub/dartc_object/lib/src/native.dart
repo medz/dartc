@@ -184,6 +184,7 @@ final class NativeObject._(
       section.offsets,
       section.alignment,
       differences: section.differences,
+      parts: section.parts,
     );
   }();
 

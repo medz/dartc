@@ -18,6 +18,7 @@ void main() {
     test('runs what a package of the project offers', _installed);
     test('runs a package that the project does not have', _fetched);
     test('does not take a slip for a package', _mistaken);
+    test('says how to build what it built before', _builtBefore);
     test('works on a project without the name of a file', _project);
     test('checks all of a project', _whole);
     test('tells what is wrong and what to write', _told);
@@ -138,6 +139,29 @@ Future<void> _mistaken() async {
         'Did you mean path_finder?\n'
         'Run "dartc --help" for the commands.\n',
   ));
+}
+
+Future<void> _builtBefore() async {
+  write('app/a.dart', 'void main(List<String> given) => print(given);');
+  for (final (options, rest, advises) in [
+    (<String>[], ['-o', 'a'], true),
+    (['-Da=b'], ['--symbols', '--output=a'], true),
+    // None of these built a program.
+    (<String>[], ['-o'], false),
+    (<String>[], ['-o', 'a', 'input'], false),
+    (<String>[], ['-o', 'a', '--verbose'], false),
+    (<String>[], ['--', '-o', 'a'], false),
+    (<String>[], ['--symbols'], false),
+    (['run'], ['-o', 'a'], false),
+    // Tools read the errors as JSON.
+    (['--diagnostics=json'], ['-o', 'a'], false),
+  ]) {
+    final all = [...options, 'a.dart', ...rest];
+    final (code, output, errors) = await dartc(all);
+    expect((code, output), (0, '$rest\n'));
+    final advice = contains('start the command with "dartc build"');
+    expect(errors, advises ? advice : isEmpty, reason: '$all');
+  }
 }
 
 Future<void> _project() async {

@@ -104,7 +104,7 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
     bool isOpen = false,
-    bool isOwn = false,
+    bool Function()? isOwn,
     bool? checks,
   }) {
     final slots = _argumentSlots(target.element, args.map((a) => a.name));
@@ -147,12 +147,17 @@ extension on _Builder {
     _Typed value, {
     required bool isOpen,
     required bool checks,
-    required bool isOwn,
+    required bool Function()? isOwn,
     DartType? given,
   }) {
-    final taken = checks || _isCovariant(p, byClass: !isOwn)
-        ? _passedAs(type, _checked(given ?? type, value))
-        : _passedAs(type, value);
+    final wanted = given ?? type;
+    final isChecked =
+        checks ||
+        _isCovariant(p, byClass: false) ||
+        _isCovariant(p, byClass: true) &&
+            _needsCheck(wanted, value) &&
+            (isOwn == null || !isOwn());
+    final taken = _passedAs(type, isChecked ? _checked(wanted, value) : value);
     if (!isOpen) _showAs(type, taken);
     return switch ((taken.kind, _declared(type))) {
       (_Functions(isOpen: false, :final nullable), final _Functions formal)
