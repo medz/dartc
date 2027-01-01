@@ -99,6 +99,20 @@ extension on _Builder {
     }
   }
 
+  /// Whether a call of [message] with [args], which a static type checked, can
+  /// reach [member]. An override has as many type parameters and takes every
+  /// argument list that what it overrides takes, so the receiver cannot be of a
+  /// class whose method does not take these.
+  /// [Correct member overrides](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5806-L5831)
+  bool _canBeReached(_Member member, _Message message, List<_Argument> args) {
+    final method = member.routine.element;
+    return message.access != .method ||
+        member.field != null ||
+        method is! MethodElement ||
+        method.typeParameters.length == message.types.length &&
+            _applies(member.routine, args);
+  }
+
   /// Calls the member for [message] of a value of any kind that has one. If no
   /// class has a runtimeType of its own, one function gives all.
   _Typed _sendGeneral(
@@ -115,7 +129,10 @@ extension on _Builder {
       held,
       (f, single, args, message) =>
           f._send(single, message, args, f.model.voidType, held: held),
-      admits: (c) => c.member(message) != null,
+      admits: (c) {
+        final member = c.member(message);
+        return member != null && _canBeReached(member, message, args);
+      },
       whole: message.access == .getter && message.name == 'runtimeType'
           ? (f, value) =>
                 f._covered().any((c) => f._ownMember(c, message) != null)
