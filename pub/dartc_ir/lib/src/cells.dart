@@ -46,7 +46,10 @@ final class const BindingWord(
 }) {
   @override
   bool operator ==(Object other) =>
-      other is BindingWord && other.lane == lane && other.getter == getter;
+      other is BindingWord &&
+      other.lane == lane &&
+      other.traced == traced &&
+      other.getter == getter;
 
   @override
   int get hashCode => getter.hashCode + lane;

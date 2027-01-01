@@ -100,7 +100,7 @@ final class Rebuilds(
 
   /// The files outside the SDK that decide what the last program is or which
   /// errors it has, also those that are missing.
-  Set<String> get files => _earlier.paths;
+  Set<String> get files => {path, ..._earlier.paths};
 
   /// Compiles the program as it is now.
   Future<CommandImage> build({AssetDemands? assets}) async {

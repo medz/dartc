@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dartc_driver/dartc_driver.dart' show AssetDemands, HookAssets;
+import 'package:dartc_driver/dartc_driver.dart'
+    show AssetDemands, HookAssets, LibraryFile;
 import 'package:dartc_sources/dartc_sources.dart' show StandardLibraries;
 
 import 'build.dart';
@@ -122,12 +123,19 @@ final class Watch(
     if (!isFirst) {
       _tells.writeln('Compiled again in ${watch.elapsedMilliseconds} ms.');
     }
-    final process = await Process.start(
-      program,
-      _options.arguments,
-      environment: _options.environment,
-      mode: .inheritStdio,
-    );
+    final Process process;
+    try {
+      process = await Process.start(
+        program,
+        _options.arguments,
+        environment: _options.environment,
+        mode: .inheritStdio,
+      );
+    } on ProcessException catch (problem) {
+      _report(problem);
+      _tells.writeln('Waiting for a change.');
+      return await deleteSoon(place);
+    }
     _running = (process: process, place: place);
     // It came before the program was there.
     if (_stop case final signal?) process.kill(signal);
@@ -159,8 +167,9 @@ final class Watch(
   /// Notes the files that decide about the program that was made since [begin].
   void _note(DateTime begin) {
     final files = {
-      _options.source,
       ?_options.configuration,
+      for (final supply in _options.supplies.values)
+        if (supply case LibraryFile(:final path)) path,
       ..._builds.files,
       // What dartc and the hooks write there follows from the others.
       for (final file in _hookFiles)
@@ -172,9 +181,10 @@ final class Watch(
     for (final file in files) {
       // What is known already is as it was before. One that changed since then
       // can have been read before that or after.
-      _files[file] ??= FileStat.statSync(file).modified.isBefore(start)
-          ? stateOf(file)
-          : '';
+      if (_files.containsKey(file)) continue;
+      final state = stateOf(file);
+      final isOlder = FileStat.statSync(file).modified.isBefore(start);
+      _files[file] = isOlder ? state : '';
     }
   }
 

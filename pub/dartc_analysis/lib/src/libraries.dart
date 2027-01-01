@@ -119,10 +119,13 @@ final class Library(final Uri uri, {required final bool isSystem}) {
 typedef Libraries = ({List<Library> all, Library core, Library root});
 
 /// What another reading of a program needs of this one: a source that is the
-/// same then has the same tree.
+/// same then has the same tree. Both skip the same bodies.
 final class Reading() {
   final names = Names();
   final trees = <Uri, (Tree, Node)>{};
+
+  /// The version that each was parsed for, which the source can override.
+  final _versions = <Uri, LanguageVersion>{};
 
   /// The sources that the last program asked for, also those that are missing.
   final asked = <Uri>{};
@@ -218,11 +221,12 @@ final class _LibraryReader(
     try {
       final (tree, unit) = switch (_reading.trees[uri]) {
         final known?
-            when known.$1.version == version &&
+            when _reading._versions[uri] == version &&
                 _isSame(known.$1.source, source) =>
           known,
         _ => _reading.trees[uri] = _parsed(source, version, _skipsBodies(uri)),
       };
+      _reading._versions[uri] = version;
       return SourceFile(uri, tree, unit, library: library, parent: parent);
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);

@@ -41,6 +41,7 @@ void _steps(String name, List<(Map<String, String>, String)> steps) {
         }
         final result = await runTestProgram(program);
         expect(result!.stderr, '', reason: 'step $i');
+        expect(result.exitCode, 0, reason: 'step $i');
         expect(result.stdout.replaceAll('\r\n', '\n'), '$expected\n');
       }
     });
@@ -125,6 +126,76 @@ Object use() {
       'not supported yet: calling NativeCallable.isolateGroupBound',
     ),
     ({'a.dart': 'Object use() => 1;'}, '1'),
+  ]);
+
+  String callback(String field) =>
+      '''
+import 'dart:ffi';
+final class S extends Struct { $field }
+Object? got;
+void take(S s) => got = s.x;
+Object? use() {
+  final made = NativeCallable<Void Function(S)>.isolateLocal(take);
+  final s = Struct.create<S>()..x = 3;
+  made.nativeFunction.asFunction<void Function(S)>()(s);
+  made.close();
+  return got;
+}
+''';
+  _steps('C enters a function in another way', [
+    ({'main.dart': _user, 'a.dart': callback('@Int64() external int x;')}, '3'),
+    ({'a.dart': callback('@Double() external double x;')}, '3.0'),
+  ]);
+
+  String variable(String type, String first, String next) =>
+      '''
+$type v = $first;
+void fill(int i) { v = $next; }
+Object use() {
+  fill(7);
+  final others = <Object>[];
+  for (var i = 0; i < 3000; i++) { others.add('\$i \$i'); }
+  return '\$v \${others.length}';
+}
+''';
+  _steps('a variable comes to hold an object', [
+    ({'main.dart': _user, 'a.dart': variable('int', '0', 'i')}, '7 3000'),
+    (
+      {'a.dart': variable('String', "''", r"'abc $i' * 3")},
+      'abc 7abc 7abc 7 3000',
+    ),
+    ({'a.dart': variable('int', '0', 'i + 1')}, '8 3000'),
+  ]);
+
+  const kinds = '''
+Object? use() => [
+  for (final o in all)
+    [o is A<Object>, o is B<Object>, o is C<Object>, o is A<int>]
+        .map((b) => b ? 1 : 0).join(),
+];
+''';
+  _steps('generic classes move to other families', [
+    (
+      {
+        'main.dart': _user,
+        'a.dart':
+            'class A<T> {} class B<T> {} class C<T> {}\n'
+            'class D<T> extends A<T> {}\n'
+            'final all = <Object>[A<int>(), D<String>(), B<int>()];\n$kinds',
+      },
+      '[1001, 1000, 0100]',
+    ),
+    (
+      {
+        'a.dart':
+            'class A<T> {} class B<T> {} class C<T> {}\n'
+            'class D<T> extends C<T> {} class E<T> extends B<T> {}\n'
+            'class F<T> implements C<T> {} class G<T> implements A<T>, B<T> {}\n'
+            'final all = <Object>[A<int>(), D<String>(), B<int>(), E<int>(),\n'
+            '  F<int>(), G<int>(), C<double>(), G<String>()];\n$kinds',
+      },
+      '[1001, 0010, 0100, 0100, 0010, 1101, 0010, 1100]',
+    ),
   ]);
 
   // Nothing mentions what changes in each of these.

@@ -44,7 +44,7 @@ final class HookAssets(
 /// hook's for the same ID, which the hook may supply in any way.
 ///
 /// Adds to [files] the files and directories that the hooks and what they made
-/// depend on. What [compile] reads is not there if it fails.
+/// depend on, and those that tell of hooks or would be one. What [compile] reads is not there if it fails.
 ///
 /// Throws [AssetFailure] if a hook cannot be compiled, fails, or supplies
 /// what dartc cannot place.
@@ -60,8 +60,17 @@ Future<HookAssets> runBuildHooks(
 }) async {
   final packages = packagesOf(program, configuration, isTest: isTest);
   if (packages == null) return HookAssets(given, const []);
+  final reached = packages.reachedFrom(packages.app).toList();
+  files?.addAll(
+    [
+      packages.config.uri,
+      packages.config.uri.resolve('package_graph.json'),
+      packages.workspace.resolve('pubspec.yaml'),
+      for (final package in reached) _hookOf(packages, package),
+    ].map((u) => u.toFilePath()),
+  );
   final order = [
-    for (final package in packages.reachedFrom(packages.app))
+    for (final package in reached)
       if (File.fromUri(_hookOf(packages, package)).existsSync()) package,
   ];
   if (order.isEmpty) return HookAssets(given, const []);

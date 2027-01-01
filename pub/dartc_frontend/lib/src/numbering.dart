@@ -19,11 +19,12 @@ final class Numbering({required final bool keepsLines}) {
   final _settled = <MirOp>[];
   var _functions = <Declaration, BuiltFunction>{};
 
-  /// How many operations the first program had.
+  /// How many operations and constants the first program had.
   int _first = 0;
 
   /// Whether much of what this holds can be of programs that are gone.
-  bool get isWorn => _settled.length > 2 * _first + (1 << 14);
+  bool get isWorn => _count > 2 * _first + (1 << 14);
+  int get _count => _settled.length + _constants._keys.length;
 
   /// The [bodies] of the program of [sources], whose tags have their numbers.
   /// One that is the same as before is the object that it was.
@@ -42,7 +43,7 @@ final class Numbering({required final bool keepsLines}) {
         changed.add(op);
       }
     }
-    if (_first == 0) _first = operations.length;
+    if (_first == 0) _first = _count;
     // Seldom any.
     bool isChanged(PackedFunction function) =>
         changed.isNotEmpty &&
@@ -194,12 +195,15 @@ final class _LastingTags() extends _Tags {
   /// Whether all have room, which each new row gets here.
   bool _fits() {
     if (_free > _ends[0]!) return false;
-    for (final MapEntry(key: row, value: count) in _counts.entries) {
+    for (final row in _counts.keys.toList()..sort()) {
+      final count = _counts[row]!;
       if (_ends[row] case final end?) {
         if (_starts[row]! + count > end) return false;
         continue;
       }
       final kind = _kindOf(row);
+      // Ranges of tags need the rows of a kind in order.
+      if (_ends.keys.any((r) => r > row && _kindOf(r) == kind)) return false;
       final first = _spare[kind]!, next = first + _roomFor(count);
       if (next > _spareEnds[kind]!) return false;
       _starts[row] = first;

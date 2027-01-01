@@ -124,6 +124,8 @@ final class PackedFunction._(
   /// Whether it is the same as [other] of the same [PackedForms].
   bool isSame(PackedFunction other) =>
       signature == other.signature &&
+      _bytes.length == other._bytes.length &&
+      _lines.length == other._lines.length &&
       sameValues(_bytes, other._bytes) &&
       sameValues(_lines, other._lines);
 

@@ -46,7 +46,7 @@ import 'src/output.dart';
 import 'src/symbolize.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
-    show AssetDemands, AssetFailure, CodeSupply, parseAssets;
+    show AssetDemands, AssetFailure, CodeSupply, LibraryFile, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show HookAssets, runBuildHooks;
 
 export 'src/output.dart'

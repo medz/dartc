@@ -3,7 +3,9 @@ part of '../dartc_driver.dart';
 /// The code of one function, and what has to be known of it to put a program
 /// together.
 final class _KeptCode({
-  required final BuiltFunction source,
+  /// What it was made of, or null for one that C enters, which also follows
+  /// from how C does that.
+  required final BuiltFunction? source,
 
   /// Its class tag if something starts it, and the tags of what it starts.
   required final int? startedAs,
@@ -162,11 +164,11 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     };
     final live = _kept.values;
     _code._tables.clear();
-    for (final _KeptCode(:table, :source) in live) {
-      if (table != null) {
-        _code._placeTable(source.code.declaration, table, emission.symbol);
+    _kept.forEach((id, kept) {
+      if (kept.table case final table?) {
+        _code._placeTable(id, table, emission.symbol);
       }
-    }
+    });
     final _CompiledCode code = (
       fragments: [for (final f in live) ...f.code],
       imports: {...emission.imports, for (final f in live) ...f.imports},
@@ -340,8 +342,11 @@ final class _Changed(
   final _starts = <Declaration, Map<Declaration, int>>{};
 
   void find() {
+    final entries = _read.facts.entries;
     _functions.forEach((id, function) {
-      if (!identical(_kept[id]?.source, function)) _open(id);
+      if (entries.containsKey(id) || !identical(_kept[id]?.source, function)) {
+        _open(id);
+      }
     });
     final started = <Declaration, int>{};
     for (final id in _functions.keys) {
@@ -430,7 +435,7 @@ final class _Changed(
       _plan._nameBody(id);
       code._signatures?[id] = body.parameters.length;
       made[id] = _KeptCode(
-        source: _functions[id]!,
+        source: _read.facts.entries.containsKey(id) ? null : _functions[id],
         startedAs: started[id],
         starts: _starts[id]!,
         activation: edges[started[id]],
