@@ -70,8 +70,7 @@ int move(int slot, int object) {
     store64(slot, loadInt64(object + 8));
     return 0;
   }
-  final table = heapLayouts();
-  final layout = table + loadUint32(table + loadUint32(object) * 4);
+  final layout = _layoutOf(object);
   final stride = loadUint32(layout + 8 + loadUint32(layout + 4) * 4);
   final count = loadInt64(stride != 0 ? object + countPlace : object);
   final bytes = loadUint32(layout) + stride * count + 7 & -8;

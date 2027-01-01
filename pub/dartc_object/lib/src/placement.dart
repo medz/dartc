@@ -16,6 +16,8 @@ final class _Chain(final int _place) {
   _Chain? _next;
   late _Chain _last;
 
+  late final _isMapped = functions.any((f) => f.safepoints.isNotEmpty);
+
   /// Bit `o` is set when every loop stays within a line if the chain starts at
   /// offset `o` within a line, and all bits if the loops never fit together.
   late final _fits = () {
@@ -68,8 +70,8 @@ List<_Chain> _chains(Iterable<Fragment> functions) {
 /// Orders are worked out until one needs no padding, or the text takes the
 /// one that needs the least. Each places a function as soon as its loops fit.
 /// Every other one keeps functions without loops or call maps, apart from the
-/// first, back to fill a gap before a loop. Moving a call map would lengthen
-/// the frame table between its neighbours.
+/// first, back to fill a gap before a loop. Code between two call maps lengthens
+/// the frame table, so the functions without any go behind the others.
 void _placeLoops(
   Iterable<Fragment> functions,
   BytesBuilder text,
@@ -77,7 +79,15 @@ void _placeLoops(
   required String? anchor,
   required Object? Function(Fragment) shares,
 }) {
-  final chains = _chains(functions);
+  final all = _chains(functions);
+  final fixed = all.indexWhere(
+    (chain) => chain.functions.any((f) => f.symbol == anchor),
+  );
+  final chains = [
+    ...all.take(fixed + 1),
+    for (final mapped in [true, false])
+      ...all.skip(fixed + 1).where((chain) => chain._isMapped == mapped),
+  ];
   _Plan? plan;
   for (var order = 0; order < 32; order++) {
     final most = plan?.padding ?? 1 << 62;

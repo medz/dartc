@@ -22,6 +22,7 @@ part 'frames.dart';
 part 'handlers.dart';
 part 'isolates.dart';
 part 'libraries.dart';
+part 'marking.dart';
 part 'nursery.dart';
 part 'program_threads.dart';
 part 'refill.dart';

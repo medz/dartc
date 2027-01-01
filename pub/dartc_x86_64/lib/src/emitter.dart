@@ -127,7 +127,9 @@ final class _Emitter(
         }
         final indexed = _address(ops, j);
         if (indexed != null) {
+          // A sum is between the two if the access is farther.
           (id, op) = ops[++j];
+          if (op is AddI64) (id, op) = ops[++j];
           if (op is StoreWord) {
             _storeAt(op.value, op.width, indexed);
             continue;
