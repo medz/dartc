@@ -277,13 +277,13 @@ extension LibraryMirStored on LibraryMir {
         for (final t in found(old.general.classes))
           _objects.at(t as InterfaceType),
       }.toList()..sort((a, b) => a.tag.compareTo(b.tag));
-      _generalInstances = _generalInstances.union(
-        _Instances(
-          classes,
-          types: [for (final t in found(old.general.types)) t as InterfaceType],
-        ),
+      final was = _Instances(
+        classes,
+        types: [for (final t in found(old.general.types)) t as InterfaceType],
       );
-      general = {..._objects.all(_generalInstances)};
+      _generalInstances = _generalInstances.union(was);
+      // New code can have made more of them by now.
+      general = {..._objects.all(was).where(loaded.contains)};
       recall.others();
     }
 
