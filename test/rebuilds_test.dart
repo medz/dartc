@@ -47,7 +47,9 @@ void _steps(String name, List<(Map<String, String>, String)> steps) {
 
 void main() {
   setUp(() {
-    _directory = Directory.systemTemp.createTempSync('dartc-rebuilds-');
+    final made = Directory.systemTemp.createTempSync('dartc-rebuilds-');
+    // As the messages have it.
+    _directory = Directory(made.resolveSymbolicLinksSync());
     addTearDown(() => _directory.deleteSync(recursive: true));
   });
 
