@@ -257,8 +257,8 @@ void traceOwn(int shared, int counts, int base, int size) {
     if (put - taken != _ahead && top != base) {
       top -= 8;
       var found = loadInt64(top);
+      // The elements of an array, one at a time.
       if (found & 1 != 0) {
-        // The elements of an array, one at a time.
         final end = _endOfElements(top - 8, tally);
         var at = found - 1;
         if (end - at > _longArray) {
@@ -283,10 +283,7 @@ void traceOwn(int shared, int counts, int base, int size) {
         }
         if (top < place) continue;
       }
-      prefetch(found);
-      // Many an object goes on in the next line.
-      prefetch(found + 64);
-      prefetch(lines - (found - start >>> 9) * 8);
+      _fetch(found, lines - (found - start >>> 9) * 8);
       store64(waiting + (put & _ahead - 1) * 8, found);
       put++;
       continue;
@@ -297,7 +294,6 @@ void traceOwn(int shared, int counts, int base, int size) {
     final header = loadUint16(object + armedPlace);
     if (header == marked) continue;
     top = _divide(trace, heap, lines + 8, base, top);
-
     final layout = layouts + loadUint32(layouts + loadUint32(object) * 4);
     final limit = layout + 8 + loadUint32(layout + 4) * 4;
     final stride = loadUint32(limit);
@@ -327,12 +323,28 @@ void traceOwn(int shared, int counts, int base, int size) {
       store64(top + 8, first + 1);
       top += 16;
     }
-    for (var at = layout + 8; at < limit; at += 4) {
-      final child = loadInt64(object + loadUint32(at));
-      store64(top, child);
-      top += isIndex(_turned(child - start), objects) ? 8 : 0;
-    }
+    top = _putFields(object, layout + 8, limit, top, start, objects);
   }
+}
+
+/// Gets an [object] and its [marks] soon. Many an object goes on in the next
+/// line.
+void _fetch(int object, int marks) {
+  prefetch(object);
+  prefetch(object + 64);
+  prefetch(marks);
+}
+
+/// Puts what the fields of [object] lead to on the stack, which goes on at
+/// [top]. Their places are in its layout from [at] to [limit]. Gives the new top.
+int _putFields(int object, int at, int limit, int top, int start, int objects) {
+  while (at < limit) {
+    final child = loadInt64(object + loadUint32(at));
+    at += 4;
+    store64(top, child);
+    top += isIndex(_turned(child - start), objects) ? 8 : 0;
+  }
+  return top;
 }
 
 /// The number of the word that is so far [from] the start of the heap. What is
