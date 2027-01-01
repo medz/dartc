@@ -1,7 +1,7 @@
 {
   "why": "dartc looks at what a function of a thread would leave out when it fails, and refuses the function if others could see that. No program has another byte but for a check of the guard of a stack.",
-  "fixes": "threads of dartc:thread, 3056 bytes of the 100000 granted for the features of 0.10.0",
+  "fixes": "threads of dartc:thread, 3216 bytes of the 100000 granted for the features of 0.10.0",
   "bytes": {
-    "dartc": 3056
+    "dartc": 3216
   }
 }

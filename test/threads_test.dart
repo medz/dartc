@@ -150,8 +150,8 @@ void main() {
       );
     }
     // Only Windows tells of the exhausted stack of a thread yet.
-    // Linux may write all that the process reserved for its heap into a pipe to
-    // what keeps dumps, for a minute, unless the limit is one byte.
+    // A dump has all that the process reserved for its heap, 13 GB. Where a
+    // program takes the dumps, only a limit of one byte prevents one.
     final result = Platform.isLinux
         ? await runTestProgram(
             'prlimit',
