@@ -44,6 +44,8 @@ const _failures = {
   '(int, {int \$1}) a = b;': 11,
   '(int, {int _b}) a = b;': 11,
   'var a = b is c is d;': 15,
+  'var a = b as c<(@d<> e,)>;': 16,
+  'var a = b as c<Function<@d<> e>()>;': 23,
   'class A { b() => super; }': 17,
   'class A { b() => 1 + super; }': 21,
   'f() { switch (a) { default: case 1: } }': 28,
