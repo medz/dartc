@@ -86,6 +86,30 @@ void main() {
     });
   }
 
+  for (final (program, checks) in const [
+    (
+      'handover',
+      'bytes, words, half words, doubles, pairs, data, addresses, sums, writes',
+    ),
+    (
+      'neighbors',
+      'chosen bytes, added bytes, chosen words, every second, few bytes, '
+          'large bytes, large words, negative halves, large doubles',
+    ),
+  ]) {
+    test('lists on shared memory: $program', () async {
+      for (final flags in [
+        <String>[],
+        ['--no-optimize'],
+      ]) {
+        await expectRuns(
+          await buildByCommand('test/threads/$program.dart', flags: flags),
+          output: [for (final check in checks.split(', ')) '$check 0\n'].join(),
+        );
+      }
+    });
+  }
+
   test('threads call functions of C, also beside isolates', () async {
     await expectRuns(
       await buildByCommand('test/threads/calls.dart'),
