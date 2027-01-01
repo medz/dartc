@@ -220,12 +220,14 @@ abstract base class _ControllerBase<T>()
     if (!done._isSettled) done._settle(null, later: true);
   }
 
-  /// Gives what there is to wait for.
+  /// Gives what there is to wait for, which no zone can hold up once it is over.
   Future<void>? _runOnCancel() {
     final callback = onCancel;
     if (callback == null) return null;
     final result = Future<void>.sync(callback);
-    return _isDone(result) ? null : result;
+    return result is _Future<void> && result._state == _hasValue
+        ? _Future.ended(result._value)
+        : result;
   }
 }
 
