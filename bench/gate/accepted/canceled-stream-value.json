@@ -1,8 +1,7 @@
 {
-  "why": "Canceling a stream gives the value of the future that `onCancel` returned. It was lost if that was already done.",
+  "why": "Canceling a stream gives the value of the future that `onCancel` returned. It was lost if that was already done. About 40 bytes are code, and the rest is where the functions come to lie.",
   "fixes": "#1134",
   "bytes": {
-    "dart_style": 64,
-    "dartc": 128
+    "dart_style": 352
   }
 }
