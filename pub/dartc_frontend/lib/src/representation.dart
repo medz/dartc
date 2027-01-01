@@ -127,19 +127,19 @@ extension on LibraryMir {
 
   /// What [method] takes as its receiver, or null if it has none. Only objects
   /// of its own shape run the code of a class, though a static type with the
-  /// same arguments admits others.
+  /// same arguments admits others. An extension or an extension type takes
+  /// whatever its static type admits.
   _Kind? _receiverKind(_Routine method) {
-    final code = method.canonical;
-    return switch (method.element.enclosingElement) {
-      ExtensionElement(:final extendedType) => _declared(
-        code.resolve(extendedType),
-      ),
-      InstanceElement(:final thisType) => switch (code.resolve(thisType)) {
-        final InterfaceType type => _objects.receivers(type) ?? _declared(type),
-        final type => _declared(type),
-      },
-      _ => null,
-    };
+    final owner = method.element.enclosingElement;
+    if (owner is! InstanceElement) return null;
+    final type = method.canonical.resolve(
+      owner is ExtensionElement ? owner.extendedType : owner.thisType,
+    );
+    return type is InterfaceType &&
+            owner is InterfaceElement &&
+            owner is! ExtensionTypeElement
+        ? _objects.receivers(type) ?? _declared(type)
+        : _declared(type);
   }
 
   /// Whether a parameter or local of [kind] keeps the facts of its argument,
