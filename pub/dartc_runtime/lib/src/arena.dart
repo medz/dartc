@@ -52,9 +52,11 @@ final class _Arena(
     final base = ready.parameters.single, after = ready.sum(base, bytes);
     final limit = ready.read(heap, _limit);
     ready.branch(ready.less(limit, after), more, done);
-    // What was there before may end within a page.
-    _extendTo(more, pages, base, base, after);
-    more.write(heap, _limit, after);
+    // Room for some longer arrays saves calls of the system. What was there
+    // before may end within a page.
+    final end = more.offset(after, _chunk);
+    _extendTo(more, pages, base, base, end);
+    more.write(heap, _limit, end);
     more.end = Jump(done.edge());
     return (done, base);
   }
