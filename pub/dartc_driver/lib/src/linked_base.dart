@@ -31,7 +31,6 @@ final class _NeedsLink(final String why) implements Exception;
 final class _LinkedBase(
   final Uint8List _file,
   final LinkedPlaces _places,
-  final Map<Declaration, _KeptCode> _kept,
   final Map<int, HeapLayout> _layouts,
   final _Pool _pool,
   final _Arguments arguments,
@@ -40,12 +39,19 @@ final class _LinkedBase(
 ) {
   NativeObject get _object => _places.object;
 
-  /// The program where only the functions [changed] are not as here, of which
-  /// [kept] has the code.
+  /// The code here of each function that has been another since, or null for one
+  /// that is not here.
+  final _before = <Declaration, _KeptCode?>{};
+
+  /// Notes that [id], which had the code [own] so far, has another now.
+  void before(Declaration id, _KeptCode? own) =>
+      _before.putIfAbsent(id, () => own);
+
+  /// The program that has the code [kept].
   Uint8List patched(
-    Iterable<Declaration> changed,
     Map<Declaration, _KeptCode> kept,
     _Codegen code,
+    String Function(Declaration) symbolOf,
     Map<int, InstanceEdges> edges,
     _Bindings bindings,
     _Arguments arguments,
@@ -59,11 +65,14 @@ final class _LinkedBase(
     for (final (i, word) in bindings._words.indexed) {
       if (word != _words[i]) throw _NeedsLink('variables');
     }
-    _checkPool(code._pool);
-    final own = [
-      for (final id in changed)
-        if (!_isSameCode(_kept[id], kept[id]!)) id,
-    ]..sort((a, b) => '$a'.compareTo('$b'));
+    if (Platform.environment['DARTC_CHECK'] != null) _checkPool(code._pool);
+    final own = _changed(kept);
+    _mark('  own ${own.length}');
+    for (final id in own) {
+      if (kept[id]!.table case final table?) {
+        code._placeTable(id, table, symbolOf);
+      }
+    }
     final pool = code._pool;
     final tables = <String, Map<int, String>>{
       for (final id in own)
@@ -73,13 +82,36 @@ final class _LinkedBase(
     final fragments = [for (final id in own) ...kept[id]!.code];
     final module = _module(
       code,
+      own,
       fragments,
       tables,
-      _layoutsWith([...changed], kept, edges),
+      _layoutsWith(_before.keys, kept, edges),
+    );
+    _mark(
+      '  module ${module.text.bytes.length} ${module.constants.bytes.length} ${module.readOnly.bytes.length}',
     );
     final result = Uint8List.fromList(_file);
     _place(result, module);
     return result;
+  }
+
+  /// The functions of a program with the code [kept] that are not as here, in
+  /// the order of their names.
+  List<Declaration> _changed(Map<Declaration, _KeptCode> kept) {
+    final others = {
+      for (final MapEntry(key: id, value: own) in _before.entries)
+        if (!_isSameCode(own, kept[id]!)) id,
+    };
+    // What only those before this needed stays out.
+    final reached = _references(
+      (id) => others.contains(id) ? kept[id]!.callees : null,
+      [
+        for (final id in others)
+          if (_before[id] != null) id,
+      ],
+    );
+    return others.where(reached.contains).toList()
+      ..sort((a, b) => '$a'.compareTo('$b'));
   }
 
   void _checkPool(_Pool pool) {
@@ -103,7 +135,8 @@ final class _LinkedBase(
       final g = b.code[i];
       if (!sameValues(f.packed, g.packed) ||
           f.lines.length != g.lines.length ||
-          '${f.lines}' != '${g.lines}') {
+          [for (final (i, line) in f.lines.indexed) line != g.lines[i]]
+              .contains(true)) {
         return false;
       }
     }
@@ -112,7 +145,7 @@ final class _LinkedBase(
 
   /// The layouts of all objects if the functions [changed] need others.
   Map<int, HeapLayout>? _layoutsWith(
-    List<Declaration> changed,
+    Iterable<Declaration> changed,
     Map<Declaration, _KeptCode> kept,
     Map<int, InstanceEdges> edges,
   ) {
@@ -151,6 +184,7 @@ final class _LinkedBase(
 
   NativeObject _module(
     _Codegen code,
+    List<Declaration> own,
     List<Fragment> fragments,
     Map<String, Map<int, String>> tables,
     Map<int, HeapLayout>? layouts,
@@ -177,9 +211,9 @@ final class _LinkedBase(
       unwinding: unwinding.output,
       quickly: true,
     );
-    final pool = code._pool, own = {...text.symbols.keys, ...tables.keys};
+    final pool = code._pool, ours = {...text.symbols.keys, ...tables.keys};
     bool has(String symbol) =>
-        own.contains(symbol) || !_places.addresses.containsKey(symbol);
+        ours.contains(symbol) || !_places.addresses.containsKey(symbol);
     final named = {
       for (final f in fragments)
         for (final r in f.relocations)
@@ -193,7 +227,7 @@ final class _LinkedBase(
         _frames: frames.finish(),
         if (!unwinding.isEmpty)
           _handlers: unwinding.finish(text.symbols, text.bytes.length),
-        _names: ?code._functionLabels?.of(text, _roomSymbol),
+        _names: ?code._labelsOf(own)?.of(text, _roomSymbol),
         if (layouts != null) heapLayouts: HeapLayout.encode(layouts),
       },
       has: has,

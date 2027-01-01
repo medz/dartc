@@ -38,6 +38,16 @@ typedef _Surroundings = ({
   _LastingWords words,
 });
 
+/// What the last program told of all its functions. It holds for the next one too
+/// unless what it follows from is not the same there.
+final class _LastTime() {
+  /// The class tags of what something starts.
+  Map<Declaration, int>? started;
+
+  /// The circles of calls that end functions.
+  Map<Declaration?, int>? circles;
+}
+
 /// A command that is built again each time that its source changes. It keeps the
 /// code of each function and only makes that of those that are others now.
 ///
@@ -67,6 +77,14 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   var _isWhole = false;
   _Arguments _arguments = .unused;
   _LinkedBase? _base;
+  var _last = _LastTime();
+
+  /// Keeps no code.
+  void _forget() {
+    _kept = {};
+    _last = _LastTime();
+    _base = null;
+  }
 
   this {
     _start();
@@ -77,9 +95,8 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   void _start() {
     _plan = _newPlan();
     _numbering = Numbering(keepsLines: _plan.tracesErrors);
-    _kept = {};
+    _forget();
     _surroundings = null;
-    _base = null;
   }
 
   /// Makes [program] as it is now. Little of what this needs for that is used
@@ -150,22 +167,26 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     _mark('before');
     final heapless = _heaplessOf(read, functions);
     if (circumstances != _circumstances || !_isSame(heapless, _heapless)) {
-      _kept = {};
+      _forget();
     }
     _circumstances = circumstances;
     _heapless = heapless;
     late _Changed changed;
     late _Surroundings surroundings;
     while (true) {
-      changed = _Changed(_plan, read, functions, _kept, heapless)..find();
+      changed = _Changed(_plan, read, functions, _kept, heapless, _last)
+        ..find();
+      _mark('  frames');
       surroundings = _around(facts, functions, changed);
+      _mark('  around');
       if (_kept.isEmpty || surroundings == _surroundings) break;
       // Everything was made for others.
-      _kept = {};
+      _forget();
     }
     _mark('changed: ${changed.bodies.length}');
     _surroundings = surroundings;
-    final reached = changed.reachedFrom(root);
+    final made = changed.reached(root);
+    _mark('reached');
     if (changed.bodies[root] case final body?) _arguments = _argumentsOf(body);
     final bindings = surroundings.words.bindings(facts.initial);
     final isolates = surroundings.isolates
@@ -174,21 +195,18 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     final emission = _emissionOf(surroundings, functions, bindings, isolates);
     await _emit(emission, changed);
     _mark('emit');
-    _kept = {
-      for (final id in functions.keys)
-        if (reached.contains(id)) id: (changed.made[id] ?? _kept[id])!,
-    };
-    final live = _kept.values;
-    _placeTables(emission);
-    if (_base case final base?) {
+    final base = _base;
+    for (final id in made) {
+      base?.before(id, _kept[id]);
+      _kept[id] = changed.made[id]!;
+    }
+    _mark('kept');
+    if (base != null) {
       try {
         final bytes = base.patched(
-          [
-            for (final MapEntry(:key, :value) in _kept.entries)
-              if (!identical(value, base._kept[key])) key,
-          ],
           _kept,
           _code,
+          emission.symbol,
           facts.layouts,
           bindings,
           _arguments,
@@ -200,6 +218,13 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         _mark('LINK ${error.why}');
       }
     }
+    final reached = _references((id) => _kept[id]?.callees, [root]);
+    _kept = {
+      for (final id in functions.keys)
+        if (reached.contains(id)) id: _kept[id]!,
+    };
+    final live = _kept.values;
+    _placeTables(emission);
     final _CompiledCode code = (
       fragments: [for (final f in live) ...f.code],
       imports: {...emission.imports, for (final f in live) ...f.imports},
@@ -231,7 +256,6 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       final places? => _LinkedBase(
         image.bytes,
         places,
-        _kept,
         _layouts(live, facts.layouts),
         (
           literals: {..._code._literals},
@@ -338,6 +362,21 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     Map<Declaration, BuiltFunction> functions,
     _Changed changed,
   ) {
+    final last = _surroundings;
+    if (_base != null &&
+        last != null &&
+        last.isolates == facts.startsIsolates &&
+        (last.callsBack || !facts.servesHandles) &&
+        changed.made.values.every(
+          (own) =>
+              last.words.has(own.words) &&
+              (!own.entersC || last.thread == .linuxHost) &&
+              (last.threadWord != null ||
+                  !own.callees.contains(setThreadValue)) &&
+              (last.callsBack || !own.callees.contains(checkCallbackThread)),
+        )) {
+      return last;
+    }
     final words = <BindingWord>{};
     var entersC = false, setsThread = false, checksThread = false;
     for (final id in functions.keys) {
@@ -447,6 +486,7 @@ final class _Changed(
   final Map<Declaration, BuiltFunction> _functions,
   final Map<Declaration, _KeptCode> _kept,
   final Set<Declaration> _heapless,
+  final _LastTime _last,
 ) {
   /// Each of them, ready to become code.
   final bodies = <Declaration, MirFunction>{};
@@ -463,45 +503,82 @@ final class _Changed(
         _open(id);
       }
     });
-    final started = <Declaration, int>{};
-    for (final id in _functions.keys) {
-      started.addAll(_starts[id] ?? _kept[id]!.starts);
-    }
+    _mark('  opened ${_opened.length}');
+    final started = _startedNow();
     final others = {
       for (final id in _opened.keys)
         if (started.containsKey(id)) id,
     };
-    for (final MapEntry(key: id, value: own) in _kept.entries) {
-      if (_opened.containsKey(id) || !_functions.containsKey(id)) continue;
-      // Who starts one makes its activation.
-      if (own.startedAs != started[id] ||
-          own.starts.keys.any(others.contains)) {
-        _open(id);
+    final isSame = identical(started, _last.started);
+    _last.started = started;
+    if (!isSame || others.isNotEmpty)
+      for (final MapEntry(key: id, value: own) in _kept.entries) {
+        if (_opened.containsKey(id) || !_functions.containsKey(id)) continue;
+        // Who starts one makes its activation.
+        if (own.startedAs != started[id] ||
+            own.starts.keys.any(others.contains)) {
+          _open(id);
+        }
       }
-    }
+    _mark('  started');
     _finish(started, _opened.keys.toList());
+    _mark('  finished');
     if (_plan.tracesErrors) _keepFrames(started);
   }
 
-  /// What the program runs from [root] on. Nothing else becomes code, which
-  /// could then refer to what has none yet.
-  Set<Declaration> reachedFrom(Declaration root) {
+  /// The class tags of all functions that something starts.
+  Map<Declaration, int> _startedNow() {
+    final last = _last.started;
+    if (last != null &&
+        _starts.entries.every((entry) {
+          final before = _kept[entry.key]?.starts ?? const {};
+          return entry.value.length == before.length &&
+              entry.value.entries.every((e) => before[e.key] == e.value);
+        })) {
+      return last;
+    }
+    final started = <Declaration, int>{};
+    for (final id in _functions.keys) {
+      started.addAll(_starts[id] ?? _kept[id]?.starts ?? const {});
+    }
+    return started;
+  }
+
+  /// Those that are [made] and that the program runs from [root] on. Nothing
+  /// else becomes code, which could then refer to what has none yet. What the
+  /// program only ran before counts too.
+  List<Declaration> reached(Declaration root) {
+    final more = <Declaration>{}, pending = <Declaration>[];
+    void visit(Declaration id) {
+      if (!_functions.containsKey(id)) {
+        if (_plan._isMissing(id, _functions)) _refuse(root, id);
+      } else if (!_kept.containsKey(id) && more.add(id)) {
+        pending.add(id);
+      }
+    }
+
+    visit(root);
+    for (final MapEntry(key: id, value: own) in made.entries) {
+      if (_kept.containsKey(id)) own.callees.forEach(visit);
+    }
+    while (pending.isNotEmpty) {
+      made[pending.removeLast()]!.callees.forEach(visit);
+    }
+    bodies.removeWhere((id, _) => !_kept.containsKey(id) && !more.contains(id));
+    return bodies.keys.toList();
+  }
+
+  /// Throws what is wrong with [missing] if the program does run it.
+  void _refuse(Declaration root, Declaration missing) {
     final reached = _references((id) => (made[id] ?? _kept[id])?.callees, [
       root,
     ]);
-    for (final id in reached) {
-      if (_plan._isMissing(id, _functions)) {
-        if (Platform.environment['DARTC_PARTS'] != null) {
-          stderr.writeln(
-            'MISSING $id from ${[for (final k in reached)
-              if ((made[k] ?? _kept[k])?.callees.contains(id) ?? false) k]}',
-          );
-        }
-        throw _read.facts.refusals[id]!;
-      }
-    }
-    bodies.removeWhere((id, _) => !reached.contains(id));
-    return reached;
+    if (!reached.contains(missing)) return;
+    // The code that this made is not kept.
+    _last
+      ..started = null
+      ..circles = null;
+    throw _read.facts.refusals[missing]!;
   }
 
   void _open(Declaration id) {
@@ -580,17 +657,24 @@ final class _Changed(
   /// can be another answer for a function that is the same.
   void _keepFrames(Map<Declaration, int> started) {
     _KeptCode codeOf(Declaration id) => (made[id] ?? _kept[id])!;
-    final circles = circlesOf({
-      for (final id in _functions.keys) id: codeOf(id).last,
-    });
+    final last = _last.circles;
+    final isSame =
+        last != null &&
+        made.entries.every(
+          (e) => _isSame(e.value.last, _kept[e.key]?.last ?? const {}),
+        );
+    final circles = _last.circles = isSame
+        ? last
+        : circlesOf({for (final id in _functions.keys) id: codeOf(id).last});
     Set<Declaration?> framed(Declaration id) => {
       for (final callee in codeOf(id).last)
         if (circles[callee] != circles[id]) callee,
     };
     final more = [
-      for (final id in _functions.keys)
-        if (!made.containsKey(id) && !_isSame(framed(id), _kept[id]!.framed))
-          id,
+      if (!isSame)
+        for (final id in _functions.keys)
+          if (!made.containsKey(id) && !_isSame(framed(id), _kept[id]!.framed))
+            id,
     ];
     more.forEach(_open);
     _finish(started, more);
@@ -610,6 +694,8 @@ final class _LastingWords(final int _traced, final int _others) {
 
   List<int> _freeFor(BindingWord word) =>
       word.traced ? _freeTraced : _freeOthers;
+
+  bool has(Set<BindingWord> words) => words.every(_places.containsKey);
 
   /// The places of [words].
   static _LastingWords around(Set<BindingWord> words) {
