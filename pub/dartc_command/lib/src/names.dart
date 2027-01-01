@@ -68,11 +68,10 @@ void adviseToBuild(List<String> arguments, Arguments given, StringSink errors) {
     return;
   }
   if (!build.has(.output) || build.sources.length > 1) return;
-  final all = arguments.join(' ');
   errors.writeln(
     'This runs the program and passes what follows its name to it.\n'
-    'To compile it, run "dartc build $all".\n'
-    'To run it without this message, write "dartc run $all".',
+    'To compile it, start the command with "dartc build".\n'
+    'To run it without this message, start it with "dartc run".',
   );
 }
 

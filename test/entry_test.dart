@@ -159,7 +159,7 @@ Future<void> _builtBefore() async {
     final all = [...options, 'a.dart', ...rest];
     final (code, output, errors) = await dartc(all);
     expect((code, output), (0, '$rest\n'));
-    final advice = contains('"dartc build ${all.join(' ')}"');
+    final advice = contains('start the command with "dartc build"');
     expect(errors, advises ? advice : isEmpty, reason: '$all');
   }
 }
