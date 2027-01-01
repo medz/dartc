@@ -5,7 +5,7 @@ library;
 import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, stderr;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -242,7 +242,7 @@ final class ObjectPlan({
       program,
       _code._foreignCode,
     );
-    final read = readShared(program.tables, found: numbering?.shared, (model) {
+    MirProgram translated() => readShared(program.tables, found: numbering?.shared, (model) {
       final entry = model.entryPoint;
       if (entry == null) throw Refusal('no entry point');
       return _frontEnd(
@@ -254,6 +254,12 @@ final class ObjectPlan({
         numbering,
       ).command();
     });
+    MirProgram read;
+    try {
+      read = translated();
+    } on NeedsWhole {
+      read = translated();
+    }
     _read = read;
     _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;

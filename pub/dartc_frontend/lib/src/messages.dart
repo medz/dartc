@@ -155,8 +155,10 @@ extension on _Builder {
 
   /// The number of a constant that this isolate has made, or -1.
   _Typed _numberOf(ValueId object) {
-    for (final (number, _) in sources._madeConstants.indexed) {
-      final made = _define(ReadBinding(_keptWord(_madeName(number))));
+    for (final (number, value) in sources._madeConstants.indexed) {
+      final made = _define(ReadBinding(
+        _keptWord(sources._constants.made[value]!),
+      ));
       _onTrue(
         _define(WordEquals(made, object)),
         () => _exit(_integer(_literal(number))),

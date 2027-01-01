@@ -108,6 +108,7 @@ part 'src/suspensions.dart';
 part 'src/switches.dart';
 part 'src/cascades.dart';
 part 'src/asserts.dart';
+part 'src/outlines.dart';
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
@@ -118,13 +119,9 @@ Declaration declarationOf(ExecutableElement element) {
           ? owner.getter
           : owner as ExecutableElement,
     );
-    final (line, column) = element.model.lineOf(
-      element.source.file,
-      element.offset,
-    );
     return Declaration(
       library: parent.library,
-      name: '${parent.name}.closure@$line:$column',
+      name: '${parent.name}.closure@${element.nth}',
     );
   }
   final member = switch (element) {
@@ -241,21 +238,45 @@ final class LibraryMir(
 
   /// What [entry] reaches.
   MirProgram command() {
+    if (numbering case Numbering(_stored: final old?)) {
+      try {
+        final changes = _changesSince(old);
+        final result = _partly(start!, old, changes);
+        numbering!
+          .._stored = _Stored(
+            LibraryMirStored._treesOf(libraries),
+            old.world,
+            result.facts,
+            old.idle,
+            old.classes,
+          )
+          .._endPart(isDone: true);
+        return result;
+      } on NeedsWhole catch (problem) {
+        stderr.writeln('WHOLE ${problem.why}');
+        numbering!._endPart(isDone: false);
+        rethrow;
+      }
+    }
     final main = _Routine(entry!, const []);
     if (_commandSignature(entry!)) {
       return _reachable({_request(main, _entryKinds(entry!)!)});
     }
-    final takesAny = entry!.formalParameters.any((p) => p.isPositional);
-    _deferred[start!] = _Deferred(
-      start!,
-      main,
-      _Demand(const []),
-      [if (takesAny) _Value.arguments],
-      _Value.nullValue,
-      (f, given) => f._callMain(given),
-    );
+    _deferred[start!] = _startOf(main);
     return _reachable({start!});
   }
+
+  _Deferred _startOf(_Routine main) => _Deferred(
+    start!,
+    main,
+    _Demand(const []),
+    [
+      if (entry!.formalParameters.any((p) => p.isPositional))
+        _Value.arguments,
+    ],
+    _Value.nullValue,
+    (f, given) => f._callMain(given),
+  );
 
   /// What the C entries of a library, [exports], reach.
   MirProgram library(Set<ExecutableElement> exports) {
@@ -396,6 +417,19 @@ final class LibraryMir(
       if (numbering case final numbering?) {
         final known = numbering._settle(this, bodies);
         final facts = _facts(known, exports);
+        numbering._stored = _Stored(
+          LibraryMirStored._treesOf(libraries),
+          _worldOf(),
+          facts,
+          {
+            for (final i in _instances.values)
+              if (i.waits) i.id,
+          },
+          [
+            for (final c in _objects.created)
+              (_TypeWriter(model)..add(c.shape)).words,
+          ],
+        );
         _constants.leave();
         return MirProgram(facts, numbering._settled, known);
       }
@@ -522,7 +556,8 @@ final class LibraryMir(
   final _unsendable = <InterfaceElement, bool>{};
 
   late final _Tags _tags = switch (numbering) {
-    Numbering(:final _tags) => _tags..begin(),
+    Numbering(:final _tags, :final _stored) =>
+      _stored == null ? (_tags..begin()) : (_tags..beginPart()),
     null => _Tags(_objects.endTag),
   };
 

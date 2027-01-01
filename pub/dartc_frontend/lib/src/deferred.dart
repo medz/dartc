@@ -24,8 +24,11 @@ final class _Deferred(
 /// The answer to a question about the program so far.
 final class _Answer(
   final List<Object?> Function() _ask,
-  final List<Object?> _answer,
-) {
+  final List<Object?> _answer, {
+
+  /// Whether the classes of the objects alone tell it.
+  final bool isOfClasses = false,
+}) {
   bool get holds {
     final now = _ask();
     return identical(now, _answer) ||
@@ -129,12 +132,12 @@ final class _FunctionsWithin() extends _Within<_Target> {
 /// The deferred functions. Code reads what can still grow through [_ask], so
 /// that only the functions that it changes are built again.
 extension on LibraryMir {
-  List<T> _ask<T>(List<T> Function() question) {
+  List<T> _ask<T>(List<T> Function() question, {bool ofClasses = false}) {
     final asked = _asked;
     // What the question itself reads is part of its answer.
     _asked = null;
     final answer = question();
-    _asked = asked?..add(_Answer(question, answer));
+    _asked = asked?..add(_Answer(question, answer, isOfClasses: ofClasses));
     return answer;
   }
 

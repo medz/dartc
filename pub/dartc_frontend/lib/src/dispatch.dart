@@ -211,7 +211,7 @@ extension on _Builder {
   /// are small numbers, or all that [tag] can be.
   ValueId _isAmong(ValueId tag, Iterable<int> tags) {
     final own = tags.toList(), all = sources._tags;
-    return _isWithin(tag, sources._ask(() => all.ranges(own)));
+    return _isWithin(tag, sources._ask(() => all.ranges(own), ofClasses: true));
   }
 
   /// Whether [tag] is in one of [ranges]. Each comparison halves what is left.

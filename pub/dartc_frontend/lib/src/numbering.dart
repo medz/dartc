@@ -19,6 +19,32 @@ final class Numbering({required final bool keepsLines}) {
   final _settled = <MirOp>[];
   var _functions = <Declaration, BuiltFunction>{};
 
+  /// The last program, if the next one can go on from it.
+  _Stored? _stored;
+
+  /// Takes [bodies], which are new, and the operations that only they have.
+  List<BuiltFunction> _add(LibraryMir sources, List<BuiltFunction> bodies) {
+    final operations = _packs.operations;
+    for (var i = _settled.length; i < operations.length; i++) {
+      final op = operations[i];
+      if (op is _SoleBox) throw NeedsWhole('records');
+      _settled.add(sources._settled(op));
+    }
+    return [
+      for (final body in bodies)
+        switch (_functions[body.code.declaration]) {
+          final old? when old.code.isSame(body.code) => old,
+          _ => body,
+        },
+    ];
+  }
+
+  void _endPart({required bool isDone}) {
+    _tags.endPart();
+    if (!isDone) _stored = null;
+  }
+
+
   /// How many operations and constants the first program had.
   int _first = 0;
 
@@ -96,6 +122,19 @@ final class _LastingTags() extends _Tags {
   /// Whether the last [settle] gave other numbers to tags that had some.
   bool moved = false;
 
+  Set<int> _others = const {};
+
+  /// Starts what is new in the same program.
+  void beginPart() {
+    _others = {..._live};
+    _live.clear();
+  }
+
+  void endPart() {
+    _live.addAll(_others);
+    _others = const {};
+  }
+
   /// Starts another program.
   void begin() {
     _named.removeWhere((_, tag) {
@@ -154,10 +193,10 @@ final class _LastingTags() extends _Tags {
     InterfaceElement() => '${name.library.uri} ${name.name}',
     // Most closures come after others whose lines change.
     (final ExecutableElement e, final DartType type) =>
-      '${declarationOf(e).name.replaceAll(_place, '')} $type',
+      '${declarationOf(e)} ${type.key}',
+    final DartType type => type.key,
     _ => '$name',
   };
-  static final _place = RegExp(r'@\d+:\d+');
 
   @override
   int _next(int tag) {

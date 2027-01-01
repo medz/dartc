@@ -195,13 +195,13 @@ final class _Objects(final LibraryMir sources) {
   /// The classes that an instance of [type] can have, once the whole program
   /// is built.
   List<_Class> within(InterfaceType type) =>
-      sources._ask(() => _within.of(type));
+      sources._ask(() => _within.of(type), ofClasses: true);
 
   late final _within = _ClassesWithin();
 
   /// The classes whose objects can run the code that a class has for [type].
   List<_Class> _owned(InterfaceType type) =>
-      sources._ask(() => _within.own.of(type));
+      sources._ask(() => _within.own.of(type), ofClasses: true);
 
   /// The classes of the objects that the types of [kind] tell of.
   Iterable<_Class> typed(_Instances kind) =>
@@ -377,7 +377,11 @@ final class _Objects(final LibraryMir sources) {
 
   /// A new tag for [type], which has no objects yet.
   int _tagFor(InterfaceType type) {
-    final tag = sources._tags.take(type, _familyOf(type), _rowsOf(type));
+    final tag = sources._tags.take(
+      type.objectShape,
+      _familyOf(type),
+      _rowsOf(type),
+    );
     unused.add(tag);
     return tag;
   }

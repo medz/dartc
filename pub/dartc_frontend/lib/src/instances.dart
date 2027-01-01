@@ -127,7 +127,7 @@ extension on LibraryMir {
   /// [instance], if that is a member of a class. Other receivers than objects
   /// come from operations, and those of an extension are of any type.
   bool _isEntered(_Instance instance) {
-    if (_outline) return true;
+    if (_only != null) return true;
     final _Instance(:routine, :kinds) = instance;
     final owner = routine.element.enclosingElement;
     if (!routine.hasReceiver ||

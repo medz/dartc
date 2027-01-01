@@ -44,6 +44,15 @@ typedef _Surroundings = ({
 /// So the code of a function follows from nothing that only the whole program
 /// tells: each call can throw and can collect, and each object is on the heap.
 /// A program that is to last comes from an [ObjectPlan] alone.
+final _clock = Stopwatch()..start();
+
+/// Tells how long the part that ends took.
+void _mark(String part) {
+  if (Platform.environment['DARTC_PARTS'] == null) return;
+  stderr.writeln('${_clock.elapsedMilliseconds} ms  $part');
+  _clock.reset();
+}
+
 final class CommandBuilder(final ObjectPlan Function() _newPlan) {
   late ObjectPlan _plan;
   late Numbering _numbering;
@@ -93,6 +102,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
     // What is left of the program decides what it needs of libraries of C.
     if (_isWhole || (assets?.linked.isNotEmpty ?? false)) return await whole();
     if (_numbering.isWorn) _start();
+    _mark('read, check, run');
     try {
       await _plan.readCommand(program, numbering: _numbering);
     } on Refusal {
@@ -100,6 +110,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       _start();
       rethrow;
     }
+    _mark('translate');
     final read = _plan._read!;
     _plan._read = null;
     if (_needsWhole(read.facts)) {
@@ -134,6 +145,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       facts.servesHandles,
       functions.containsKey(endInterrupted),
     );
+    _mark('before');
     final heapless = _heaplessOf(read, functions);
     if (circumstances != _circumstances || !_isSame(heapless, _heapless)) {
       _kept = {};
@@ -149,6 +161,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       // Everything was made for others.
       _kept = {};
     }
+    _mark('changed: ${changed.bodies.length}');
     _surroundings = surroundings;
     final reached = changed.reachedFrom(root);
     if (changed.bodies[root] case final body?) _arguments = _argumentsOf(body);
@@ -158,6 +171,7 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
         : null;
     final emission = _emissionOf(surroundings, functions, bindings, isolates);
     await _emit(emission, changed);
+    _mark('emit');
     _kept = {
       for (final id in functions.keys)
         if (reached.contains(id)) id: (changed.made[id] ?? _kept[id])!,
@@ -173,7 +187,8 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       fragments: [for (final f in live) ...f.code],
       imports: {...emission.imports, for (final f in live) ...f.imports},
     );
-    return await _code._image(
+    _mark('gather ${live.length}');
+    final image = await _code._image(
       root,
       code,
       heap: _layouts(live, facts.layouts),
@@ -192,6 +207,8 @@ final class CommandBuilder(final ObjectPlan Function() _newPlan) {
       collectsAlways: _plan.collectsAlways,
       quickly: true,
     );
+    _mark('link and write');
+    return image;
   }
 
   /// The [functions] that do without the heap.
@@ -375,7 +392,12 @@ final class _Changed(
       root,
     ]);
     for (final id in reached) {
-      if (_plan._isMissing(id, _functions)) throw _read.facts.refusals[id]!;
+      if (_plan._isMissing(id, _functions)) {
+        if (Platform.environment['DARTC_PARTS'] != null) {
+          stderr.writeln('MISSING $id from ${[for (final k in reached) if ((made[k] ?? _kept[k])?.callees.contains(id) ?? false) k]}');
+        }
+        throw _read.facts.refusals[id]!;
+      }
     }
     bodies.removeWhere((id, _) => !reached.contains(id));
     return reached;

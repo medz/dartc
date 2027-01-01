@@ -514,7 +514,7 @@ extension on _Builder {
       args = [
         for (final (i, a) in args.indexed)
           switch (limits[i]) {
-            final limit? when a.kind is! _Box && a.kind != limit => _as(
+            final limit? when a.kind is! _Box && a.kind is! _Suspended && a.kind != limit => _as(
               a,
               limit,
             ),

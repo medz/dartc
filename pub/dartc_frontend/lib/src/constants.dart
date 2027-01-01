@@ -286,10 +286,6 @@ extension on LibraryMir {
   }
 }
 
-/// The function that gives the constant with this [number] among those made.
-Declaration _madeName(int number) =>
-    Declaration(library: 'dartc:constants', name: '$number');
-
 /// The variable that has what `_kept` gives.
 BindingWord _keptWord(Declaration id) => BindingWord(id, 0, traced: true);
 
@@ -328,7 +324,10 @@ extension on _Builder {
   /// Every evaluation gives the same object.
   _Typed _madeConstant(Constant value) {
     final made = sources._constants.made;
-    final id = made[value] ??= _madeName(made.length);
+    final id = made[value] ??= Declaration(
+      library: 'dartc:constants',
+      name: sources._keyOfConstant(value),
+    );
     final type = sources._constantType(value) as InterfaceType;
     final kind = sources._constantOwner(value, type).kind;
     return _kept(id, kind, (f) => f._makeConstant(value, type));
