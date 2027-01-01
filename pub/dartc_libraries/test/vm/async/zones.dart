@@ -312,11 +312,17 @@ void _streams() {
   test('a stream can be closed while it is canceled', () {
     expect(
       run((log) {
-        final controller = StreamController<int>();
-        controller.onCancel = () => controller.close();
-        controller.stream.listen(null).cancel().then((_) => log('canceled'));
+        final direct = StreamController<int>();
+        direct.onCancel = () => direct.close();
+        direct.stream.listen(null).cancel().then((_) => log('direct'));
+        final late = StreamController<int>();
+        late.onCancel = () async {
+          await Future<void>.delayed(Duration.zero);
+          await late.close();
+        };
+        late.stream.listen(null).cancel().then((_) => log('late'));
       }),
-      ['canceled'],
+      ['direct', 'late'],
     );
   });
 }

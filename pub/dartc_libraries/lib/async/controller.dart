@@ -167,6 +167,8 @@ abstract base class _ControllerBase<T>()
   @override
   StreamSink<T> get sink => _HubSink(this);
 
+  /// A cancellation ends the events, whatever [onCancel] still does. It can wait
+  /// for this itself.
   @override
   Future<void> get done =>
       _done ??= _isAbandoned ? _Future.ended() : _Future<void>();
