@@ -63,3 +63,42 @@ int? _gap(List<BasicBlock<WordOp>> blocks, int start, BlockId? fixed) {
   }
   return null;
 }
+
+extension on RegisterAllocation {
+  /// A block that only makes the moves of [edge].
+  BasicBlock<WordOp> _moving(Edge edge, {bool cold = false}) {
+    final id = BlockId(_nextBlock++);
+    blockParameters[id] = const [];
+    return BasicBlock(id, const [], const [], Jump(edge), cold: cold);
+  }
+
+  /// [block] where [edge] leads to [other] instead.
+  BasicBlock<WordOp> _led(
+    BasicBlock<WordOp> block,
+    Edge edge,
+    BasicBlock<WordOp> other,
+  ) => block.changed(
+    end: block.end.mapEdges((e) => identical(e, edge) ? Edge(other.id) : e),
+  );
+
+  /// The way from [b] that only moves values, past blocks nearby that read
+  /// memory. Its moves otherwise stand before those, and the way that reads, the
+  /// usual one, takes a jump over them on every trip of a loop.
+  Edge? _skip(BasicBlock<WordOp> b, Map<BlockId, BasicBlock<WordOp>> after) {
+    final next = after[b.id], end = b.end;
+    if (next == null || end is! Branch || b.cold || !_leads(b, next)) {
+      return null;
+    }
+    final skip = end.yes.block == next.id ? end.no : end.yes;
+    if (!_moves(skip) ||
+        !next.definitions.any((d) => d.$2.effects.reads.isNotEmpty)) {
+      return null;
+    }
+    var join = after[next.id];
+    for (var i = 0; i < 3 && join != null; i++) {
+      if (join.id == skip.block) return skip;
+      join = after[join.id];
+    }
+    return null;
+  }
+}
