@@ -571,7 +571,7 @@ jobs:
           test/parallel_libraries_test.dart test/parallel_test.dart
           test/programs_test.dart test/threads_test.dart
           test/tls_trust_test.dart
-          test/windows_test.dart
+          test/windows_static_test.dart test/windows_test.dart
       - if: ${{ !cancelled() }}
         shell: bash
         run: *times

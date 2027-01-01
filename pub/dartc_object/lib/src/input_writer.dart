@@ -44,7 +44,11 @@ final class _InputWriter(final InputLink _link) {
 
   /// The words that hold the addresses of what is not in the program.
   final _words = <String, String>{};
-  final _relocations = <Relocation>[], _differences = <SymbolDifference>[];
+  final _relocations = <Relocation>[];
+  final _differences = <InputKind, List<SymbolDifference>>{
+    .constants: [],
+    .readOnly: [],
+  };
   late final Uint8List _code;
   late final _instructions = ByteData.sublistView(_code);
 
@@ -63,11 +67,13 @@ final class _InputWriter(final InputLink _link) {
             _bind(at, from, r);
           case .readOnly || .data when r.kind == .address:
             _partOf(from.section).pointers[at] = _named(from, r);
-          case .constants when r.kind == .relative:
-            final base = '$_section$i';
-            final here = _exact(from, base, r.at);
-            final target = _named(from, r);
-            _differences.add((offset: at, base: here, target: target));
+          case .constants || .readOnly when r.kind == .inImage:
+            _measure(from, at, imageStart, r);
+          // Only Windows has all constants in one section.
+          case .readOnly when r.kind == .relative && _link._placeOf == null:
+            _refuse(from);
+          case .constants || .readOnly when r.kind == .relative:
+            _measure(from, at, _exact(from, '$_section$i', r.at), r);
           default:
             _refuse(from);
         }
@@ -76,12 +82,21 @@ final class _InputWriter(final InputLink _link) {
     final code = _parts[InputKind.code]!;
     final bytes = _data.length;
     return NativeObject._(
-      .take(_code, code.symbols, _relocations, const [], code.alignment),
-      _parts[InputKind.constants]!.data(differences: _differences),
-      _readOnly.data(),
+      .take(
+        _code,
+        code.symbols,
+        _relocations,
+        const [],
+        code.alignment,
+        _frames(),
+      ),
+      _parts[InputKind.constants]!.data(
+        differences: _differences[InputKind.constants]!,
+      ),
+      _readOnly.data(differences: _differences[InputKind.readOnly]!),
       _data.data(zeroBytes: _end - bytes),
       {
-        for (final name in _link.missing.keys) '$_imported$name',
+        ..._link.imports,
         ..._relocations.map((r) => r.symbol).where(isOptionalImport),
         for (final part in [_readOnly, _data])
           ...part.pointers.values.where(isOptionalImport),
@@ -95,6 +110,34 @@ final class _InputWriter(final InputLink _link) {
       _copies,
     );
   }
+
+  /// Has the word [at] bytes into its part hold the distance from [base] to
+  /// what [r] means.
+  void _measure(_Taken from, int at, String base, InputReference r) =>
+      _differences[from.section.kind]!.add((
+        offset: at,
+        base: base,
+        target: _named(from, r),
+      ));
+
+  List<CodeFrame> _frames() => [
+    for (final (i, from) in _link._sections.indexed)
+      for (final InputFrame(:start, :end, :entry, :packed)
+          in from.section.frames)
+        CodeFrame(
+          _starts[i] + start,
+          _starts[i] + end,
+          const [],
+          FrameEntry(switch (entry) {
+            null => null,
+            InputPlace(:final section, :final offset) => _exact(
+              from,
+              _link._named(from.object, section),
+              offset,
+            ),
+          }, packed),
+        ),
+  ];
 
   /// Variables without initial values come after all others.
   void _place() {
@@ -117,7 +160,9 @@ final class _InputWriter(final InputLink _link) {
         _starts[i] = aligned(_end, from.section.alignment);
         _end = _starts[i] + from.section.zeroBytes;
       }
-      _partOf(from.section).symbols['$_section$i'] = _starts[i];
+      final _InputPart(:symbols) = _partOf(from.section);
+      symbols['$_section$i'] = _starts[i];
+      if (from.section.name case final name?) symbols[name] = _starts[i];
     }
     _link._roots.forEach((alias, root) {
       final (object, symbol) = root;
@@ -179,6 +224,9 @@ final class _InputWriter(final InputLink _link) {
 
   /// The word with the address of [target].
   String _word(String target) => _words.putIfAbsent(target, () {
+    if (_link._placeOf != null && isInputImport(target)) {
+      return importSlot(target);
+    }
     final name = '${_section}word.${_words.length}';
     _readOnly.symbols[name] = _readOnly.length;
     _readOnly.pointers[_readOnly.length] = target;
@@ -236,6 +284,9 @@ final class _InputWriter(final InputLink _link) {
           isPage ? .page21 : .pageOffset12,
           isHere ? target : _word(target),
         );
+      case .inImage:
+        final (base, offset) = _link._target(from, r.to);
+        relocate(.inImage, base, offset + r.addend);
       case .address:
         _refuse(from);
     }
@@ -279,7 +330,7 @@ extension on TextSection {
       ],
       safepoints,
       max(alignment, other.alignment),
-      frames,
+      [...frames, for (final f in other.frames) f.at(start)],
       lines,
     );
   }

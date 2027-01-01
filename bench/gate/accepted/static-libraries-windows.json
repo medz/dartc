@@ -1,0 +1,7 @@
+{
+  "why": "Objects and static libraries of C become part of a program for Windows too. dartc reads those of COFF, keeps what describes their frames, gives them the stack cookie that compilers expect, and knows which DLL has each function of the C library and the most used ones of the system. Nothing in a cross build could tell it that. The programs that the gate measures are the same.",
+  "fixes": "#1067, 42400 bytes of another 100000 granted for new features",
+  "bytes": {
+    "dartc": 42400
+  }
+}

@@ -717,18 +717,27 @@ unchanged.
 dartc build bin/app.dart -o app --asset package:app/src/sqlite.dart=libsqlite3.a
 ```
 
-A static library or an object becomes part of a program for macOS or Linux, which
+A static library or an object becomes part of a program, which
 then needs no file beside it. dartc knows one by its contents, and links it itself.
 It takes only the objects of the library that the program's `@Native` functions
 and variables need, and calls them without a lookup. A name that the library lacks
 is an error of the build. Code that the library needs from another one is found if
 that one is an asset too, under any ID. What no asset has is left to the C library
-of the system, so a name that it lacks as well stops the program at its start.
+of macOS or Linux, so a name that it lacks as well stops the program at its start.
 
 Two assets can define the same name, and each uses its own. On Linux, compile
 code with `-fPIC` or `-fPIE`, one of which is the default of most compilers.
 Code for ARM64 from GCC that uses atomic operations needs `-mno-outline-atomics`.
 On Linux the program needs the glibc of the system once the code of C calls it.
+
+For Windows, dartc knows the functions of its C library, `ucrtbase.dll`, and the most
+used ones of other DLLs. Any other name is an error of the build. If a DLL has it,
+add the import library of that DLL as one more asset, made by `lib.exe` or
+`llvm-lib`, as those of GCC have another format. Code of each compiler for
+Windows works, but GCC needs parts of its own libraries for some functions, such as
+`libmingwex.a`. The program needs Windows 10 or later, where the C library is
+part of the system. Compile code for it without `/GL`. Functions compiled with `/GS`
+check their stack when they return, but not when an exception or `longjmp` leaves them.
 
 The build refuses what would not work: functions that run by themselves before
 `main`, which libraries of C++ and Objective-C have, thread-local variables,

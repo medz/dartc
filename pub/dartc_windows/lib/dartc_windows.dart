@@ -16,6 +16,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, X64Condition;
 
 part 'src/exports.dart';
+part 'src/functions.dart';
+part 'src/helpers.dart';
 part 'src/image.dart';
 part 'src/imports.dart';
 part 'src/loading.dart';

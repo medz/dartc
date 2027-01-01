@@ -14,6 +14,9 @@ enum RelocationKind({final bool isCall = false}) {
   /// The distance from the end of an x64 instruction, at its end.
   call32(isCall: true),
   relative32(),
+
+  /// The distance from the start of an image of Windows.
+  inImage(),
 }
 
 /// An instruction at [offset] awaiting the address of [symbol].

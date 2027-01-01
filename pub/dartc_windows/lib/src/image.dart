@@ -102,6 +102,9 @@ final class _PeImage(
       objectsAt: _constants['objects'],
       dataAt: _data['data'],
     ),
+    imageStart: 0,
+    for (final MapEntry(:key, :value) in _imports.numbers.entries)
+      if (isInputImport(key)) importSlot(key): _constants['slots'] + value * 8,
   };
 
   List<_Section> _place() {
@@ -234,11 +237,15 @@ final class _PeImage(
       for (final Overlay(:space, :at, :code) in code.overlays)
         for (final _ in code.text.frames) _addresses[space]! + at,
     ];
-    for (final (i, CodeEntry(:start, :end, :entry))
+    for (final (i, CodeEntry(:start, :end, :entry, :described))
         in _unwinding.functions.indexed) {
       functions.u32(bases[i] + start);
       if (end != null) functions.u32(bases[i] + end);
-      functions.u32(_constants['entries'] + entry);
+      functions.u32(switch (described) {
+        null => _constants['entries'] + entry,
+        FrameEntry(symbol: null, :final packed) => packed,
+        FrameEntry(:final symbol?) => symbolAddress(_addresses, symbol),
+      });
     }
     yield part('functions', functions.finish());
   }
@@ -248,8 +255,11 @@ final class _PeImage(
 
   /// The bytes of [data] with the addresses that hold at the usual base.
   Uint8List _pointing(DataSection data) {
-    if (data.pointers.isEmpty) return data.bytes;
-    final bytes = Uint8List.fromList(data.bytes);
+    if (data.pointers.isEmpty && data.differences.isEmpty) return data.bytes;
+    final bytes = ByteImage(
+      code.distanceChunks(data, _addresses),
+      data.bytes.length,
+    ).bytes;
     final words = ByteData.sublistView(bytes);
     data.pointers.forEach((at, target) {
       words.setUint64(at, _base + symbolAddress(_addresses, target), .little);
@@ -345,6 +355,8 @@ final class _PeImage(
       ),
       12: (_constants['slots'], _imports.slots * 8),
     },
+    if (_addresses[_configuration] case final at?)
+      10: (at, _configurationBytes),
     if (_pointers.isNotEmpty)
       5: (_relocations.address, _relocations.memoryBytes),
   };

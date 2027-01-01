@@ -251,6 +251,7 @@ final class _ObjectWriter(
           .page21 => _page,
           .pageOffset12 => _pageOffset,
           .relative32 => _signedDisplacement,
+          .inImage => throw StateError(symbol),
         },
         length: 2,
         isRelative: kind != .pageOffset12,

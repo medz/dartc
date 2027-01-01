@@ -203,6 +203,8 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
           final type = _Arm64Relocation.of(words, offset, kind);
           final value = _name(_text, offset, type, symbol) + addend;
           _Arm64Relocation.add(words, offset, kind, value);
+        case .inImage:
+          throw StateError(symbol);
       }
     }
   }

@@ -72,20 +72,25 @@ extension ImageSections on NativeObject {
       ? constants.bytes
       : ByteImage(constantChunks(symbols), constants.bytes.length).bytes;
 
-  Iterable<Uint8List> constantChunks(Map<String, int> symbols) => _relocate(
-    constants.bytes,
-    constants.differences,
-    (site) => site.offset,
-    (data, start, site) {
-      final (:offset, :base, :target) = site;
-      final address = symbolAddress(symbols, target);
-      data.setUint32(
-        offset - start,
-        _signed(address - symbolAddress(symbols, base), target),
-        .little,
-      );
-    },
-  );
+  Iterable<Uint8List> constantChunks(Map<String, int> symbols) =>
+      distanceChunks(constants, symbols);
+
+  Iterable<Uint8List> distanceChunks(
+    DataSection section,
+    Map<String, int> symbols,
+  ) => _relocate(section.bytes, section.differences, (site) => site.offset, (
+    data,
+    start,
+    site,
+  ) {
+    final (:offset, :base, :target) = site;
+    final address = symbolAddress(symbols, target);
+    data.setUint32(
+      offset - start,
+      _signed(address - symbolAddress(symbols, base), target),
+      .little,
+    );
+  });
 
   Uint8List linkedText(Map<String, int> symbols, int textAddress) =>
       text.relocations.isEmpty
@@ -128,6 +133,8 @@ extension ImageSections on NativeObject {
             );
           case .call32 || .relative32:
             words.setUint32(local, _signed(target - (at + 4), symbol), .little);
+          case .inImage:
+            words.setUint32(local, target, .little);
         }
       });
 

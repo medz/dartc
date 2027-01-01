@@ -37,7 +37,15 @@ final class const TouchStep(super.end) extends FrameStep;
 final class const CodeFrame(
   final int start,
   final int end,
-  final List<FrameStep> steps,
-) {
-  CodeFrame at(int offset) => CodeFrame(start + offset, end + offset, steps);
+  final List<FrameStep> steps, [
+
+  /// What another compiler wrote of the steps.
+  final FrameEntry? entry,
+]) {
+  CodeFrame at(int offset) =>
+      CodeFrame(start + offset, end + offset, steps, entry);
 }
+
+/// The description of a frame for Windows, which is at [symbol] or is the word
+/// [packed].
+final class const FrameEntry(final String? symbol, final int packed);
