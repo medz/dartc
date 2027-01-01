@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_object/macho.dart';
@@ -10,6 +11,14 @@ import 'package:test/test.dart';
 void main() {
   _reads(isArm64: true);
   _reads(isArm64: false);
+  test('an import library tells where a function is', () {
+    final library = writeImportLibrary(.x64, 'some.dll', const ['value']);
+    final found = readCoffInput(library, 'some.lib', .x64);
+    expect(
+      found['value']!(),
+      isA<InputImport>().having((i) => i.place, 'place', 'value@some.dll'),
+    );
+  });
   test('a library without an index says what to do', () {
     final whole = writeElfArchive(Uint8List(8), 'a.o', const []);
     // The index is the first file, with four bytes.
@@ -48,9 +57,12 @@ void _reads({required bool isArm64}) {
   );
   const long = 'a_name_longer_than_sixteen_bytes.o';
   final elf = writeElfObject(code, isArm64 ? .arm64 : .x64);
+  final coff = writeCoffObject(code, isArm64 ? .arm64 : .x64);
   final macho = writeMachoObject(code, isArm64 ? .arm64 : .x64, .macos);
   Map<String, InputObject Function()> readElf(Uint8List bytes) =>
       readElfInput(bytes, 'lib.a', isArm64 ? .arm64 : .x64);
+  Map<String, InputObject Function()> readCoff(Uint8List bytes) =>
+      readCoffInput(bytes, 'lib.a', isArm64 ? .arm64 : .x64);
   Map<String, InputObject Function()> readMacho(Uint8List bytes) =>
       readMachoInput(bytes, 'lib.a', isArm64 ? .arm64 : .x64);
   final processor = isArm64 ? 'ARM64' : 'x64';
@@ -60,6 +72,12 @@ void _reads({required bool isArm64}) {
     (
       'an ELF library',
       () => readElf(writeElfArchive(elf, long, const ['value'])),
+      '$long in lib.a',
+    ),
+    ('a COFF object', () => readCoff(coff), 'lib.a'),
+    (
+      'a COFF library',
+      () => readCoff(writeCoffArchive(coff, long, const ['value'])),
       '$long in lib.a',
     ),
     ('a Mach-O object', () => readMacho(macho), 'lib.a'),
@@ -84,14 +102,18 @@ void _reads({required bool isArm64}) {
         isArm64: isArm64,
       );
       link.need(link.libraries.single, 'value', 'here');
-      expect(link.missing.keys, ['next']);
+      expect(link.imports.map(importedName), ['next']);
       final linked = link.link();
       expect(linked.text.symbols['here'], 0);
       expect(linked.text.bytes.sublist(0, text.length), text);
       final references = linked.text.relocations;
       expect(references.map((r) => r.offset), unorderedEquals(offsets));
       for (final r in references) {
-        expect((r.kind, importedName(r.symbol), r.addend), (kind, 'next', 0));
+        // COFF for x64 has one relocation for calls and for data.
+        final same = format.startsWith('a COFF') && !isArm64
+            ? RelocationKind.relative32
+            : kind;
+        expect((r.kind, importedName(r.symbol), r.addend), (same, 'next', 0));
       }
     });
   }

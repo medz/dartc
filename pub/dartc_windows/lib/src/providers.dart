@@ -1,10 +1,18 @@
 part of '../dartc_windows.dart';
 
 /// The library of the system that each function comes from, as its reference
-/// page names it.
-String _provider(String function) =>
+/// page names it, and the name of the function there.
+(String, String) _provider(String function) {
+  if (isInputImport(function)) {
+    final [name, library] = importedName(function).split('@');
+    return (library, name);
+  }
+  return (
     _providers[function] ??
-    (throw ImageError('No library of Windows provides $function.'));
+        (throw ImageError('No library of Windows provides $function.')),
+    function,
+  );
+}
 
 final _providers = {
   for (final MapEntry(key: library, value: functions) in const {

@@ -54,14 +54,13 @@ final class WindowsPlatform(final CoffMachine machine) implements Platform {
 
   @override
   InputLibrary readInput(Uint8List Function() bytes, String name) =>
-      InputLibrary(
-        name,
-        () => throw ImageError(
-          'not supported yet: linking $name into a program for Windows.',
-        ),
-      );
+      InputLibrary(name, () => readCoffInput(bytes(), name, machine));
 
   @override
-  InputLink chooseFrom(List<InputLibrary> libraries) =>
-      InputLink(libraries, const {}, isArm64: machine == .arm64);
+  InputLink chooseFrom(List<InputLibrary> libraries) => InputLink(
+    [...libraries, _helpers(machine)],
+    const {},
+    isArm64: machine == .arm64,
+    placeOf: _placeInWindows,
+  );
 }

@@ -12,6 +12,7 @@ import 'src/common_archive.dart';
 part 'src/coff_arm64.dart';
 part 'src/coff_archive.dart';
 part 'src/coff_headers.dart';
+part 'src/coff_input.dart';
 part 'src/coff_object.dart';
 part 'src/coff_symbols.dart';
 part 'src/coff_unwind.dart';

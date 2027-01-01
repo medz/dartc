@@ -16,7 +16,7 @@ final class _Imports(List<String> functions) {
 
   this {
     for (final function in functions) {
-      (_libraries[_provider(function)] ??= []).add(function);
+      (_libraries[_provider(function).$1] ??= []).add(function);
     }
     var next = 0;
     for (final group in _libraries.values) {
@@ -41,7 +41,7 @@ final class _Imports(List<String> functions) {
       for (final function in group) {
         at[function] = out.length;
         out.u16(0);
-        add(function);
+        add(_provider(function).$2);
       }
       at[library] = out.length;
       add(library);

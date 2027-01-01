@@ -125,6 +125,7 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
         .page21 => 275,
         .call32 => 4,
         .relative32 => 2,
+        .inImage => throw StateError(symbol),
       };
       text.relocate(offset, type, number, value);
     }
@@ -173,7 +174,7 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
         if (displacement.bitLength >= 32) return false;
         words.setInt32(at, displacement, .little);
         return true;
-      case .page21 || .pageOffset12:
+      case .page21 || .pageOffset12 || .inImage:
         return false;
     }
   }
