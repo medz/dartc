@@ -54,7 +54,15 @@ int choose(int x, int y) {
   case 3: return y / 3;
   case 4: return abs(y);
   case 5: return via_pointer() - y;
-  case 6: return GetCurrentProcessId() != 0;
+  case 6: {
+    void *memory = malloc(y);
+    free(memory);
+#ifdef _MSC_VER
+    // Only an import library tells where this is.
+    if (MulDiv(y, 2, 7) != 1) return 0;
+#endif
+    return memory && GetCurrentProcessId();
+  }
   default: return -1;
   }
 }

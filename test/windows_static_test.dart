@@ -14,15 +14,33 @@ void main() {
   tearDown(() => work.deleteSync(recursive: true));
 
   Future<void> builds(
-    Future<void> Function(List<String> arguments) compile,
+    Future<void> Function(String tool, List<String> arguments) run,
     List<List<String>> options, {
+    required (String compiler, String librarian) tools,
     required bool isMicrosoft,
   }) async {
+    final (compiler, librarian) = tools;
+    final assets = <String>[];
+    if (isMicrosoft) {
+      for (final (dll, function) in const [
+        ('ucrtbase', 'malloc'),
+        ('kernel32', 'MulDiv'),
+      ]) {
+        final names = '${work.path}\\$dll.def',
+            library = '${work.path}\\$dll.lib';
+        File(names).writeAsStringSync('LIBRARY $dll.dll\nEXPORTS\n$function\n');
+        final machine = target.architecture == .arm64 ? 'arm64' : 'x64';
+        await run(librarian, [
+          ...['-def:$names', '-out:$library', '-machine:$machine'],
+        ]);
+        assets.addAll(['--asset', '$dll=$library']);
+      }
+    }
     for (final (i, more) in options.indexed) {
       final objects = <String>[];
       for (final name in ['windows', 'other']) {
         final object = '${work.path}\\$name$i.obj';
-        await compile([
+        await run(compiler, [
           ...more,
           '-c',
           File('test/static/$name.c').absolute.path,
@@ -30,12 +48,19 @@ void main() {
         ]);
         objects.add(object);
       }
+      final library = '${work.path}\\other$i.lib';
+      await run(
+        librarian,
+        isMicrosoft
+            ? ['-out:$library', objects.last]
+            : ['rcs', library, objects.last],
+      );
       final program = '${work.path}\\program$i.exe';
       // One needs the other, which is an asset of its own here.
       final built = await command([
         ...['build', 'test/static/windows.dart', '--no-hooks'],
         ...['--asset', 'library=${objects.first}'],
-        ...['--asset', 'other=${objects.last}', '-o', program],
+        ...['--asset', 'other=$library', ...assets, '-o', program],
       ]);
       expect(built.code, 0, reason: '$more: ${built.errors}');
       for (final arguments in const [
@@ -66,41 +91,49 @@ ${isMicrosoft ? '424\nsix 7' : '420\nsix'}''',
     );
     final name = target.architecture == .arm64 ? 'arm64' : 'amd64';
     await builds(
-      (arguments) => _run('cmd', [
+      (tool, arguments) => _run('cmd', [
         '/c',
         'call',
         '${'${folder.stdout}'.trim()}\\VC\\Auxiliary\\Build\\vcvarsall.bat',
-        ...[name, '&&', 'cl', '-nologo', ...arguments],
+        ...[name, '&&', tool, '-nologo', ...arguments],
       ]),
       const [
         ['-Od', '-MD'],
         ['-O2', '-MT'],
         ['-O2', '-Gy', '-bigobj'],
       ],
+      tools: ('cl', 'lib'),
       isMicrosoft: true,
     );
   });
 
   test('what LLVM makes', () async {
     await builds(
-      (arguments) => _run('clang-cl', [
-        if (target.architecture == .arm64) '--target=arm64-pc-windows-msvc',
+      (tool, arguments) => _run(tool, [
+        if (tool == 'clang-cl' && target.architecture == .arm64)
+          '--target=arm64-pc-windows-msvc',
         ...arguments,
       ]),
       const [
         ['-Od'],
         ['-O2', '-Gy'],
       ],
+      tools: ('clang-cl', 'llvm-lib'),
       isMicrosoft: true,
     );
   });
 
   test(
     'what GCC makes',
-    () => builds((arguments) => _run('gcc', arguments), const [
-      ['-O0'],
-      ['-O2', '-ffunction-sections'],
-    ], isMicrosoft: false),
+    () => builds(
+      _run,
+      const [
+        ['-O0'],
+        ['-O2', '-ffunction-sections'],
+      ],
+      tools: ('gcc', 'ar'),
+      isMicrosoft: false,
+    ),
     skip: target.architecture == .arm64 ? 'not for this processor' : false,
   );
 }

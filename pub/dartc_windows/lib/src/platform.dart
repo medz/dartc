@@ -61,6 +61,6 @@ final class WindowsPlatform(final CoffMachine machine) implements Platform {
     [...libraries, _helpers(machine)],
     const {},
     isArm64: machine == .arm64,
-    placeOf: _placeInWindows,
+    placeOf: (name) => _placeInWindows(name, machine),
   );
 }

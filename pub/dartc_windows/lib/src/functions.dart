@@ -3,8 +3,10 @@ part of '../dartc_windows.dart';
 /// Where Windows has the function that code of C calls [name], as the name and
 /// the library there, or null if nothing here tells. A wrong guess would keep
 /// the program from starting.
-String? _placeInWindows(String name) {
+String? _placeInWindows(String name, CoffMachine machine) {
   final other = _otherNames[name] ?? name;
+  // Code for ARM64 calls `_setjmpex`, and its library has no other.
+  if (machine == .arm64 && other == '__intrinsic_setjmp') return null;
   if (_ofC.contains(other)) return '$other@ucrtbase.dll';
   if (_ofPosix.contains(other)) return '_$other@ucrtbase.dll';
   final library = _ofCode[other] ?? _providers[other];
@@ -12,12 +14,12 @@ String? _placeInWindows(String name) {
 }
 
 /// All that [_placeInWindows] can give.
-Iterable<String> get placesInWindows => {
+Iterable<String> placesInWindows(CoffMachine machine) => {
   ..._otherNames.keys,
   ..._ofC,
   ..._ofPosix,
   ..._ofCode.keys,
-}.map((name) => _placeInWindows(name)!);
+}.map((name) => _placeInWindows(name, machine)).nonNulls;
 
 /// What compilers call by other names than the system does.
 const _otherNames = {

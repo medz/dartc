@@ -308,7 +308,8 @@ final class _CoffInput(
       case 2:
         return (.inImage, data.getInt32(at, .little));
       case 3:
-        return (.call, 0);
+        final word = data.getUint32(at, .little);
+        return (.call, (word & 0x3ffffff).toSigned(26) << 2);
       case 14:
         return (.address, data.getInt64(at, .little));
       case 17:
@@ -357,12 +358,13 @@ final class _CoffInput(
               : InputPlace(to.section, to.offset + more, '');
         }
 
-        final from = place(0);
+        final from = place(0), end = _machine == .x64 ? place(4) : from;
         if (from == null) continue;
+        if (end == null) throw ImageError('$name tells no end of a function.');
         (result[from.section] ??= []).add(
           InputFrame(
             from.offset,
-            _machine == .x64 ? place(4)!.offset : from.offset,
+            end.offset,
             place(size - 4),
             _long(start + at + size - 4),
           ),

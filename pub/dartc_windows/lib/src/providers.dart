@@ -4,8 +4,9 @@ part of '../dartc_windows.dart';
 /// page names it, and the name of the function there.
 (String, String) _provider(String function) {
   if (isInputImport(function)) {
-    final [name, library] = importedName(function).split('@');
-    return (library, name);
+    // Names of functions can have the sign too.
+    final place = importedName(function), at = place.lastIndexOf('@');
+    return (place.substring(at + 1), place.substring(0, at));
   }
   return (
     _providers[function] ??

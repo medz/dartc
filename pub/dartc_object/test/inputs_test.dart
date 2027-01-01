@@ -11,6 +11,29 @@ import 'package:test/test.dart';
 void main() {
   _reads(isArm64: true);
   _reads(isArm64: false);
+  _windows();
+  test('a library without an index says what to do', () {
+    final whole = writeElfArchive(Uint8List(8), 'a.o', const []);
+    // The index is the first file, with four bytes.
+    final without = Uint8List.fromList([
+      ...whole.sublist(0, 8),
+      ...whole.sublist(8 + 60 + 4),
+    ]);
+    expect(
+      () => readElfInput(without, 'lib.a', .x64),
+      throwsA(
+        isA<ImageError>().having(
+          (error) => error.message,
+          'message',
+          'lib.a has no index; run ranlib on it.',
+        ),
+      ),
+    );
+  });
+}
+
+/// What only objects and libraries for Windows have.
+void _windows() {
   test('an import library tells where a function is', () {
     final library = writeImportLibrary(.x64, 'some.dll', const ['value']);
     final found = readCoffInput(library, 'some.lib', .x64);
@@ -42,6 +65,26 @@ void main() {
     link.need(link.libraries.first, 'value', 'here');
     expect(link.imports.map(importedName), ['malloc@ucrtbase.dll']);
   });
+  test('a call for ARM64 on Windows can go past a symbol', () {
+    final code = NativeObject(
+      TextSection(
+        Uint8List.fromList(const [0, 0, 0, 0x94]),
+        const {'body': 0},
+        [Relocation(0, .call26, 'next')],
+      ),
+      exports: const {'value': 'body'},
+      externals: const ['next'],
+      alignment: 4,
+    );
+    for (final (word, addend) in const [(0x94000001, 4), (0x97ffffff, -4)]) {
+      final object = writeCoffObject(code, .arm64);
+      final data = ByteData.sublistView(object);
+      data.setUint32(data.getUint32(20 + 20, .little), word, .little);
+      final found = readCoffInput(object, 'a.obj', .arm64);
+      final references = found['value']!().section(1).references();
+      expect(references.single.addend, addend);
+    }
+  });
   test('a thread-local variable of Windows is refused', () {
     final object = writeCoffObject(
       NativeObject(
@@ -62,24 +105,6 @@ void main() {
           (error) => error.message,
           'message',
           'not supported yet: thread-local variables in a.obj.',
-        ),
-      ),
-    );
-  });
-  test('a library without an index says what to do', () {
-    final whole = writeElfArchive(Uint8List(8), 'a.o', const []);
-    // The index is the first file, with four bytes.
-    final without = Uint8List.fromList([
-      ...whole.sublist(0, 8),
-      ...whole.sublist(8 + 60 + 4),
-    ]);
-    expect(
-      () => readElfInput(without, 'lib.a', .x64),
-      throwsA(
-        isA<ImageError>().having(
-          (error) => error.message,
-          'message',
-          'lib.a has no index; run ranlib on it.',
         ),
       ),
     );
