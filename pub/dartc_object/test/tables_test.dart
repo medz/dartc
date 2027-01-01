@@ -26,15 +26,18 @@ void main() {
       'eight': filled(8, 4),
       'other': filled(8, 5),
     };
-    final DataSection(:offsets, :bytes, :differences) = NativeObject(
+    final DataSection(:offsets, :bytes, :differences, :parts) = NativeObject(
       TextSection(Uint8List(0), const {}, const []),
       constants: data,
+      // It is filled in later, which keeps all else.
+      buildIdSymbol: 'id',
       alignment: 8,
       tables: {
         // Free are four places from index one on and five from index six on.
         'table': {0: 'a', 5: 'b', 11: 'c'},
       },
     ).constants;
+    expect(parts, data);
     final taken = <int>{
       for (final d in differences)
         for (var i = 0; i < 4; i++) d.offset + i,
