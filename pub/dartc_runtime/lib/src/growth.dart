@@ -3,6 +3,20 @@ part of '../dartc_runtime.dart';
 const _extendHeap = Declaration(library: 'dartc:runtime', name: 'extendHeap');
 const _emptyWork = Declaration(library: 'dartc:runtime', name: 'emptyWork');
 
+/// Has the system count the heap at [start] as used from [end] up to [to].
+void _extendTo(
+  WordBlock b,
+  PageServices pages,
+  ValueId start,
+  ValueId end,
+  ValueId to,
+) {
+  if (pages.commit != null) b.call(_extendHeap, [start, end, to]);
+  if (pages.unsaved case final advice?) {
+    b.call(discardPages, [end, b.distance(end, to), b.number(advice + 1)]);
+  }
+}
+
 /// Gives back what the first bytes of an empty work stack take.
 LirFunction _emptied(HeapPlan plan) {
   final f = WordBuilder(_emptyWork), b = f.block(2);
