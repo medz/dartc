@@ -69,6 +69,7 @@ MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
     writes: o.writes,
     classTag: o.classTag,
     fails: o.fails,
+    line: o.line,
   ),
   FunctionReference(:final target) => FunctionReference(name(target)),
   SelectedFunction(:final index, :final table) => SelectedFunction(
@@ -103,7 +104,13 @@ Declaration? _passedOn(MirFunction body) => switch (body.blocks) {
       definitions: [
         (
           final id,
-          StaticCall(:final target, :final arguments, :final signature),
+          // A trace tells of the function that has a call with a line.
+          StaticCall(
+            :final target,
+            :final arguments,
+            :final signature,
+            line: null,
+          ),
         ),
       ],
       end: Return(:final value),

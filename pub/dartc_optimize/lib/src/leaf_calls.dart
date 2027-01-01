@@ -30,6 +30,9 @@ final class LeafInliner(
 
   /// Those that a value of any kind has, if the program has such values.
   final GeneralTags? _tags,
+
+  /// Whether a call or a wait can have a line.
+  final bool _keepsLines = true,
 }) {
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
@@ -39,7 +42,8 @@ final class LeafInliner(
 
   /// Functions that nothing calls any longer. They are most of a large program,
   /// and an equal function can still bring one back.
-  final _unused = <Declaration, PackedFunction>{}, _packed = PackedForms();
+  final _unused = <Declaration, PackedFunction>{};
+  late final _packed = PackedForms(keepsLines: _keepsLines);
 
   /// Functions that the word of an activation names.
   late final Set<Declaration> _activatedOnes;
@@ -119,19 +123,21 @@ final class LeafInliner(
         :final arguments,
         :final signature,
         :final fails,
+        :final line,
       ) =>
         StaticCall(
-          _equals[target] ?? target,
+          _firstOf(target),
           arguments,
           signature: signature,
           writes: _writes[target],
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
+          line: line,
         ),
-      Invoke(:final function, :final arguments, :final signature)
-          when only.containsKey(function) =>
-        named(StaticCall(only[function]!, arguments, signature: signature)),
-      _ => _naming(op, (id) => _equals[id] ?? id),
+      Invoke call when only.containsKey(call.function) => named(
+        call.calling(only[call.function]!),
+      ),
+      _ => _naming(op, _firstOf),
     };
     if (only.isEmpty &&
         !body.callees.any(
@@ -153,10 +159,12 @@ final class LeafInliner(
   /// for different classes can turn out to be equal.
   Declaration? _only(Declaration table) => switch (TableOp.of(bodyOf(table)!)) {
     FunctionTable(:final targets) => {
-      for (final target in targets) _equals[target] ?? target,
+      for (final target in targets) _firstOf(target),
     }.singleOrNull,
     _ => null,
   };
+
+  Declaration _firstOf(Declaration id) => _equals[id] ?? id;
 
   /// Tells the callers of [body] that come later what it does, and lets
   /// them call an equal function, or the one that it passes its call on to.
@@ -415,7 +423,7 @@ final class LeafInliner(
                     op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
                 (moves || _isNoLarger(callee, id, op, block, () => repeated))) {
-          final (definitions, result) = callee.expand(op.arguments, nextValue);
+          final (definitions, result) = callee.expand(op, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
           nextValue += callee.body.valueLimit;
@@ -573,7 +581,7 @@ MirFunction _substitute(
           b == tail.blocks.first ? [] : b.parameters.map(value),
           [
             for (final (id, op) in b.definitions)
-              (value(id), op.withInputs(value)),
+              (value(id), op.movedInto(tail.declaration, call, value)),
           ],
           mapTransfer(b.end, value, (id) => ids[id]!),
           cold: b.cold || block.cold,

@@ -70,6 +70,7 @@ Future<V> _allOf<V, P, E>(
         outcome.error = error;
         onDone();
       },
+      result,
     );
   }
   return result;

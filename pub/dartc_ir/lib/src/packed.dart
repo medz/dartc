@@ -2,7 +2,12 @@ part of '../mir.dart';
 
 /// What packed functions share: each operation once, whatever it reads and
 /// wherever it stands.
-final class PackedForms([Iterable<MirOp> known = const []]) {
+final class PackedForms({
+  Iterable<MirOp> known = const [],
+
+  /// Whether a call or a wait can have a line.
+  final bool keepsLines = true,
+}) {
   /// What the packed functions need to open again. Those known from the
   /// start come first.
   final operations = <MirOp>[];
@@ -58,14 +63,19 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   }
 
   int _add(MirOp op) {
-    operations.add(op);
+    // Each call has its line beside it.
+    operations.add(op.sourceLine == null ? op : op.atLine(null));
     return operations.length - 1;
   }
 
   /// Has [change] for each operation in its place. No function is packed later.
+  /// A [FunctionOp] stays one and nothing else becomes one, since the lines of a
+  /// function are in the order of those.
   void replace(MirOp Function(MirOp op) change) {
     for (var i = 0; i < operations.length; i++) {
-      operations[i] = change(operations[i]);
+      final op = change(operations[i]);
+      assert(op is FunctionOp == operations[i] is FunctionOp);
+      operations[i] = op;
     }
   }
 
@@ -87,6 +97,7 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
       function.declaration,
       function.signature,
       _out.bytes,
+      _out.lines,
     );
   }
 
@@ -99,6 +110,9 @@ final class PackedFunction._(
   final Declaration declaration,
   final CallSignature signature,
   final Uint8List _bytes,
+
+  /// The line of each [FunctionOp], or null, up to the last that has one.
+  final List<SourceLine?> _lines,
 ) {
   /// About how much there is to do for it.
   int get size => _bytes.length;
@@ -126,10 +140,21 @@ final class _Packing(final PackedForms _forms) {
 
   Uint8List get bytes => _items.sublist(0, _length);
 
+  /// As [PackedFunction] has them.
+  List<SourceLine?> lines = const [];
+  int _calls = 0;
+
   void function(MirFunction function) {
-    _length = _last = 0;
+    _length = _last = _calls = 0;
+    lines = const [];
     _number(function.blocks.length);
     function.blocks.forEach(_block);
+    if (!_forms.keepsLines) return;
+    for (final block in function.blocks) {
+      for (final (_, op) in block.definitions) {
+        if (op is FunctionOp) _line(op.sourceLine);
+      }
+    }
   }
 
   void _block(BasicBlock<MirOp> block) {
@@ -162,6 +187,16 @@ final class _Packing(final PackedForms _forms) {
       case Unreachable():
         _end(.never);
     }
+  }
+
+  void _line(SourceLine? line) {
+    final place = _calls++;
+    if (line == null) return;
+    if (lines.isEmpty) lines = [];
+    while (lines.length < place) {
+      lines.add(null);
+    }
+    lines.add(line);
   }
 
   void _end(_PackedEnd end, [ValueId? value]) {
@@ -213,7 +248,8 @@ final class _Opening(
   final MirFunction? _origin,
 ) {
   late final _bytes = _function._bytes;
-  int _at = 0, _last = 0;
+  final _lines = _function._lines, _lineCount = _function._lines.length;
+  int _at = 0, _last = 0, _calls = 0;
 
   late final body = MirFunction(
     _origin?.declaration ?? _function.declaration,
@@ -245,7 +281,10 @@ final class _Opening(
 
   (ValueId, MirOp) _definition() {
     final op = _operations[_number()];
-    return (_value(), op._on(_values()));
+    final value = _value(), read = op._on(_values());
+    if (_calls >= _lineCount || op is! FunctionOp) return (value, read);
+    final line = _lines[_calls++];
+    return (value, line == null ? read : read.atLine(line));
   }
 
   Transfer _end() => switch (_PackedEnd.values[_number()]) {

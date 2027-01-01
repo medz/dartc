@@ -22,7 +22,7 @@ const _tag = 7;
       (_v(9), Activate(_body, values, _tag)),
     ], Return(_v(9))),
   ], signature: CallSignature(references: references, returnsReference: true));
-  final suspensions = Suspensions([maker], layouts);
+  final suspensions = Suspensions([maker], layouts, keepsLines: false);
   final body = suspensions.split(
     MirFunction(
       _body,

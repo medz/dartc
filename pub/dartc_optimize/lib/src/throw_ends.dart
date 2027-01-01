@@ -48,13 +48,25 @@ final class _ThrowEnds(
     final own = {...given, for (final (value, _) in end) value};
     if (!end.every((d) => d.$2.inputs.every(own.contains))) return null;
     final signature = given.isEmpty ? const CallSignature() : op.signature;
+    // A trace leaves the shared function out, so its calls need no lines.
     shared[id] ??= MirFunction(id, [
-      BasicBlock(BlockId(0), given, end, Return(last)),
+      BasicBlock(BlockId(0), given, [
+        for (final (value, inner) in end) (value, inner.atLine(null)),
+      ], Return(last)),
     ], signature: signature);
     return block.changed(
       definitions: [
         ...all.take(from),
-        (last, StaticCall(id, given, signature: signature, fails: true)),
+        (
+          last,
+          StaticCall(
+            id,
+            given,
+            signature: signature,
+            fails: true,
+            line: op.line,
+          ),
+        ),
         ...all.skip(at + 1),
       ],
     );

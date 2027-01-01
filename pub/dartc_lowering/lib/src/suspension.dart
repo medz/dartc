@@ -1,8 +1,11 @@
 part of '../dartc_lowering.dart';
 
 // The fields of an activation before the values that it keeps. Only one
-// that suspends has a state: the number of the [Suspend] it stopped at.
+// that suspends has a state: the number of the [Suspend] it stopped at. In a
+// program that records traces the number is the upper half of that word, above
+// the line of the [Suspend], so numbers still compare as they are.
 const _resumeField = 0, _stateField = 1;
+const _lineBits = 32;
 
 /// Splits the bodies that an [Activate] names at their suspensions. What goes
 /// on is one function of the activation and of what the resumer passes. It
@@ -10,10 +13,12 @@ const _resumeField = 0, _stateField = 1;
 /// the rest of the body uses.
 ///
 /// [layouts] gets the fields that the collector follows, by class tag.
+/// [keepsLines] is whether a trace can ask where a body stopped.
 final class Suspensions(
   Iterable<MirFunction> bodies,
-  final Map<int, InstanceEdges> layouts,
-) {
+  final Map<int, InstanceEdges> layouts, {
+  required final bool keepsLines,
+}) {
   final Map<Declaration, int> _tags = {
     for (final body in bodies)
       for (final block in body.blocks)
@@ -27,7 +32,7 @@ final class Suspensions(
   MirFunction split(MirFunction body) {
     final tag = _tags[body.declaration];
     if (tag == null || _splits.containsKey(body.declaration)) return body;
-    final split = _splits[body.declaration] = _Split(body, tag);
+    final split = _splits[body.declaration] = _Split(body, tag, keepsLines);
     layouts[tag] = (strong: split.references, weak: null);
     return split.resumed;
   }
@@ -63,9 +68,14 @@ typedef _Resumption = ({
   ValueId value,
   ValueId passed,
   Set<ValueId> kept,
+  int line,
 });
 
-final class _Split(final MirFunction body, final int classTag) {
+final class _Split(
+  final MirFunction body,
+  final int classTag,
+  final bool keepsLines,
+) {
   late final _ops = body.operations;
   late final _references = body.references;
   late final _lanes = body.lanes;
@@ -126,6 +136,7 @@ final class _Split(final MirFunction body, final int classTag) {
         value: op.value,
         passed: value,
         kept: {},
+        line: op.line?.line ?? 0,
       ));
       _blocks.add(
         BasicBlock(
@@ -453,7 +464,7 @@ final class _Resumer(final _Split split) {
       for (final (value, op) in block.definitions) (value, op.withInputs(use)),
     ];
     if (split._after[id] case (:final state, :final next)?) {
-      _suspend(definitions, state, next.kept, use);
+      _suspend(definitions, state, next, use);
     }
     return BasicBlock(
       id,
@@ -469,11 +480,11 @@ final class _Resumer(final _Split split) {
     );
   }
 
-  /// Stores what the activation does not hold yet, and [state].
+  /// Stores what the activation does not hold yet for [next], and its [state].
   void _suspend(
     List<(ValueId, MirOp)> definitions,
     int state,
-    Set<ValueId> kept,
+    _Resumption next,
     ValueId Function(ValueId) use,
   ) {
     void write(int slot, ValueId value) => definitions.add((
@@ -486,7 +497,7 @@ final class _Resumer(final _Split split) {
         size: split.size,
       ),
     ));
-    for (final v in kept) {
+    for (final v in next.kept) {
       final name = use(v), slot = split.slots[v]!;
       if (split._fixed.contains(v) || _fields[name] == slot) continue;
       if (!split._lanes.contains(v)) {
@@ -500,7 +511,8 @@ final class _Resumer(final _Split split) {
       }
     }
     final number = split._value;
-    definitions.add((number, IntLiteral(state)));
+    final word = split.keepsLines ? state << _lineBits | next.line : state;
+    definitions.add((number, IntLiteral(word)));
     write(_stateField, number);
   }
 
@@ -533,7 +545,7 @@ final class _Resumer(final _Split split) {
       blocks.add(
         BasicBlock(id, entry ? parameters : const [], [
           if (entry) (state, _field(_stateField)),
-          (number, IntLiteral(middle)),
+          (number, IntLiteral(split.keepsLines ? middle << _lineBits : middle)),
           (before, IntLess(state, number)),
         ], Branch(before, Edge(below), Edge(above))),
       );

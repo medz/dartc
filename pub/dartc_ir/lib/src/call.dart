@@ -15,10 +15,11 @@ sealed class FunctionOp() extends MirOp {
       use(o.function),
       o.arguments.map(use),
       signature: o.signature,
+      line: o.line,
     ),
     Activate o => Activate(o.target, o.arguments.map(use), o.classTag),
-    Suspend o => Suspend(use(o.value), toOne: o.toOne),
-    StaticCall o => o._withArguments(o.arguments.map(use)),
+    Suspend o => Suspend(use(o.value), toOne: o.toOne, line: o.line),
+    StaticCall o => o._withArguments(o.arguments.map(use), o.line),
   };
 
   @override
@@ -152,8 +153,13 @@ final class Invoke(
   final ValueId function,
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
+  final SourceLine? line,
 }) extends FunctionOp {
   final List<ValueId> arguments = lasting(arguments);
+
+  /// The same call where [function] is always [target].
+  StaticCall calling(Declaration target) =>
+      StaticCall(target, arguments, signature: signature, line: line);
 }
 
 /// A call of [target] that has not begun: an object of [classTag] whose
@@ -173,8 +179,13 @@ final class Activate(
 /// Returns [value] to whoever resumed this activation. The next one to do so
 /// passes the reference that is the result here, where the body goes on. In a
 /// body that suspends [toOne], everyone passes what the last parameter is.
-final class Suspend(final ValueId value, {final bool toOne = false})
-    extends FunctionOp;
+final class Suspend(
+  final ValueId value, {
+  final bool toOne = false,
+
+  /// Where it waits, for a stack trace of what it waits for.
+  final SourceLine? line,
+}) extends FunctionOp;
 
 /// All that a call can write that was there before: each field with the index
 /// of the argument that has it, or -1 for any object, and `elements`. One
@@ -199,17 +210,58 @@ final class StaticCall(
   final CallWrites? writes,
   final int? classTag,
   final bool fails = false,
+  final SourceLine? line,
 }) extends FunctionOp {
   final List<ValueId> arguments = lasting(arguments);
 
-  StaticCall _withArguments(Iterable<ValueId> values) => StaticCall(
-    target,
-    values,
-    signature: signature,
-    writes: writes,
-    classTag: classTag,
-    fails: fails,
-  );
+  StaticCall _withArguments(Iterable<ValueId> values, SourceLine? line) =>
+      StaticCall(
+        target,
+        values,
+        signature: signature,
+        writes: writes,
+        classTag: classTag,
+        fails: fails,
+        line: line,
+      );
+}
+
+/// The lines of calls and of waits, which only a program that records traces
+/// has.
+extension CallLines on MirOp {
+  SourceLine? get sourceLine => switch (this) {
+    StaticCall(:final line) ||
+    Invoke(:final line) ||
+    Suspend(:final line) => line,
+    _ => null,
+  };
+
+  /// This operation with [line], if it is a call or a wait.
+  MirOp atLine(SourceLine? line) => switch (this) {
+    StaticCall call => call._withArguments(call.arguments, line),
+    Invoke call => Invoke(
+      call.function,
+      call.arguments,
+      signature: call.signature,
+      line: line,
+    ),
+    Suspend wait => Suspend(wait.value, toOne: wait.toOne, line: line),
+    _ => this,
+  };
+
+  /// This operation, of the body of [callee], once that body takes the place
+  /// of [call] and [use] gives its values.
+  MirOp movedInto(
+    Declaration callee,
+    StaticCall call,
+    ValueId Function(ValueId) use,
+  ) {
+    final moved = withInputs(use);
+    if (moved is! StaticCall && moved is! Invoke) return moved;
+    final own = moved.sourceLine, around = call.line;
+    if (own == null && around == null) return moved;
+    return moved.atLine((own ?? const SourceLine(0)).movedInto(callee, around));
+  }
 }
 
 /// Where [b] calls what never returns, if it does.
