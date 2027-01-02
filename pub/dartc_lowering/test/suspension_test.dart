@@ -114,7 +114,11 @@ void main() {
     'non-reference passed value is excluded from signature and layout',
     _rawPassedValue,
   );
-  test('per-body passedIsReference override updates signature', _rawOverride);
+  test('per-body passedLane override handles word and floating', _laneOverride);
+  test(
+    'non-reference passedLane preserves zero-param and trailing ref params',
+    _passedLaneEdgeCases,
+  );
 }
 
 void _rawPassedValue() {
@@ -133,7 +137,7 @@ void _rawPassedValue() {
     [maker],
     layouts,
     keepsLines: false,
-    passedIsReference: false,
+    passedLane: .word,
   );
   final rawBody = MirFunction(_body, [
     BasicBlock(
@@ -154,12 +158,13 @@ void _rawPassedValue() {
   final expanded = suspensions.expand(maker);
 
   expect(resumed.signature.references, {0});
+  expect(resumed.signature.doubles, isEmpty);
   expect(resumed.signature.returnsReference, isFalse);
 
   final info = suspensions.activationOf(_body)!;
   expect(info.target, _body);
   expect(info.classTag, _tag);
-  expect(info.passedIsReference, isFalse);
+  expect(info.passedLane, Lane.word);
   expect(info.fields, _all<NewInstance>(expanded).single.fields);
   expect(info.edges.strong, layouts[_tag]!.strong);
   expect(info.layout.fields, info.fields);
@@ -172,34 +177,100 @@ void _rawPassedValue() {
   expect(_all<WriteField>(resumed).where((op) => op.reference), isEmpty);
 }
 
-void _rawOverride() {
-  final layouts = <int, InstanceEdges>{};
-  final maker = MirFunction(_maker, [
+void _laneOverride() {
+  for (final lane in [Lane.word, Lane.floating]) {
+    final layouts = <int, InstanceEdges>{};
+    final maker = MirFunction(_maker, [
+      BasicBlock(
+        _b(0),
+        [_v(0)],
+        [
+          (_v(9), Activate(_body, [_v(0)], _tag)),
+        ],
+        Return(_v(9)),
+      ),
+    ], signature: const CallSignature(returnsReference: true));
+    final suspensions = Suspensions([maker], layouts, keepsLines: false);
+    final resumed = suspensions.split(
+      MirFunction(_body, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [(_v(2), Suspend(_v(0))), (_v(3), IntAdd(_v(0), _v(2)))],
+          Return(_v(3)),
+        ),
+      ]),
+      passedLane: lane,
+    );
+    expect(resumed.signature.references, {0});
+    expect(resumed.signature.doubles, lane == .floating ? {1} : isEmpty);
+    final info = suspensions.activationOf(_body)!;
+    expect(info.passedLane, lane);
+    expect(info.edges.strong, isEmpty);
+  }
+}
+
+void _passedLaneEdgeCases() {
+  // Zero activation arguments (only the trailing resumer parameter).
+  final zeroLayouts = <int, InstanceEdges>{};
+  final zeroMaker = MirFunction(_maker, [
+    BasicBlock(_b(0), const [], [
+      (_v(0), Activate(_body, const [], _tag)),
+    ], Return(_v(0))),
+  ], signature: const CallSignature(returnsReference: true));
+  final zeroSusp = Suspensions(
+    [zeroMaker],
+    zeroLayouts,
+    keepsLines: false,
+    passedLane: .word,
+  );
+  final zeroResumed = zeroSusp.split(
+    MirFunction(_body, [
+      BasicBlock(
+        _b(0),
+        [_v(0)],
+        [(_v(1), IntLiteral(1)), (_v(2), Suspend(_v(1)))],
+        Return(_v(2)),
+      ),
+    ]),
+  );
+  expect(zeroResumed.signature.references, {0});
+  expect(zeroLayouts[_tag]!.strong, isEmpty);
+
+  // Reference activation argument stays traced when trailing resumer is raw.
+  final refLayouts = <int, InstanceEdges>{};
+  final refMaker = MirFunction(_maker, [
     BasicBlock(
       _b(0),
       [_v(0)],
       [
-        (_v(9), Activate(_body, [_v(0)], _tag)),
+        (_v(1), Activate(_body, [_v(0)], _tag)),
       ],
-      Return(_v(9)),
+      Return(_v(1)),
     ),
-  ], signature: const CallSignature(returnsReference: true));
-  final suspensions = Suspensions([maker], layouts, keepsLines: false);
-  final resumed = suspensions.split(
+  ], signature: const CallSignature(references: {0}, returnsReference: true));
+  final refSusp = Suspensions(
+    [refMaker],
+    refLayouts,
+    keepsLines: false,
+    passedLane: .word,
+  );
+  refSusp.split(
     MirFunction(_body, [
       BasicBlock(
         _b(0),
         [_v(0), _v(1)],
-        [(_v(2), Suspend(_v(0))), (_v(3), IntAdd(_v(0), _v(2)))],
-        Return(_v(3)),
+        [
+          (_v(2), IntLiteral(1)),
+          (_v(3), Suspend(_v(2))),
+          (_v(4), ReadField(_v(0), 0, reference: false)),
+          (_v(5), IntAdd(_v(3), _v(4))),
+        ],
+        Return(_v(5)),
       ),
-    ]),
-    passedIsReference: false,
+    ], signature: const CallSignature(references: {0})),
   );
-  expect(resumed.signature.references, {0});
-  final info = suspensions.activationOf(_body)!;
-  expect(info.passedIsReference, isFalse);
-  expect(info.edges.strong, isEmpty);
+  expect(refLayouts[_tag]!.strong, hasLength(1));
 }
 
 void _oneResumer() {

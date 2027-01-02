@@ -7,18 +7,27 @@ typedef ActivationLayout = ({
   int fields,
   InstanceEdges edges,
   HeapLayout layout,
-  bool passedIsReference,
+  Lane passedLane,
 });
 
-/// Computes the values of [body] that hold heap references. When
-/// [passedIsReference] is `false`, the trailing parameter and [Suspend]
-/// results are treated as raw words rather than traced references.
-Set<ValueId> _referencesOf(
-  MirFunction body, {
-  required bool passedIsReference,
-}) {
-  if (passedIsReference) return body.references;
-  final passed = body.parameters.last;
+ActivationLayout _describeActivation(Declaration target, _Split split) {
+  final strong = List<int>.unmodifiable(split.references);
+  return (
+    target: target,
+    classTag: split.classTag,
+    fields: split.size,
+    edges: (strong: strong, weak: null),
+    layout: HeapLayout(split.size, strong),
+    passedLane: split.passedLane,
+  );
+}
+
+/// Computes the values of [body] that hold heap references. When [passedLane]
+/// is not traced, the trailing resumer parameter and [Suspend] results are not
+/// treated as traced references.
+Set<ValueId> _referencesOf(MirFunction body, {required Lane passedLane}) {
+  if (passedLane.traced) return body.references;
+  final passed = body.parameters.isEmpty ? null : body.parameters.last;
   final ops = body.operations;
   bool isRef(MirOp op) => switch (op) {
     StaticCall(:final signature) ||

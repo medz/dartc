@@ -14,13 +14,14 @@ const _lineBits = 32;
 ///
 /// [layouts] gets the fields that the collector follows, by class tag.
 /// [keepsLines] is whether a trace can ask where a body stopped.
-/// Set [passedIsReference] to `false` when resumers pass raw machine words
-/// instead of heap references (can be overridden per body in [split]).
+/// [passedLane] selects how the resumed value is passed into the resumer
+/// function (`pointer` by default, or `word` / `floating`; can be overridden
+/// per body in [split]).
 final class Suspensions(
   Iterable<MirFunction> bodies,
   final Map<int, InstanceEdges> layouts, {
   required final bool keepsLines,
-  final bool passedIsReference = true,
+  final Lane passedLane = .pointer,
 }) {
   final Map<Declaration, int> _tags = {
     for (final body in bodies)
@@ -37,38 +38,26 @@ final class Suspensions(
   /// Layout metadata for [target] once it has been [split], if any.
   ActivationLayout? activationOf(Declaration target) =>
       switch (_splits[target]) {
-        final split? => _describe(target, split),
+        final split? => _describeActivation(target, split),
         null => null,
       };
 
   /// Layout metadata for every activation that has been [split].
   Map<Declaration, ActivationLayout> get activations => {
     for (final MapEntry(:key, :value) in _splits.entries)
-      key: _describe(key, value),
+      key: _describeActivation(key, value),
   };
 
-  ActivationLayout _describe(Declaration target, _Split split) {
-    final strong = List<int>.unmodifiable(split.references);
-    return (
-      target: target,
-      classTag: split.classTag,
-      fields: split.size,
-      edges: (strong: strong, weak: null),
-      layout: HeapLayout(split.size, strong),
-      passedIsReference: split.passedIsReference,
-    );
-  }
-
   /// What [body] is, which nothing may change any more, once it is split.
-  /// [passedIsReference] overrides the default configured on this instance.
-  MirFunction split(MirFunction body, {bool? passedIsReference}) {
+  /// [passedLane] overrides the default configured on this instance.
+  MirFunction split(MirFunction body, {Lane? passedLane}) {
     final tag = _tags[body.declaration];
     if (tag == null || _splits.containsKey(body.declaration)) return body;
     final split = _splits[body.declaration] = _Split(
       body,
       tag,
       keepsLines,
-      passedIsReference: passedIsReference ?? this.passedIsReference,
+      passedLane: passedLane ?? this.passedLane,
     );
     layouts[tag] = (strong: split.references, weak: null);
     return split.resumed;
@@ -112,13 +101,10 @@ final class _Split(
   final MirFunction body,
   final int classTag,
   final bool keepsLines, {
-  required final bool passedIsReference,
+  required final Lane passedLane,
 }) {
   late final _ops = body.operations;
-  late final _references = _referencesOf(
-    body,
-    passedIsReference: passedIsReference,
-  );
+  late final _references = _referencesOf(body, passedLane: passedLane);
   late final _lanes = body.lanes;
   late var _nextValue = body.valueLimit;
   late var _nextBlock = body.blockLimit;
@@ -377,7 +363,8 @@ final class _Resumer(final _Split split) {
       body.declaration,
       _ordered([..._entry(), for (final b in split._blocks) _renamed(b)]),
       signature: CallSignature(
-        references: {0, if (split.passedIsReference) 1},
+        references: {0, if (split.passedLane.traced) 1},
+        doubles: {if (split.passedLane == .floating) 1},
         returnsDouble: signature.returnsDouble,
         returnsReference: signature.returnsReference,
         resultLanes: signature.resultLanes,
