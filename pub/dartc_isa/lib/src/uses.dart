@@ -120,7 +120,8 @@ extension on RegisterAllocation {
   void _lendWords() {
     bool any(bool Function((ValueId, WordOp)) test) =>
         function.blocks.any((b) => b.definitions.any(test));
-    if (tailCalls.isNotEmpty && any((d) => _lends(d.$2) && uses(d.$1) != 0)) {
+    if (tailCalls.isNotEmpty &&
+        any((d) => _lends(d.$2) && uses(d.$1) != 0 && _escapes(d.$2, d.$1))) {
       tailCalls.clear();
     }
     final home = registers.homeWords;
@@ -128,6 +129,29 @@ extension on RegisterAllocation {
         any((d) => registers.links(d.$2) && !tailCalls.contains(d.$1))) {
       outgoingBytes = max(outgoingBytes, 8 * home);
     }
+  }
+
+  /// A [StackSpace] accessed only by direct loads and stores within this
+  /// function does not escape and is dead once a tail call's arguments are
+  /// moved into registers.
+  bool _escapes(WordOp op, ValueId space) {
+    if (op is! StackSpace) return true;
+    for (final block in function.blocks) {
+      for (final (_, use) in block.definitions) {
+        switch (use) {
+          case LoadWord(:final address) when address == space:
+          case LoadReference(:final address) when address == space:
+          case StoreWord(:final address, :final value)
+              when address == space && value != space:
+          case RetainReference(:final value) when value == space:
+            break;
+          default:
+            if (use.inputs.contains(space)) return true;
+        }
+      }
+      if (block.end.inputs.contains(space)) return true;
+    }
+    return false;
   }
 
   /// Counts the passing of a value to a parameter in [floating] unless
