@@ -1,3 +1,19 @@
+## [0.9.7](https://github.com/medz/dartc/compare/v0.9.6...v0.9.7) — 2027-01-02
+
+Fixes crashes and wrong values with generic extension types, streams that never ended, and legal code that did not build.
+
+### 🐛 Fixes
+
+- **A generic extension type reads the objects that it wraps correctly.** A member of one could take an object with narrower type arguments, such as a `List<int>` in a `Table<Object>`, for one that holds its values in another way, which gave wrong values or crashed the program ([#1136](https://github.com/medz/dartc/pull/1136)).
+- **A call of a function field checks its arguments where `this` has a wider type.** With a `Keeper<Cat>` and a `Keeper<Dog>` in one program, `final Keeper<Object?> self = this; self.feed(cat)` gave a cat to a function that only takes dogs. It throws a `TypeError` now ([#1141](https://github.com/medz/dartc/pull/1141)).
+- **Waiting for the end of a stream works from any zone.** `close()` and `done` of a `StreamController`, and canceling a stream, never completed in a zone that runs no microtasks, such as the clock of a widget test. The zone that sends an event now decides when it is delivered, not that of the listener ([#1132](https://github.com/medz/dartc/issues/1132)).
+- **A stream can be closed while it is canceled.** Canceling never completed if `onCancel` of a `StreamController` returned its `close()` ([#1133](https://github.com/medz/dartc/pull/1133)).
+- **A canceled listener gets no more events.** If `onCancel` returned a future, an error or the end of the stream could still be delivered ([#1142](https://github.com/medz/dartc/pull/1142)).
+- **Canceling during `addStream` runs `onCancel` after the added stream has ended.** It ran before that, and an error that it threw was also reported as uncaught ([#1142](https://github.com/medz/dartc/pull/1142)).
+- **A class that only shares the name of a method no longer stops the build.** A call such as `pattern.allMatches(text, 0)` failed with "an operation on values of several types" or crashed the compiler if another class had an `allMatches` that cannot take it ([#1124](https://github.com/medz/dartc/issues/1124)). Found and fixed by [@kartikey321](https://github.com/kartikey321).
+- **A cast can be compared with `<`.** `x as int < 0` failed with `expected a type` ([#1123](https://github.com/medz/dartc/issues/1123)).
+- **An extension can have members named `hash`, `hashAll` and `hashAllUnordered`.** They were refused as members of every object ([#1127](https://github.com/medz/dartc/issues/1127)).
+
 ## [0.9.6](https://github.com/medz/dartc/compare/v0.9.5...v0.9.6) — 2027-01-01
 
 Fixes crashes and wrong results, many of them found by running the language tests of the Dart SDK. `kill` ends busy isolates again, and more code of Dart builds.
