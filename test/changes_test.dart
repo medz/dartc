@@ -381,6 +381,49 @@ Object marked() => Tagged();
     }
   });
 
+  test('each change of an annotation is noticed', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    File(main).writeAsStringSync('''
+import 'dart:isolate';
+import 'values.dart';
+void main() {
+  final port = ReceivePort();
+  String sent = 'sent';
+  try { port.sendPort.send(Held()); } on ArgumentError { sent = 'kept'; }
+  port.close();
+  print([tell(1), convert(65), sent]);
+}
+''');
+    final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+    const print = 'print(a);';
+    const unsendable = "@pragma('vm:isolate-unsendable')";
+    for (final (heapless, body, symbol, held, wanted) in [
+      ('', print, 'abs', '', '1\n[1, 65, sent]'),
+      ('@heapless', print, 'abs', '', null),
+      ('', print, 'abs', '', '1\n[1, 65, sent]'),
+      ('@heapless', '', 'tolower', unsendable, '[1, 97, kept]'),
+      ('@heapless', print, 'abs', '', null),
+      ('', print, 'abs', '', '1\n[1, 65, sent]'),
+    ]) {
+      File('${made.path}/values.dart').writeAsStringSync('''
+import 'dart:ffi';
+import 'dartc:memory';
+$heapless int tell(int a) { $body return a; }
+@Native<Int Function(Int)>(symbol: '$symbol') external int convert(int a);
+$held class Held {}
+''');
+      if (wanted == null) {
+        await expectLater(builds.build, throwsA(isA<CompileFailure>()));
+        continue;
+      }
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      expect('${result.stdout}${result.stderr}'.trim(), wanted);
+    }
+  });
+
   test('each change of memory that C knows reaches all that hold it', () async {
     final made = Directory.systemTemp.createTempSync('dartc-changes-');
     addTearDown(() => made.deleteSync(recursive: true));

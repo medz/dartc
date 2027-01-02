@@ -123,10 +123,8 @@ extension on LibraryMir {
   };
 
   /// What tells that the supertypes of [e] are described.
-  String _describedAs(InterfaceElement e) {
-    final name = '${e.library.uri} ${e.name}';
-    return 'form $name${model.versions[name] ?? ''}';
-  }
+  String _describedAs(InterfaceElement e) =>
+      'form ${e.library.uri} ${e.versionedName}';
 
   /// Takes what was so in the last program for what is.
   void _know(_Stored old) {
@@ -176,17 +174,23 @@ extension on LibraryMir {
         id: ?_Recipe.of(routine),
   };
 
-  /// The facts [a] of the last program and those of what is new, [b].
+  /// The facts [a] of the last program and those of what is new, [b]. All of
+  /// the libraries [touched] is new.
   ProgramFacts _joined(
     ProgramFacts a,
     ProgramFacts b,
     Map<Declaration, BuiltFunction> bodies,
+    Set<String> touched,
   ) => ProgramFacts(
     start: a.start,
     eventLoop: a.eventLoop,
     libraryCleanup: a.libraryCleanup,
     entries: a.entries,
-    heapless: a.heapless,
+    heapless: {
+      for (final MapEntry(:key, :value) in a.heapless.entries)
+        if (!touched.contains(key.library)) key: value,
+      ...b.heapless,
+    },
     places: {...a.places, ...b.places},
     // Only the whole program tells all objects that a type has.
     constants: {

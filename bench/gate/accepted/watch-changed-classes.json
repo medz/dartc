@@ -1,0 +1,7 @@
+{
+  "why": "dartc run --watch printed wrong values or ended the program after some changes of classes. It now notices the order of fields, what an extension type holds, each type that names a changed class, and what was gone and came back. Only dartc run --watch uses this.",
+  "fixes": "wrong programs of dartc run --watch, as part of the 267600 bytes granted for it, of which watch.json takes the rest",
+  "bytes": {
+    "dartc": 5600
+  }
+}

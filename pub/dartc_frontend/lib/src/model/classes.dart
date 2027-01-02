@@ -53,6 +53,11 @@ sealed class InstanceElement(super.model, final DeclarationId id)
 sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
   ClassId get classId => ClassId(id.index);
 
+  /// The name, which the class of another program has too only if it is the
+  /// same. See [Model.versions].
+  String get versionedName =>
+      '$name${model.versions['${library.uri} $name'] ?? ''}';
+
   @override
   late final InterfaceType thisType =
       model.type(model.headers.thisType(id)) as InterfaceType;

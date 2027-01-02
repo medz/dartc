@@ -11,9 +11,6 @@ final class _Changes(
 
   /// All declarations that do, each with its library and class.
   final Set<String> members,
-
-  /// The classes whose objects are others now, each with its library.
-  final Set<String> classes,
 );
 
 /// Tells that only the whole program answers what a function asks, and [why].
@@ -60,7 +57,6 @@ extension on LibraryMir {
         }
       }
     });
-    var others = const <String>{};
     if (isSeen) {
       final layouts = _layouts;
       for (final MapEntry(:key, :value) in old.layouts.entries) {
@@ -68,11 +64,13 @@ extension on LibraryMir {
       }
       _addUsers(touched);
       _noteLooks(old.looks, touched, names, members, classes);
-      others = _newVersions(classes);
-      // A type that names one of them is another by now.
-      if (others.isNotEmpty) _noteLooks(old.looks, touched, names, members, {});
+      if (classes.isNotEmpty) {
+        _renewVersions(classes);
+        // A type that names one of them is another by now.
+        _noteLooks(old.looks, touched, names, members, {});
+      }
     }
-    return _Changes(touched, names, members, others);
+    return _Changes(touched, names, members);
   }
 
   /// Takes note of what [key] in the library [uri] says: [was] before, [now]
@@ -133,8 +131,7 @@ extension on LibraryMir {
 
   /// Takes all of [changed] and the classes whose supertypes name one of them
   /// for new ones.
-  Set<String> _newVersions(Set<String> changed) {
-    if (changed.isEmpty) return const {};
+  void _renewVersions(Set<String> changed) {
     String nameOf(InterfaceElement e) => '${e.library.uri} ${e.name}';
     final found = <InterfaceElement>{}, rest = <InterfaceElement>[];
     for (final l in libraries.own) {
@@ -153,7 +150,6 @@ extension on LibraryMir {
     for (final name in found.map(nameOf)) {
       versions[name] = '#${int.parse(versions[name]?.substring(1) ?? '0') + 1}';
     }
-    return {...found.map(nameOf), ...changed};
   }
 
   /// Whether [type] has one of [classes] in it.
