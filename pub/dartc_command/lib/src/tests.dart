@@ -1,4 +1,4 @@
-import 'dart:convert' show Utf8Codec, jsonEncode;
+import 'dart:convert' show Utf8Codec;
 import 'dart:io';
 import 'dart:math' show max;
 
@@ -6,6 +6,7 @@ import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
 import 'options.dart';
 import 'test_files.dart';
+import 'test_program.dart';
 
 /// Runs each file with tests that [options] name in a process of its own, so
 /// that no file finds what another one left, in the directory of its package.
@@ -37,7 +38,7 @@ Future<int> runTests(
   )..createSync(recursive: true)).openSync(mode: .write);
   try {
     lock.lockSync(.blockingExclusive);
-    File(options.source).writeAsStringSync(_entryOf(files));
+    File(options.source).writeAsStringSync(testProgramOf(files));
     await build();
     return await _runEach(files, options, output);
   } finally {
@@ -51,30 +52,40 @@ Future<int> _runEach(
   CommandOptions options,
   StringSink output,
 ) async {
-  final failed = <String>[], environment = options.environment;
+  final failed = <String>[], reasons = <String>{};
+  final environment = options.environment;
   final program = File(options.output).absolute.path;
-  var next = 0;
+  var next = 0, count = 0, skips = false;
   Future<void> work() async {
     while (next < files.length) {
       final number = next++;
       final TestFile(:path, :package) = files[number];
       final result = await Process.run(
         program,
-        ['$number'],
+        ['$number', ...options.choice],
         workingDirectory: package,
         environment: environment,
         stdoutEncoding: _text,
         stderrEncoding: _text,
       );
       final code = result.exitCode;
+      if (code == notChosen) {
+        reasons.add('${result.stderr}'.trimRight());
+        continue;
+      }
+      if (code == skipped) {
+        skips = true;
+      } else {
+        count++;
+      }
       final lines = [
         for (final text in ['${result.stdout}', '${result.stderr}'])
           if (text.trim().isNotEmpty) text.trimRight(),
-        if (code != _passed && code != 1)
+        if (code != passed && code != skipped && code != 1)
           'The process ended with exit code $code before its tests did.',
       ].join('\n');
       output.writeln('$path:${lines.contains('\n') ? '\n' : ' '}$lines');
-      if (code != _passed) failed.add(path);
+      if (code != passed && code != skipped) failed.add(path);
     }
   }
 
@@ -84,15 +95,16 @@ Future<int> _runEach(
   for (final worker in workers) {
     await worker;
   }
+  if (count == 0) {
+    output.writeln('There are no such tests to run.');
+    reasons.where((reason) => reason != '').forEach(output.writeln);
+    return skips ? 0 : 1;
+  }
   if (failed.isEmpty) {
-    output.writeln(
-      files.length == 1
-          ? '1 file passed.'
-          : 'All ${files.length} files passed.',
-    );
+    output.writeln(count == 1 ? '1 file passed.' : 'All $count files passed.');
     return 0;
   }
-  output.writeln('${failed.length} of ${files.length} files failed:');
+  output.writeln('${failed.length} of $count files failed:');
   for (final path in failed) {
     output.writeln('  $path');
   }
@@ -100,54 +112,3 @@ Future<int> _runEach(
 }
 
 const _text = Utf8Codec(allowMalformed: true);
-
-/// The exit code of tests that pass. It is not 0, which a test may end the
-/// process with before others have run. Tests that fail give 1.
-const _passed = 79;
-
-/// The program that runs the tests of the one of [files] whose number it is
-/// given. Nothing that they leave open keeps it from ending.
-String _entryOf(List<TestFile> files) {
-  final tests = StringBuffer(), imports = StringBuffer();
-  for (final library in [
-    'dart:io',
-    'package:test/test.dart',
-    'package:test_core/src/direct_run.dart',
-  ]) {
-    imports.writeln("import '$library';");
-  }
-  for (var i = 0; i < files.length; i++) {
-    final TestFile(:path, :timeout) = files[i];
-    final uri = jsonEncode('${File(path).absolute.uri}')
-        .replaceAll(r'$', r'\$');
-    imports.writeln('import $uri as t$i;');
-    tests.writeln(
-      timeout == null
-          ? '  () => _start(t$i.main),'
-          // A comment can be at the end.
-          : '  () => _limit(t$i.main, $timeout\n),',
-    );
-  }
-  return '''
-$imports
-final _tests = <Object? Function()>[
-$tests];
-
-Object? _start(Function main) =>
-    main is Object? Function() ? main() : main(const <String>[]);
-
-void _limit(Function main, Timeout timeout) => group('', timeout: timeout, () {
-  if (_start(main) is Future) {
-    throw UnsupportedError('@Timeout needs a main that is not asynchronous');
-  }
-});
-
-Future<void> main(List<String> arguments) async {
-  final passed = await directRunTests(() async {
-    await _tests[int.parse(arguments.single)]();
-  });
-  await stdout.flush();
-  exit(passed ? $_passed : 1);
-}
-''';
-}

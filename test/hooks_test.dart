@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
+import 'support/official.dart';
 
 /// Programs whose dependencies have build hooks, which dartc compiles for this
 /// machine and tells the target of the program.
@@ -27,7 +28,7 @@ dependencies:
   $package:
     path: ${jsonEncode(path)}
 ''');
-    final pub = await Process.run(Platform.resolvedExecutable, [
+    final pub = await Process.run(officialDart, [
       'pub',
       'get',
       '--offline',

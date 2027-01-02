@@ -1,0 +1,7 @@
+{
+  "why": "dartc test takes the options of package:test that choose tests, and the program that it makes reads them and dart_test.yaml with package:test itself. dartc has the options, their help and that program as text. With dartc format, the commands of 0.10.0 take 7612 of the 50000 bytes that the maintainer granted them. The programs that the gate measures are the same.",
+  "fixes": "#1167, 6352 bytes of the 50000 granted for the commands of 0.10.0",
+  "bytes": {
+    "dartc": 6352
+  }
+}

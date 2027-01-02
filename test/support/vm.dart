@@ -4,6 +4,8 @@ import 'dart:isolate';
 
 import 'package:test/test.dart' show addTearDown;
 
+import 'official.dart';
+
 const _package = 'pub/dartc_libraries';
 
 /// A copy of `dartc_libraries` that runs on the Dart VM: its libraries with
@@ -73,7 +75,7 @@ File copyTest(File config, String path) {
 /// Runs the Dart program at [path] with asserts and the packages of [config].
 /// It ends with the test, and at once if somebody interrupts that.
 Future<ProcessResult> runOnVm(File config, String path) async {
-  final process = await Process.start(Platform.resolvedExecutable, [
+  final process = await Process.start(officialDart, [
     '--packages=${config.path}',
     '--enable-asserts',
     path,

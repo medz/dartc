@@ -56,6 +56,13 @@ void main() {
     timeout: const Timeout(Duration(minutes: 4)),
     tags: 'native',
   );
+
+  test(
+    'tests are chosen as package:test does',
+    _chooses,
+    timeout: const Timeout(Duration(minutes: 4)),
+    tags: 'native',
+  );
 }
 
 void _reads() {
@@ -76,7 +83,9 @@ void _reads() {
   expect(read("@TestOn('''vm''') library;").skipped, isNull);
   expect(read("@TestOn('vm' ' && no') library;").skipped, 'only for vm && no');
   expect(read("@TestOn(/* a */ 'web' /**/) library;").skipped, isNotNull);
-  expect(read("@Tags(['a']) @TestOn('vm') library;").skipped, isNull);
+  final tagged = read("@Tags(['a', /* b */ 'c']) @TestOn('vm') library;");
+  expect(tagged.skipped, isNull);
+  expect(tagged.tags, "Tags(['a', /* b */ 'c'])");
   final limited = read(
     "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",
   );
@@ -159,20 +168,127 @@ import 'package:nowhere/nowhere.dart';
 ''');
 }
 
-/// Runs the tests of [_writeTests].
-Future<void> _runs() async {
-  await _copyPackages();
-  _writeTests();
+/// Runs `dartc test` with [arguments].
+Future<ProcessResult> _dartcTest(List<String> arguments) {
   final built = Platform.environment['DARTC'];
-  final run = await Process.run(built ?? Platform.resolvedExecutable, [
+  return Process.run(built ?? Platform.resolvedExecutable, [
     if (built == null)
       File(
         Directory('bin').existsSync()
             ? 'bin/dartc.dart'
             : 'pub/dartc_command/bin/dartc.dart',
       ).absolute.path,
-    ...['test', 'test', 'other'],
+    'test',
+    ...arguments,
   ], workingDirectory: _work.path);
+}
+
+/// Writes tests to choose among, in two packages.
+void _writeChoice() {
+  _write('dart_test.yaml', '''
+tags:
+  slow: {skip: Takes long.}
+  hangs: {timeout: 50ms}
+presets:
+  long: {include_tags: slow, tags: {slow: {skip: false}}}
+''');
+  _write('test/a_test.dart', '''
+@Tags(['quick']) // All of them.
+library;
+import 'dart:async';
+import 'package:test/test.dart';
+Future<void> main() async {
+  await null;
+  group('a', () {
+    test('one (1)', () {});
+    test('two', () {});
+    test('three', tags: 'hangs', () => Completer<void>().future);
+  });
+}
+''');
+  _write('test/b_test.dart', '''
+@Tags(['slow'])
+library;
+import 'package:test/test.dart';
+void main() {
+  print('b is there');
+  test('one (1)', () {});
+}
+''');
+  _write('other/pubspec.yaml', 'name: other\nenvironment: {sdk: ^3.14.0}');
+  _write('other/c_test.dart', '''
+import 'package:test/test.dart';
+void main() => test('two', () {});
+''');
+}
+
+/// Chooses by names, tags and presets among the tests of [_writeChoice].
+Future<void> _chooses() async {
+  await _copyPackages();
+  _writeChoice();
+  Future<(int, String)> run(List<String> choice) async {
+    final ProcessResult(:exitCode, :stdout, :stderr) = await _dartcTest([
+      ...choice,
+      'test',
+      'other/c_test.dart',
+      '--concurrency=1',
+    ]);
+    expect(stderr, isEmpty);
+    return (exitCode, '$stdout'.replaceAll('\r', '').replaceAll(r'\', '/'));
+  }
+
+  expect(await run(['-N', 'one (1)']), (
+    0,
+    'test/a_test.dart: +1: All tests passed!\n1 file passed.\n',
+  ));
+  expect(await run(['-P', 'long']), (
+    0,
+    'test/b_test.dart:\nb is there\n+1: All tests passed!\n1 file passed.\n',
+  ));
+  final (code, text) = await run([]);
+  expect(code, 1);
+  expect(text, contains('\ntest/b_test.dart: skipped, Takes long.\n'));
+  expect(text, contains('Test timed out after 0'));
+  expect(text, endsWith('\n1 of 2 files failed:\n  test/a_test.dart\n'));
+  expect(await run(['-P', 'short']), (
+    1,
+    'There are no such tests to run.\n'
+        'There is no preset "short" in dart_test.yaml.\n',
+  ));
+
+  // The program that is there now reads the rest itself.
+  final program =
+      '${_work.path}/.dart_tool/dartc/test.dart'
+      '${Platform.isWindows ? '.exe' : '.program'}';
+  Future<int> codeOf(int file, List<String> choice) async => (await Process.run(
+    program,
+    ['$file', ...choice],
+    workingDirectory: _work.path,
+  )).exitCode;
+  const ran = 79, none = 80, skipped = 81;
+  for (final (file, choice, expected) in [
+    (0, ['--name=^a one', '--name=1'], ran),
+    (0, ['--name=^one'], none),
+    (0, ['--name=(', '--name=one'], none),
+    (0, ['--tags=quick && !hangs'], ran),
+    (0, ['--tags=quick', '--exclude-tags=hangs'], ran),
+    (0, ['--exclude-tags=quick'], none),
+    (0, ['--tags=hangs'], 1),
+    (1, ['--tags=slow'], skipped),
+    (1, ['--tags=quick'], none),
+    (1, ['--name=one'], none),
+  ]) {
+    expect(await codeOf(file, choice), expected, reason: '$file $choice');
+  }
+  _write('dart_test.yaml', 'tags: [a]');
+  expect(await codeOf(0, ['--name=one']), 1);
+}
+
+/// Runs the tests of [_writeTests].
+Future<void> _runs() async {
+  await _copyPackages();
+  _writeTests();
+  final run = await _dartcTest(['test', 'other']);
   expect(run.stderr, isEmpty);
   final lines = '${run.stdout}'.split('\n').map((line) => line.trimRight());
   final path = Platform.isWindows ? r'test\' : 'test/';
