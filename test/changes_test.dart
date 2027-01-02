@@ -273,7 +273,11 @@ void main() {
     addTearDown(() => made.deleteSync(recursive: true));
     final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
     final builds = Rebuilds(main, libraries, CompileOptions(target: target));
-    for (final (annotation, size, values, tells) in [
+    final abis = [
+      for (final system in ['linux', 'macos', 'windows'])
+        for (final machine in ['X64', 'Arm64']) '$system$machine',
+    ];
+    for (final (annotation, size, values, isAnew) in [
       ('Int8', 1, '', true),
       ('Int8', 1, '// A comment.', false),
       ('Int64', 8, '', true),
@@ -282,6 +286,9 @@ void main() {
       File('${made.path}/inner.dart').writeAsStringSync('''
 import 'dart:ffi';
 final class Inner extends Struct { @$annotation() external int value; }
+@AbiSpecificIntegerMapping({${[for (final abi in abis) 'Abi.$abi: $annotation()'].join(', ')}})
+final class Own extends AbiSpecificInteger { const Own(); }
+final class Around extends Struct { @Own() external int value; }
 ''');
       File('${made.path}/outer.dart').writeAsStringSync('''
 import 'dart:ffi';
@@ -296,13 +303,13 @@ import 'outer.dart';
 void main() {
   $values
   final at = Pointer<Inner>.fromAddress(64);
-  print([sizeOf<Inner>(), sizeOfBoth(), (at + 1).address - 64]);
+  print([sizeOf<Inner>(), sizeOfBoth(), (at + 1).address - 64, sizeOf<Around>()]);
 }
 ''');
       await writeExecutable((await builds.build()).stream, program);
       final result = (await runTestProgram(program))!;
-      expect(result.stdout, '${[size, 2 * size, size]}\n');
-      if (target == .linuxX64) expect(builds.isAnew, tells);
+      expect(result.stdout, '${[size, 2 * size, size, size]}\n');
+      if (target == .linuxX64) expect(builds.isAnew, isAnew);
     }
   });
 

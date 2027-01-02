@@ -64,7 +64,17 @@ extension on LibraryMir {
     final result = <String, int>{}, foreign = this.foreign;
     if (foreign == null) return result;
     for (final l in libraries.own) {
-      for (final e in l.declarations.whereType<InterfaceElement>()) {
+      for (final id in model.declarations.inside(l.file.id)) {
+        if (model.declarations.kind(id) != .classLike) continue;
+        final above = model.headers.superclassOf(ClassId(id.index));
+        if (!const {
+          'Struct',
+          'Union',
+          'AbiSpecificInteger',
+        }.contains(model.headers.foreignName(above))) {
+          continue;
+        }
+        final e = model.elementOf(id) as InterfaceElement;
         final own = foreign.storage(e.thisType);
         if (own == null) continue;
         result[_nameOf(e)] = _numberOf(
