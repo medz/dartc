@@ -10,4 +10,5 @@ export 'package:dartc_libraries/isolate/internal.dart'
         openNativePort,
         portOf,
         postCObject,
-        postInteger;
+        postInteger,
+        restore;

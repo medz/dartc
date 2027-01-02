@@ -53,7 +53,7 @@ int _cSize(int object) {
     case _CKind.sendPort:
       return 24;
     case _CKind.string:
-      return 16 + _aligned(_textLength(loadInt64(object + 8)));
+      return 16 + aligned(_textLength(loadInt64(object + 8)));
     case _CKind.array:
       var size = 16;
       final count = loadInt64(object + 8), elements = loadInt64(object + 16);
@@ -67,7 +67,7 @@ int _cSize(int object) {
       final kind = loadUint32(object + 8);
       return _numberBytes(kind) == 0
           ? -1
-          : 24 + _aligned(loadInt64(object + 16) * _numberBytes(kind));
+          : 24 + aligned(loadInt64(object + 16) * _numberBytes(kind));
     case _CKind.externalTypedData || _CKind.unmodifiableExternalTypedData:
       return _numberBytes(loadUint32(object + 8)) == 0 ? -1 : _CKind.bytes;
     case _CKind.nativePointer:
@@ -140,7 +140,7 @@ int _flatten(int object, int to) {
 
 int _flattenBytes(int from, int length, int to) {
   Bytes.at(to, length).copy(0, Bytes.at(from, length), 0, length);
-  return to + _aligned(length);
+  return to + aligned(length);
 }
 
 /// Makes values of what [postCObject] wrote, and calls what C wants to be called
@@ -160,7 +160,7 @@ final class _CReader(
   Bytes _bytes(int length) {
     final bytes = Bytes.unset(length)
       ..copy(0, Bytes.at(_at, length), 0, length);
-    _at += _aligned(length);
+    _at += aligned(length);
     return bytes;
   }
 

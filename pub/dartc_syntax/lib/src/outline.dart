@@ -84,6 +84,12 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
         case .setWord:
           isSet = true;
           at++;
+        case .operatorWord when name == null && _isSymbol(tokens, at + 1):
+          final symbol = at + 1;
+          do {
+            at++;
+          } while (tokens.kind(at) != .openParen);
+          name = text(tokens.start(symbol), tokens.start(at)).trim();
         case .openParen:
           name ??= _wordBefore(tokens, source, at, first);
           at = after(at);
@@ -145,6 +151,20 @@ bool _endsValue(Token kind) =>
       Token.thisWord,
       Token.not,
     }.contains(kind);
+
+/// Whether the token [at] starts the name of an operator. What comes behind a
+/// declaration that is called "operator" does not.
+bool _isSymbol(Tokens tokens, int at) => switch (tokens.kind(at)) {
+  .openParen ||
+  .semicolon ||
+  .comma ||
+  .assign ||
+  .arrow ||
+  .openBrace ||
+  .period => false,
+  .less => tokens.kind(at + 1) == .openParen,
+  final kind => !kind.isName,
+};
 
 /// Whether the declaration from the token [first] up to [end] starts as a named
 /// constructor of [owner].

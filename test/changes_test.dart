@@ -11,7 +11,7 @@ import 'support/compile.dart';
 
 /// Many kinds of values, and functions that tell them apart.
 const _values = r'''
-abstract class Shape implements Comparable<Shape> { const Shape(); num get area; @override int compareTo(Shape o) => area.compareTo(o.area); }
+abstract class Shape implements Comparable<Shape> { const Shape(); num get area; Object operator +(Object o) => 'plus $o'; Object operator -() => 'minus'; Object operator [](int i) => i; void operator []=(int i, Object o) { print('$i is $o'); } bool operator >(Shape o) => area > o.area; @override int compareTo(Shape o) => area.compareTo(o.area); }
 class Square extends Shape { const Square(this.w); final int w; @override num get area => w * w; @override bool operator ==(Object o) => o is Square && o.w == w; @override int get hashCode => w; /*square*/ }
 class Circle extends Shape { const Circle(this.r); final double r; @override num get area => r * 3; }
 mixin Named { String get name => 'n'; }
@@ -41,6 +41,7 @@ Future<void> main() async {
   print(f[0] == tell); print({tell: 1}[tell]); print({(1, 2): 'r'}[(1, 2)]); print((1, a: 2) == (1, a: 2));
   final p = ReceivePort(); p.sendPort.send([const Square(7), (1, 'm'), {'a': [1]} /*message*/]); print(await p.first);
   final d = <dynamic>[1, 'x', [2] /*dynamic*/]; for (final x in d) { print(x.toString() + '${x.hashCode is int}'); }
+  for (final s in shapes) { s[1] = s > const Square(2); print([s + 1, -s, s[3]]); }
   /*statements*/
 }
 ''';
@@ -77,6 +78,12 @@ const _steps = <String, Map<String, String>>{
   },
   'a method that replaces an inherited one': {
     'square': r'''@override String toString() => 'Square of $w';''',
+  },
+  'operators that replace inherited ones': {
+    'square': r'''@override Object operator +(Object o) => 'more $o'; @override Object operator -() => 'less';''',
+  },
+  'others': {
+    'square': r'''@override Object operator [](int i) => -i; @override void operator []=(int i, Object o) => print('$o at $i'); @override bool operator >(Shape o) => false;''',
   },
   'a field': {
     'square': r'''String get more => 'm$w'; final int extra = 4;''',

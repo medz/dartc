@@ -204,13 +204,15 @@ final class CommandBuilder(
     }
     _surroundings = surroundings;
     final made = changed.reached(root);
-    if (changed.bodies[root] case final body?) _arguments = _argumentsOf(body);
+    if (changed.made.containsKey(root)) {
+      _arguments = _argumentsOf(changed._expanded(root));
+    }
     final bindings = surroundings.words.bindings(facts.initial);
     final isolates = surroundings.isolates
         ? _code._isolateLayout(bindings, surroundings.thread)
         : null;
     final emission = _emissionOf(surroundings, functions, bindings, isolates);
-    await _emit(emission, changed);
+    await _emit(emission, changed, made);
     final base = _base;
     for (final id in made) {
       base?.before(id, _kept[id]);
@@ -451,30 +453,43 @@ final class CommandBuilder(
     );
   }
 
-  /// Makes the code of what [changed].
-  Future<void> _emit(_Emission emission, _Changed changed) async {
-    final _Changed(:bodies, :made) = changed;
-    if (_surroundings!.callsBack) _code._nativeExits(bodies);
-    bodies.removeWhere((id, _) {
+  /// Makes the code of the functions [all] of what [changed].
+  Future<void> _emit(
+    _Emission emission,
+    _Changed changed,
+    List<Declaration> all,
+  ) async {
+    final ids = <Declaration>[], made = changed.made;
+    for (final id in all) {
       final own = made[id]!;
-      if (own.table == null) return false;
-      own
-        ..code = const []
-        ..imports = const [];
-      return true;
-    });
-    final ids = bodies.keys.toList(), waiting = bodies.values.toList();
-    bodies.clear();
-    for (final function in await emission._finished(waiting)) {
-      final names = {
-        for (final (i, text) in function.texts.indexed)
-          _Emission._textName(i): _code._literal(text),
-      };
-      made[ids[function.place]]!
-        ..code = [for (final f in function.code) f.renamed(names)]
-        ..imports = function.imports;
+      if (own.table == null) {
+        ids.add(id);
+      } else {
+        own
+          ..code = const []
+          ..imports = const [];
+      }
+    }
+    // Not all at once, for only some to be open.
+    for (var first = 0; first < ids.length; first += _mostAtOnce) {
+      final some = ids.sublist(first, min(ids.length, first + _mostAtOnce));
+      final bodies = {for (final id in some) id: changed.take(id)};
+      if (_surroundings!.callsBack) _code._nativeExits(bodies);
+      final waiting = bodies.values.toList();
+      bodies.clear();
+      for (final function in await emission._finished(waiting)) {
+        final names = {
+          for (final (i, text) in function.texts.indexed)
+            _Emission._textName(i): _code._literal(text),
+        };
+        made[some[function.place]]!
+          ..code = [for (final f in function.code) f.renamed(names)]
+          ..imports = function.imports;
+      }
     }
   }
+
+  static const _mostAtOnce = 1 << 14;
 
   static Map<int, HeapLayout> _layouts(
     Iterable<_KeptCode> functions,

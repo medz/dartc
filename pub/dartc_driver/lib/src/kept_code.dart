@@ -133,9 +133,6 @@ final class _CodeFile(var String _path) {
   }
 }
 
-/// The set of [all], which takes nothing if it is empty.
-Set<T> _setOf<T>(Iterable<T> all) => all.isEmpty ? const {} : {...all};
-
 /// The addresses of the symbols of a program, and a number for each.
 final class _Addresses(final Map<String, int> _numbers, final Int64List _all)
     extends UnmodifiableMapBase<String, int> {

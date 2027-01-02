@@ -479,10 +479,14 @@ final class _Partial(
     }
   }
 
-  /// The declaration that [id] is code of, as [_Changes] names it.
+  /// What a name has before its type arguments and its place.
+  static final _member = RegExp(
+    r'^(?:[\w$]+\.)?(?:[gs]et:)?(?:unary-|<<|[\w$]+|\W+?)(?=[<\[@]|$)',
+  );
+
+  /// The declaration that [id] is code of, as the changes name it.
   static String _memberOf(Declaration id) {
-    final end = id.name.indexOf(RegExp(r'[<\[@]'));
-    final name = (end < 0 ? id.name : id.name.substring(0, end)).replaceFirst(
+    final name = (_member.stringMatch(id.name) ?? id.name).replaceFirst(
       RegExp(r'\b[gs]et:'),
       '',
     );

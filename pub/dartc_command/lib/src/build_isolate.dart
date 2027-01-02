@@ -91,6 +91,7 @@ final class BuildIsolate(
   /// Leaves what it has to the next process that builds the same program.
   Future<void> close() async {
     await _written().timeout(const Duration(seconds: 3), onTimeout: () {});
+    _requests?.send(false);
     _port.close();
     await _place.leave(isKept: _isKept);
   }
@@ -102,6 +103,7 @@ final class BuildIsolate(
     final builds = open(), requests = ReceivePort();
     answers.send(requests.sendPort);
     await for (final request in requests) {
+      if (request == false) break;
       if (request is! AssetDemands) {
         builds.rest();
         continue;

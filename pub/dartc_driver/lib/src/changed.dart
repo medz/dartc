@@ -10,13 +10,19 @@ final class _Changed(
   final Set<Declaration> _heapless,
   final _LastTime _last,
 ) {
-  /// Each of them, ready to become code.
-  final bodies = <Declaration, MirFunction>{};
   final made = <Declaration, _KeptCode>{};
 
-  /// The functions as the front end gives them, and what each starts.
+  /// Some of them, open. Where many change, most are opened again once they are
+  /// to become code: all at once take much memory.
   final _opened = <Declaration, MirFunction>{};
+  static const _mostOpen = 1 << 12;
+
+  /// What each of them starts.
   final _starts = <Declaration, Map<Declaration, int>>{};
+
+  /// What is started, in the parts that it goes on with.
+  final _parts = <Declaration, MirFunction>{}, _edges = <int, InstanceEdges>{};
+  late Suspensions _suspensions;
 
   void find() {
     final entries = _read.facts.entries;
@@ -27,14 +33,14 @@ final class _Changed(
     });
     final started = _startedNow();
     final others = {
-      for (final id in _opened.keys)
+      for (final id in _starts.keys)
         if (started.containsKey(id)) id,
     };
     final isSame = identical(started, _last.started);
     _last.started = started;
     if (!isSame || others.isNotEmpty) {
       for (final MapEntry(key: id, value: own) in _kept.entries) {
-        if (_opened.containsKey(id) || !_functions.containsKey(id)) continue;
+        if (_starts.containsKey(id) || !_functions.containsKey(id)) continue;
         // Who starts one makes its activation.
         if (own.startedAs != started[id] ||
             own.starts.keys.any(others.contains)) {
@@ -42,7 +48,13 @@ final class _Changed(
         }
       }
     }
-    _finish(started, _opened.keys.toList());
+    _suspensions = Suspensions(
+      const [],
+      _edges,
+      keepsLines: _plan.tracesErrors,
+      started: started,
+    );
+    _finish(started, _starts.keys.toList());
     if (_plan.tracesErrors) _keepFrames(started);
   }
 
@@ -84,8 +96,10 @@ final class _Changed(
     while (pending.isNotEmpty) {
       made[pending.removeLast()]!.callees.forEach(visit);
     }
-    bodies.removeWhere((id, _) => !_kept.containsKey(id) && !more.contains(id));
-    return bodies.keys.toList();
+    return [
+      for (final id in made.keys)
+        if (_kept.containsKey(id) || more.contains(id)) id,
+    ];
   }
 
   /// Throws what is wrong with [missing] if the program does run it.
@@ -102,7 +116,8 @@ final class _Changed(
   }
 
   void _open(Declaration id) {
-    final body = _opened[id] = _bodyOf(id);
+    final body = _bodyOf(id);
+    if (_opened.length < _mostOpen) _opened[id] = body;
     _starts[id] = {
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)
@@ -129,19 +144,22 @@ final class _Changed(
     return own[id]!;
   }
 
-  /// Makes [bodies] of the functions [ids] that are open.
+  /// The function [id], ready to become code. It is given only once.
+  MirFunction take(Declaration id) {
+    final body = _expanded(id);
+    _opened.remove(id);
+    return _plan.tracesErrors ? keepFrame(body, _last.circles!) : body;
+  }
+
+  MirFunction _expanded(Declaration id) =>
+      _suspensions.expand(_parts[id] ?? _opened[id] ?? _bodyOf(id));
+
+  /// Tells of the functions [ids] all that is to be known before they are code.
   void _finish(Map<Declaration, int> started, List<Declaration> ids) {
-    final code = _plan._code, edges = <int, InstanceEdges>{};
-    final suspensions = Suspensions(
-      const [],
-      edges,
-      keepsLines: _plan.tracesErrors,
-      started: started,
-    );
-    final parts = <Declaration, MirFunction>{};
+    final code = _plan._code;
     void split(Declaration id) {
       if (started.containsKey(id) && _functions.containsKey(id)) {
-        parts[id] ??= suspensions.split(_opened[id] ?? _bodyOf(id));
+        _parts[id] ??= _suspensions.split(_opened[id] ?? _bodyOf(id));
       }
     }
 
@@ -150,18 +168,21 @@ final class _Changed(
       _starts[id]!.keys.forEach(split);
     }
     for (final id in ids) {
-      final body = suspensions.expand(parts[id] ?? _opened[id]!);
-      bodies[id] = body;
+      final body = _expanded(id);
       _plan._nameBody(id);
       code._signatures?[id] = body.parameters.length;
       made[id] = _KeptCode(
         source: _read.facts.entries.containsKey(id) ? null : _functions[id],
         startedAs: started[id],
         starts: _starts[id]!.isEmpty ? const {} : _starts[id]!,
-        activation: edges[started[id]],
+        activation: _edges[started[id]],
         last: _plan.tracesErrors ? [...lastCallees(body)] : const [],
         callees: body.callees,
-        words: _setOf(body.bindingWords),
+        words: switch (body.bindingWords) {
+          // Most have none.
+          final words when words.isEmpty => const {},
+          final words => {...words},
+        },
         shapes: [
           for (final block in body.blocks)
             for (final (_, op) in block.definitions) ...op.effects.allocates,
@@ -207,6 +228,5 @@ final class _Changed(
     ];
     more.forEach(_open);
     _finish(started, more);
-    bodies.updateAll((_, body) => keepFrame(body, circles));
   }
 }

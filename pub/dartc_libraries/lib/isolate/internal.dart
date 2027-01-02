@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode, utf8;
 
 import 'package:dartc_libraries/event_loop.dart';
+import 'package:dartc_libraries/isolate/copies.dart';
 import 'package:dartc_libraries/iterables/iterables.dart' show Rehashed;
 import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart';
@@ -26,5 +27,4 @@ part 'native_ports.dart';
 part 'packages.dart';
 part 'ports.dart';
 part 'remote_error.dart';
-part 'snapshot.dart';
 part 'transferable.dart';

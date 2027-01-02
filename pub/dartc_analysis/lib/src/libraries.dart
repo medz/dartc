@@ -122,10 +122,10 @@ typedef Libraries = ({List<Library> all, Library core, Library root});
 /// same then has the same tree. Both skip the same bodies.
 final class Reading() {
   final names = Names();
-  final trees = <Uri, (Tree, Node)>{};
 
-  /// The version that each was parsed for, which the source can override.
-  final _versions = <Uri, LanguageVersion>{};
+  /// Each with the version that it was parsed for, which the source can
+  /// override.
+  final trees = <Uri, (Tree, Node, LanguageVersion)>{};
 
   /// The sources that the last program asked for, also those that are missing.
   final asked = <Uri>{};
@@ -134,16 +134,22 @@ final class Reading() {
   void forgetOthers() => trees.removeWhere((uri, _) => !asked.contains(uri));
 }
 
-/// Reads all libraries that the one at [root] needs. What is in [reading] is
-/// not parsed again, and the rest comes there.
+/// Reads all libraries that the one at [root] needs. What is in [reading], which
+/// has the same [names], is not parsed again, and the rest comes there.
 Libraries readLibraries(
   Sources sources,
-  Reading reading,
+  Names names,
   Uri root, {
+  Reading? reading,
   bool Function(Uri source)? skipsBodies,
 }) {
-  reading.asked.clear();
-  final reader = _LibraryReader(sources, reading, skipsBodies ?? (_) => false);
+  reading?.asked.clear();
+  final reader = _LibraryReader(
+    sources,
+    names,
+    reading,
+    skipsBodies ?? (_) => false,
+  );
   final core = reader.library(sources.core);
   final first = reader.library(root);
   reader.readAll(core);
@@ -163,14 +169,14 @@ Libraries readLibraries(
 
 final class _LibraryReader(
   final Sources _sources,
-  final Reading _reading,
+  final Names _names,
+  final Reading? _reading,
   final bool Function(Uri source) _skipsBodies,
 ) {
   /// The parts of all libraries, each of which is in only one.
   /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20935-L20939)
   final _parts = <Uri>{};
 
-  Names get _names => _reading.names;
   late final _parser = Parser(_names);
 
   /// What each source is read into before it is copied.
@@ -208,7 +214,7 @@ final class _LibraryReader(
     (SourceFile, Node)? from, {
     SourceFile? parent,
   }) {
-    _reading.asked.add(uri);
+    _reading?.asked.add(uri);
     final source = _sources.read(uri);
     if (source == null) {
       if (from case (final file, final node)) {
@@ -219,32 +225,27 @@ final class _LibraryReader(
     }
     final version = _sources.versionOf(uri);
     try {
-      final (tree, unit) = switch (_reading.trees[uri]) {
-        final known?
-            when _reading._versions[uri] == version &&
-                _isSame(known.$1.source, source) =>
-          known,
-        _ => _reading.trees[uri] = _parsed(source, version, _skipsBodies(uri)),
-      };
-      _reading._versions[uri] = version;
+      final known = _reading?.trees[uri];
+      final Tree tree;
+      final Node unit;
+      if (known != null &&
+          known.$3 == version &&
+          _isSame(known.$1.source, source)) {
+        (tree, unit, _) = known;
+      } else {
+        unit = _parser.parse(
+          _tree,
+          source,
+          version: version,
+          skipsBodies: _skipsBodies(uri),
+        );
+        tree = Tree.of(_tree);
+        _reading?.trees[uri] = (tree, unit, version);
+      }
       return SourceFile(uri, tree, unit, library: library, parent: parent);
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);
     }
-  }
-
-  (Tree, Node) _parsed(
-    Uint8List source,
-    LanguageVersion version,
-    bool skipsBodies,
-  ) {
-    final unit = _parser.parse(
-      _tree,
-      source,
-      version: version,
-      skipsBodies: skipsBodies,
-    );
-    return (Tree.of(_tree), unit);
   }
 
   static bool _isSame(Uint8List a, Uint8List b) {

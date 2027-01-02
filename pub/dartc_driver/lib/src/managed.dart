@@ -207,7 +207,6 @@ _ProgramImage _assembleProgram(
   Map<String, String> hosts = const {},
   bool quickly = false,
 }) {
-  final space = split?.space ?? (quickly ? _roomSpace : null);
   final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
@@ -228,6 +227,7 @@ _ProgramImage _assembleProgram(
   final uses = quickly ? FrameUses.all() : _frameUses(all);
   final unwinding = _unwindingOf(target, anchor, all, isLarge: quickly);
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
+  final space = split?.space ?? (quickly ? _roomSpace : null);
   _addServices(code, runtime, symbolOf, unwinding, [
     ..._throwServices(unwinding, space, fragments).map(compiled),
     ..._throwEntries(target, all, unwinding, isolated, savesAll: quickly),

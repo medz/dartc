@@ -108,12 +108,12 @@ final class _Places({
 }) implements LinkedPlaces {
   @override
   bool setNumber(ByteData words, int address, int number) {
-    for (final (address: first, :offset, :bytes) in [objects, data]) {
-      if (address < first || address + 8 > first + bytes) continue;
-      words.setInt64(address - first + offset, number, .little);
-      return true;
-    }
-    return false;
+    final (address: first, :offset, :bytes) = address < data.address
+        ? objects
+        : data;
+    if (address < first || address + 8 > first + bytes) return false;
+    words.setInt64(address - first + offset, number, .little);
+    return true;
   }
 
   @override

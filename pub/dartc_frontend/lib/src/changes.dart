@@ -83,9 +83,15 @@ extension on LibraryMir {
         !shown.startsWith('const ')) {
       classes.add('$uri $owner');
     }
-    final name = key.split('.').last.replaceAll('=', '');
-    if (owner.isNotEmpty) names.add(name.startsWith('_') ? '$uri $name' : name);
-    if (was != null) members.add('$uri $owner.$name');
+    var name = key.split('.').last;
+    if (name.startsWith(RegExp(r'[\w$]'))) name = name.replaceFirst('=', '');
+    // Its parameters tell which of the two it is.
+    for (final name in [name, if (name == '-') 'unary-']) {
+      if (owner.isNotEmpty) {
+        names.add(name.startsWith('_') ? '$uri $name' : name);
+      }
+      if (was != null) members.add('$uri $owner.$name');
+    }
   }
 
   /// Adds the libraries of the program that can see one of [touched].

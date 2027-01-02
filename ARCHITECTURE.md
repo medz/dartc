@@ -260,7 +260,7 @@ stays right when other bodies change, and it is slower than that of `dartc build
   adds up. Other systems link all code again.
 - What needs more than that, such as the first isolate of a program, starts again from
   the whole program.
-- All that the next build needs lies in the cache of dartc as a
+- There, all that the next build needs lies in the cache of dartc as a
   [copy of the objects](pub/dartc_libraries/lib/isolate/snapshot.dart). The isolate
   that built the whole program ends and another one reads them, and so does the next
   process that runs the program with `--watch`.
