@@ -1,7 +1,7 @@
 part of 'internal.dart';
 
 /// Gives [write] the bytes of a copy of [root], an object, and of all that it
-/// leads to. Only this program can make objects of them again, with
+/// leads to. Only the same program can make objects of them again, with
 /// [readSnapshot]. Unlike for a message, the copy is never in memory as a whole.
 void writeSnapshot(Object root, void Function(Uint8List) write) {
   holdObjects(1);
@@ -199,6 +199,9 @@ final class _Snapshot(final void Function(Uint8List) _write)
       place = _placeOf(word);
     } else if (word & _kindMask == _isCopy) {
       place = word - _isCopy;
+    } else if (word != 0 && word & _kindMask == 0) {
+      _bytes.set64(at + offset, word - objectLayouts());
+      return _notes.add(_place + offset + _isInProgram);
     } else {
       return;
     }

@@ -167,7 +167,12 @@ final class _Recall(
     if (recipe.types.any(_isGone)) return false;
     if (!changes.touched.contains(recipe.library)) return true;
     // Only the function around a closure makes it, which is translated again.
-    return recipe.local < 0 && reader.routine(recipe) != null;
+    if (recipe.local >= 0) return false;
+    final routine = reader.routine(recipe);
+    if (routine == null || type == null) return routine != null;
+    final now = sources._closures._typeOf(routine.canonical);
+    final words = (_TypeWriter(sources.model)..add(now)).words;
+    return words.join(' ') == type.join(' ');
   }
 
   /// Whether [others] has been called.

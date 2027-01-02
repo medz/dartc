@@ -102,6 +102,13 @@ final class Cache(final String _directory) {
     }
   });
 
+  /// The directory, which is made if it is not there, or null if it cannot be.
+  Directory? get directory {
+    Directory? made;
+    _attempt(() => made = _created());
+    return made;
+  }
+
   /// The directory. Only its user can enter it, as one made for temporary
   /// files.
   Directory _created() {

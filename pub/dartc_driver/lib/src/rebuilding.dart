@@ -39,7 +39,7 @@ final class CommandBuilder(
   final ObjectPlan Function() _newPlan, {
 
   /// The directory for what one program after the other needs little of.
-  final String? _place,
+  var String? _place,
 }) {
   late ObjectPlan _plan;
   late Numbering _numbering;
@@ -62,6 +62,18 @@ final class CommandBuilder(
 
   /// Whether the last program was linked whole, and those after it start there.
   bool isAnew = false;
+
+  /// Whether what [place] has is still that of the last program that was linked
+  /// whole.
+  bool get lasts => _codeFile != null;
+
+  /// Tells where the files are now.
+  void moveTo(String place) {
+    final file = _codeFile;
+    if (file != null)
+      file._path = '$place/${Uri.file(file._path).pathSegments.last}';
+    _place = place;
+  }
 
   /// How many functions are translated for a program before the next ones start
   /// from that one.

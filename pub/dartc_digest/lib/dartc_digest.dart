@@ -13,6 +13,9 @@ String fingerprintOf(Uint8List bytes) =>
 /// Tells what it was given from anything else that no one made to have the
 /// same 16 bytes. It takes a small part of the time of [Sha256].
 final class Fingerprint() {
+  /// How many bytes [close] gives.
+  static const length = 16;
+
   int _a = 0, _b = -1;
 
   void number(int word) {
@@ -43,7 +46,7 @@ final class Fingerprint() {
   }
 
   Uint8List close() => Uint8List.sublistView(
-    ByteData(16)
+    ByteData(length)
       ..setUint64(0, _a)
       ..setUint64(8, _b),
   );

@@ -374,8 +374,8 @@ extension on _Builder {
   bool _isTold(_Class c) {
     final type = sources._typeOf(c);
     final known = sources._known;
-    // The types of the last program do not say that objects of [c] have them.
-    if (known.isNotEmpty && !known.contains('class ${c.tag}')) return false;
+    // Only types that all of a program was there for say which objects have them.
+    if (known.isNotEmpty && !known.contains('told ${c.tag}')) return false;
     return type.typeArguments.isEmpty &&
         type.allSupertypes.every((t) => t.typeArguments.isEmpty);
   }

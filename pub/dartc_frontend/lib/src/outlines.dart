@@ -151,7 +151,10 @@ extension LibraryMirStored on LibraryMir {
 
   /// All that functions which are only made at the end follow from, as names.
   Set<String> _worldOf() => {
-    for (final c in _objects.created) 'class ${c.tag}',
+    for (final c in _objects.created) ...[
+      'class ${c.tag}',
+      if (_known.isEmpty) 'told ${c.tag}',
+    ],
     for (final t in _closures.targets) 'function ${t.tag}',
     for (final tag in _closures.opened.keys) 'opened $tag',
     for (final k in _closures.shows) 'shown ${k.key}',
@@ -590,8 +593,8 @@ extension LibraryMirStored on LibraryMir {
     'asksRecords',
   };
 
-  /// Throws [NeedsWhole] if a type that is new is one of a type before it, which
-  /// does not tell that.
+  /// Describes those again that the last program had and that now have one more
+  /// type.
   void _checkForms(_TypeReader reader) {
     final fresh = {
       for (final (symbol: _, sort: _, key: _, :type) in _forms)
@@ -608,8 +611,10 @@ extension LibraryMirStored on LibraryMir {
       for (final t
           in reader._find(uri, name)?.allSupertypes ??
               const <InterfaceType>[]) {
+        // That one tells it from now on.
         if (fresh.contains(t.element)) {
-          throw NeedsWhole('form ${t.element.name} of $name');
+          _shapedType(reader._find(uri, name)!.thisType, const []);
+          break;
         }
       }
     }
@@ -734,8 +739,12 @@ extension LibraryMirStored on LibraryMir {
     entries: a.entries,
     heapless: a.heapless,
     places: {...a.places, ...b.places},
-    // Only the whole program tells all that the form of a type has.
-    constants: {...b.constants, ...a.constants},
+    // Only the whole program tells all objects that a type has.
+    constants: {
+      ...b.constants,
+      ...a.constants,
+      for (final f in _forms) f.symbol: ?b.constants[f.symbol],
+    },
     failures: {...a.failures, ...b.failures},
     layouts: {...a.layouts, ...b.layouts},
     generalTags: a.generalTags,

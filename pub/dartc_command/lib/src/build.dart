@@ -109,6 +109,13 @@ final class Rebuilds(
   /// Whether the last build started from nothing, as the next does not.
   bool get isAnew => _builder.isAnew;
 
+  /// Whether the files still are those of the last build that started from
+  /// nothing.
+  bool get lasts => _builder.lasts;
+
+  /// Tells where the files are now.
+  void moveTo(String place) => _builder.moveTo(place);
+
   /// Compiles the program as it is now.
   Future<CommandImage> build({AssetDemands? assets}) async {
     // Its frame ends before the code is made, and the analysis with it.

@@ -81,7 +81,7 @@ final class _KeptCode({
 }
 
 /// The code of functions in a file, of which one program needs little.
-final class _CodeFile(final String _path) {
+final class _CodeFile(var String _path) {
   Uint8List? _all;
 
   /// Writes all of [kept] to a new file at [path], where it then is.

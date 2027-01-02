@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dartc/compiler.dart' show CompileOptions;
 import 'package:dartc_driver/dartc_driver.dart'
     show AssetDemands, HookAssets, LibraryFile;
 import 'package:dartc_sources/dartc_sources.dart' show StandardLibraries;
@@ -9,6 +10,7 @@ import 'build.dart';
 import 'build_isolate.dart';
 import 'files.dart';
 import 'options.dart';
+import 'state_place.dart';
 
 /// Runs a program, and runs it again each time that a file changes that it was
 /// made of. The last one goes on until the next is there, or for as long as
@@ -38,7 +40,20 @@ final class Watch(
       packages: _options.entry.configuration,
       place: place,
     ),
+    StatePlace.take([
+      Directory.current.path,
+      _options.source,
+      _options.entry.configuration,
+      compile.target.label,
+      compile.enableAsserts,
+      compile.symbols,
+      for (final MapEntry(:key, :value) in compile.define.entries) ...[
+        key,
+        value,
+      ],
+    ]),
   );
+  CompileOptions get compile => _options.compile;
 
   /// Where the programs are. Until there is one, a signal ends dartc, as nothing
   /// has to be deleted.

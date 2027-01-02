@@ -43,6 +43,11 @@ const _isTransferable = 5;
 /// A [_Block] is there.
 const _isBlock = 6;
 
+/// The address there, of something that the program itself has, is an offset
+/// from that of its [objectLayouts]. Only snapshots have these, as the program
+/// can be elsewhere when it reads one.
+const _isInProgram = 7;
+
 /// Instead of a note: the object is an [Alarm].
 const _isAlarm = -1;
 
@@ -459,6 +464,8 @@ Object? _restore(int address, int length, int root) {
     switch (kind) {
       case _isAddress:
         store64(place, start + loadInt64(place));
+      case _isInProgram:
+        store64(place, objectLayouts() + loadInt64(place));
       case _isConstant:
         store64(place, wordOf(constantAt(loadInt64(place))));
       case _isBlock:
@@ -488,7 +495,7 @@ Storage<Object?> _prepare(int objects, int first, int end) {
     final word = loadInt64(note), kind = word & _kindMask;
     if (kind == _isConstant) {
       constantAt(loadInt64(objects + word - kind));
-    } else if (kind > _isInBlock) {
+    } else if (kind > _isInBlock && kind != _isInProgram) {
       count++;
     }
   }
@@ -499,7 +506,7 @@ Storage<Object?> _prepare(int objects, int first, int end) {
     if (kind == _isBlock) {
       others[count] = _Block.arrayFor(objects + word - kind);
     }
-    if (kind > _isInBlock) count++;
+    if (kind > _isInBlock && kind != _isInProgram) count++;
   }
   return others;
 }
