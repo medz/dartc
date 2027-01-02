@@ -83,6 +83,7 @@ final heapServices = {
   wordOfReference: 1,
   referenceOfWord: 1,
   sizeOfInstance: 1,
+  cloneObject: 1,
   layoutTable: 0,
   registerResource: 1,
   accountExternal: 1,

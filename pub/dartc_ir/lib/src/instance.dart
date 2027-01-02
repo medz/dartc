@@ -7,6 +7,7 @@ sealed class InstanceOp() extends MirOp {
     ConstantReference() || NewInstance() => this,
     NewChain o => NewChain(use(o.length), o.classTag, o.link, o.values),
     ClassTag o => ClassTag(use(o.receiver), usual: o.usual),
+    CloneInstance o => CloneInstance(use(o.receiver)),
     IdentityHash o => IdentityHash(use(o.receiver)),
     ReadField o => ReadField(
       use(o.receiver),
@@ -37,7 +38,10 @@ sealed class InstanceOp() extends MirOp {
       storage,
     ),
     NewInstance() || NewChain() => this,
-    ClassTag() || IdentityHash() || KeepAlive() => runtimeType,
+    ClassTag() ||
+    CloneInstance() ||
+    IdentityHash() ||
+    KeepAlive() => runtimeType,
     ReadField o => (ReadField, o.field, o.reference, o.size, o.weak),
     WriteField o => (
       WriteField,
@@ -60,6 +64,10 @@ sealed class InstanceOp() extends MirOp {
     NewChain(:final classTag, :final values) => .allocation([
       HeapShape(classTag, fields: values.length),
     ]),
+    CloneInstance() => const Effects(
+      reads: [.fields, .elements, .bytes],
+      collects: true,
+    ),
     ReadField() => const Effects(reads: [.fields]),
     WriteField() => const Effects(writes: [.fields], result: .none),
   };
@@ -114,6 +122,10 @@ final class ClassTag(
 
 /// The identity hash of a non-null object with a stable address.
 final class IdentityHash(final ValueId receiver) extends InstanceOp;
+
+/// Allocates a shallow copy of [receiver] with the same class tag and payload
+/// words. The copy is fresh and independent of [receiver].
+final class CloneInstance(final ValueId receiver) extends InstanceOp;
 
 /// An access to a field of an object that has at least [size] fields.
 sealed class FieldAccess(

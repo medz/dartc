@@ -298,6 +298,7 @@ final class HeapPlan(
       for (final id in [disposeHeap, dropHeap])
         if (entries.contains(id)) _dispose(id, features.mapped),
       if (entries.contains(sizeOfInstance)) _sizeOf(features),
+      if (entries.contains(cloneObject)) _cloneObject(features),
       if (entries.contains(hashAddress)) _firstAddress(moves: moves),
       if (entries.contains(holdObjects)) _holdStill(moves: moves),
       if (!moves)

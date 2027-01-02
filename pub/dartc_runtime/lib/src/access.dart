@@ -151,6 +151,38 @@ LirFunction _sizeOf(_Features features) {
   return f.finish();
 }
 
+/// Allocates a fresh instance with the receiver's tag and size, then copies
+/// its payload words. The receiver stays live as a reference parameter across
+/// [allocateObject] so moving collections relocate it before the copy loop.
+LirFunction _cloneObject(_Features features) {
+  final f = WordBuilder(cloneObject), entry = f.block(1);
+  final receiver = entry.parameters.single;
+  final table = entry.data(heapLayouts);
+  final tag = entry.load(receiver, heapFormat.tagWidth);
+  final layout = entry.sum(table, entry.word32(table, tag));
+  final ValueId bytes;
+  if (features.inline) {
+    final count = entry.load(layout, .word32, 4);
+    final stride = entry.load(entry.details(layout, count), .word32);
+    bytes = entry.alignedBytes(entry.extent(layout, receiver, stride));
+  } else {
+    bytes = entry.load(layout, .word32);
+  }
+  final clone = entry.add(_allocation(tag, bytes));
+  final start = entry.number(heapFormat.offsetOf(0));
+  final loop = f.block(1), done = f.block();
+  entry.fork(entry.below(start, bytes), loop.edge([start]), done.edge());
+  final at = loop.parameters.single;
+  final word = loop.load(loop.sum(receiver, at), .word);
+  loop.store(loop.sum(clone, at), word, .word);
+  final next = loop.offset(at, 8);
+  loop.fork(loop.below(next, bytes), loop.edge([next]), done.edge());
+  done.end = Return(clone);
+  return f.finish(
+    signature: const CallSignature(references: {0}, returnsReference: true),
+  );
+}
+
 LirFunction _tableOfLayouts() {
   final f = WordBuilder(layoutTable), b = f.block();
   b.end = Return(b.data(heapLayouts));

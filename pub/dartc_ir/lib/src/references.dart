@@ -37,7 +37,7 @@ extension MirReferences on MirFunction {
 bool _isReference(MirOp op, ValueTable<MirOp> definitions) => switch (op) {
   StaticCall(:final signature) ||
   Invoke(:final signature) => signature.returnsReference,
-  CaughtObject() || Activate() || Suspend() => true,
+  CaughtObject() || Activate() || Suspend() || CloneInstance() => true,
   NewInstance(:final storage) => storage != .frame,
   ReadField(:final reference) || ReadElement(:final reference) => reference,
   ReadBinding(:final word) => word.traced,
