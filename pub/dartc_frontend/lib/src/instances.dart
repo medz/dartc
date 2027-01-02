@@ -11,18 +11,39 @@ final class _Instance(
   final List<_Kind?> limits,
 
   /// The instance that first asked for this one.
-  final Declaration? origin,
-) extends _Unit {
+  final Declaration? origin, {
+
+  /// Whether the code follows from no call.
+  required bool isSeparate,
+}) extends _Unit {
   this
     : super(
         _Demand.of([
           for (final p in routine.parameters.take(routine.types.length)) p.own,
-        ]),
+        ], isSeparate ? _placesOf(routine) : const []),
       );
 
   /// The one closed type that each type argument is in all calls so far, or
   /// null for another one.
-  late final List<DartType?> known = knownOf(routine.types);
+  final List<DartType?> known = isSeparate
+      ? List.filled(routine.types.length, null)
+      : knownOf(routine.types);
+
+  /// The type arguments that come with each call, which all callers pass.
+  static List<int> _placesOf(_Routine routine) {
+    final e = routine.element, owner = e.enclosingElement;
+    final first = e is LocalFunctionElement
+        ? _Routine._parametersOf(e).length - e.typeParameters.length
+        : routine.hasReceiver &&
+              owner is InterfaceElement &&
+              owner is! ExtensionTypeElement
+        ? owner.typeParameters.length
+        : 0;
+    return [
+      for (final (i, t) in routine.canonical.types.indexed)
+        if (i >= first && t.isOpen) i,
+    ];
+  }
 
   /// The function with what is known of its types.
   _Routine get view => routine.of([
@@ -84,6 +105,7 @@ extension on LibraryMir {
           _sameKinds(kinds),
           limits,
           origin,
+          isSeparate: isSeparate,
         ),
       );
       return id;
@@ -96,6 +118,7 @@ extension on LibraryMir {
       known.kinds = wider;
       _wait(known);
     }
+    if (isSeparate) return known.id;
     for (final (i, type) in knownOf(routine.types).indexed) {
       if (known.known[i] != null && known.known[i] != type) {
         known.known[i] = null;
@@ -227,6 +250,7 @@ extension on LibraryMir {
   /// Sharing an inherited forwarder across subclasses would make its one
   /// call dispatch on the class that the caller already knows.
   bool _forwards(ExecutableElement method) {
+    if (isSeparate) return false;
     if (method is! MethodElement || method.isStatic || method.body.isNone) {
       return false;
     }

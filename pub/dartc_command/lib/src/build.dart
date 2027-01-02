@@ -4,7 +4,9 @@ import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
+        CommandBuilder,
         CommandImage,
+        EmitCommand,
         ObjectPlan,
         Refusal,
         checkOutput,
@@ -20,6 +22,7 @@ import 'times.dart';
 /// Records the code assets that its code references in [assets], in [files]
 /// the files outside the SDK that it was read from, and in [sources] the files outside the SDK that each library which it imports
 /// reaches, by its own.
+/// Even if it throws, [earlier] has what it was read from.
 /// Tests have programs collect before every allocation, with [collectsAlways].
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
@@ -30,6 +33,7 @@ Future<CommandImage> buildExecutable(
   String? packages,
   Map<String, List<String>>? sources,
   List<String>? files,
+  Earlier? earlier,
   bool splits = false,
   bool tracesErrors = false,
   String? linesRoot,
@@ -45,6 +49,7 @@ Future<CommandImage> buildExecutable(
       packages: packages,
       declared: options.define,
       tracesLines: tracesErrors,
+      earlier: earlier,
     );
     sources?.addAll(program.imported);
     files?.addAll(program.paths);
@@ -56,7 +61,7 @@ Future<CommandImage> buildExecutable(
       linesRoot: linesRoot,
       collectsAlways: collectsAlways,
     );
-    await plan.readCommand(program, assets);
+    await plan.readCommand(program, assets: assets);
     times?.end('translate');
     return plan;
   }
@@ -72,6 +77,71 @@ Future<CommandImage> buildExecutable(
     return emit;
   });
   return emit();
+}
+
+/// Compiles the program at [path] each time that its source changes, in less
+/// time than [buildExecutable], and to a slower program.
+final class Rebuilds(
+  final String path,
+  final StandardLibraries _libraries,
+  final CompileOptions _options, {
+  final String? _packages,
+  final bool _collectsAlways = false,
+
+  /// The directory for files of its own, which nobody else may change.
+  final String? _place,
+}) {
+  final _earlier = Earlier();
+  late final _builder = CommandBuilder(
+    () => _plan(
+      _options,
+      simplifies: false,
+      tracesErrors: true,
+      collectsAlways: _collectsAlways,
+    ),
+    place: _place,
+  );
+
+  /// The files outside the SDK that decide what the last program is or which
+  /// errors it has, also those that are missing.
+  Set<String> get files => {path, ..._earlier.paths};
+
+  /// Whether the last build started from nothing, as the next does not.
+  bool get isAnew => _builder.isAnew;
+
+  /// Whether the files still are those of the last build that started from
+  /// nothing.
+  bool get lasts => _builder.lasts;
+
+  /// Tells where the files are now.
+  void moveTo(String place) => _builder.moveTo(place);
+
+  /// Compiles the program as it is now.
+  Future<CommandImage> build({AssetDemands? assets}) async {
+    // Its frame ends before the code is made, and the analysis with it.
+    Future<EmitCommand> read() {
+      final program = Program.load(
+        path,
+        _libraries,
+        packages: _packages,
+        declared: _options.define,
+        tracesLines: true,
+        earlier: _earlier,
+      );
+      return _builder.read(
+        program,
+        identifier: Uri.file(path).pathSegments.last,
+        namesFunctions: _options.symbols,
+        assets: assets,
+      );
+    }
+
+    final emit = await _reported(path, read);
+    return await _reported(path, emit);
+  }
+
+  /// Gives back the memory that the last build needed and the next does not.
+  void rest() => _builder.rest();
 }
 
 /// Compiles the functions that the library at [path] exports, and declares
@@ -147,6 +217,7 @@ Future<(ObjectPlan, String header)> _readLibrary(
 
 ObjectPlan _plan(
   CompileOptions options, {
+  bool? simplifies,
   bool isLibrary = false,
   bool splits = false,
   bool tracesErrors = false,
@@ -154,7 +225,7 @@ ObjectPlan _plan(
   required bool collectsAlways,
 }) => ObjectPlan(
   target: options.target,
-  simplifies: options.optimize,
+  simplifies: simplifies ?? options.optimize,
   threads: options.threads,
   checksAssertions: options.enableAsserts,
   collectsAlways: collectsAlways,

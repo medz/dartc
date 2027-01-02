@@ -161,6 +161,59 @@ extension ImageSections on NativeObject {
   }
 }
 
+/// Where a section of a linked image is in memory and in the file, and how many
+/// bytes of it the file has.
+typedef LinkedPlace = ({int address, int offset, int bytes});
+
+/// What a tool needs to change parts of an image that is linked.
+abstract interface class LinkedPlaces() {
+  LinkedPlace get text;
+  LinkedPlace get constants;
+  LinkedPlace get objects;
+  LinkedPlace get data;
+
+  /// Notes in [words], the file, which words hold addresses among the [bytes]
+  /// at [start]: those at the addresses [wanted], and none else.
+  void markAddresses(ByteData words, int start, int bytes, Set<int> wanted);
+
+  /// Has the word at [address] hold [number], which is no address. False if it
+  /// is not in the file.
+  bool setNumber(ByteData words, int address, int number);
+
+  /// Has the word at [address], which holds one, hold [target].
+  void setAddress(ByteData words, int address, int target);
+}
+
+/// An image that was linked, and where its parts are.
+typedef LinkedImage = ({
+  NativeObject object,
+  Map<String, int> addresses,
+  LinkedPlaces places,
+});
+
+/// Takes the image that was linked, if its system tells the places.
+typedef LinkedOutput = void Function(LinkedImage image);
+
+/// Writes at the place [local] of [words] what the code at the address [at] has
+/// for its reference [site], on x64.
+void bindText(
+  ByteData words,
+  int local,
+  int at,
+  Relocation site,
+  Map<String, int> symbols,
+) {
+  final target = symbolAddress(symbols, site.symbol) + site.addend;
+  switch (site.kind) {
+    case .call32 || .relative32:
+      words.setUint32(local, _signed(target - (at + 4), site.symbol), .little);
+    case .inImage:
+      words.setUint32(local, target, .little);
+    default:
+      throw ImageError('Only code for x64 can change.');
+  }
+}
+
 /// Relocations can arrive in instruction-selection order. Bucket them once
 /// by file offset and only copy the current chunk if it needs patching.
 Iterable<Uint8List> _relocate<T>(
@@ -242,6 +295,7 @@ abstract interface class Platform() {
     required bool namesFunctions,
     bool hasThreadWord = false,
     OverlayOutput? overlays,
+    LinkedOutput? onLinked,
   });
 
   /// The shared library of [code] in the file called [file]. Programs load it

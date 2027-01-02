@@ -17,10 +17,10 @@ final class _Codegen(
   };
 
   /// The libraries of the program, which come with the code of the runtime.
-  late final StandardLibraries libraries;
+  late StandardLibraries libraries;
 
   /// The file that was asked to be compiled.
-  late final String source;
+  late String source;
 
   /// Whether the result may need the C library of Linux.
   var usesCLibrary = true;
@@ -46,7 +46,7 @@ final class _Codegen(
   /// The directory that the paths in a file with the lines of calls count from,
   /// or null without such a file.
   String? linesRoot;
-  late final Set<Declaration> _scalars;
+  late Set<Declaration> _scalars;
 
   /// The functions that threads without an isolate can run.
   Set<Declaration> _heapless = const {};
@@ -58,7 +58,7 @@ final class _Codegen(
   Set<Declaration> _marked = const {};
 
   /// The functions that C enters, each by types of its own.
-  late final Iterable<Declaration> _entered;
+  late Iterable<Declaration> _entered;
 
   /// The function or constant at each place of the tables that code reads, by
   /// symbol.
@@ -146,13 +146,27 @@ final class _Codegen(
   ) => bodies.removeWhere((id, body) {
     final table = TableOp.of(body);
     if (table == null) return false;
+    _placeTable(id, table, symbol);
+    return true;
+  });
+
+  /// Takes out the names of all but the first symbols and [texts].
+  void _shorten(int names, int texts) {
+    symbols.keys.skip(names).toList().forEach(symbols.remove);
+    _literals.keys.skip(texts).toList().forEach(_literals.remove);
+  }
+
+  void _placeTable(
+    Declaration id,
+    TableOp<Object> table,
+    String Function(Declaration) symbol,
+  ) {
     final names = switch (table) {
       FunctionTable(:final targets) => targets.map(symbol),
       ConstantTable(:final targets) => targets,
     };
     _tables[symbol(id)] = Map.fromIterables(table.places, names);
-    return true;
-  });
+  }
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
@@ -356,8 +370,8 @@ final class _Codegen(
     }
 
     MirFunction? Function(Declaration) bodyOf = (id) => bodies[id];
-    final List<List<Declaration>> levels;
-    final LeafInliner? inliner;
+    var levels = const <List<Declaration>>[];
+    LeafInliner? inliner;
     if (simplifies) {
       inliner = LeafInliner(
         bodies,
@@ -387,15 +401,14 @@ final class _Codegen(
       levels = await _optimizeAll(roots, bodies, inliner, suspensions, split);
       bodyOf = inliner.bodyOf;
     } else {
-      inliner = null;
-      levels = const [];
       bodies.updateAll((_, body) => split(body));
     }
     final live = <Declaration, MirFunction>{};
     _references((id) {
       final body = bodyOf(id);
       // A cycle can lead from a body to what makes a call of it.
-      return body == null ? null : live[id] = suspensions.expand(body);
+      if (body == null) return null;
+      return (live[id] = suspensions.expand(body)).callees;
     }, roots);
     bodies
       ..removeWhere((id, _) => !live.containsKey(id))

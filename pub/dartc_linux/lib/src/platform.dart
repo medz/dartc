@@ -22,6 +22,7 @@ final class LinuxPlatform(final ElfMachine machine, final CLibrary library)
     required bool namesFunctions,
     bool hasThreadWord = false,
     OverlayOutput? overlays,
+    LinkedOutput? onLinked,
   }) => linkLinuxCommand(
     code,
     machine,
@@ -29,6 +30,7 @@ final class LinuxPlatform(final ElfMachine machine, final CLibrary library)
     namesFunctions: namesFunctions,
     hasThreadWord: hasThreadWord,
     overlays: overlays,
+    onLinked: onLinked,
   );
 
   @override

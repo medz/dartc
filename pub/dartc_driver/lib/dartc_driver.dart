@@ -3,9 +3,9 @@
 library;
 
 import 'dart:async' show StreamIterator, unawaited;
-import 'dart:collection' show Queue;
+import 'dart:collection' show Queue, UnmodifiableMapBase;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -23,6 +23,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
+import 'package:dartc_linker/dartc_linker.dart'
+    show ImageSections, LinkedImage, LinkedOutput, LinkedPlaces, bindText;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/dwarf.dart';
@@ -46,7 +48,13 @@ import 'src/output.dart';
 import 'src/symbolize.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
-    show AssetDemands, AssetFailure, CodeSupply, SystemUse, parseAssets;
+    show
+        AssetDemands,
+        AssetFailure,
+        CodeSupply,
+        LibraryFile,
+        SystemUse,
+        parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show HookAssets, runBuildHooks;
 
 export 'src/output.dart'
@@ -86,6 +94,11 @@ part 'src/interrupts.dart';
 part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
+part 'src/rebuilding.dart';
+part 'src/changed.dart';
+part 'src/lasting_words.dart';
+part 'src/linked_base.dart';
+part 'src/kept_code.dart';
 part 'src/traces.dart';
 part 'src/runtime_code.dart';
 
@@ -139,7 +152,7 @@ final class ObjectPlan({
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies)
     ..linesRoot = linesRoot
     ..usesCLibrary = usesCLibrary;
-  late final ProgramFacts _front;
+  late ProgramFacts _front;
 
   /// The functions of a command until [command] opens them.
   MirProgram? _read;
@@ -150,6 +163,7 @@ final class ObjectPlan({
     ForeignTypes foreign, [
     TopLevelFunctionElement? entry,
     bool isRuntime = false,
+    Numbering? numbering,
   ]) => LibraryMir(
     sourcesOf(model.root),
     positionAt: program.positionAt,
@@ -167,6 +181,7 @@ final class ObjectPlan({
     hasManyHosts: isolatePerThread,
     splits: splits,
     isRuntime: isRuntime,
+    numbering: numbering,
   );
 
   /// Opens the functions of [program].
@@ -188,7 +203,7 @@ final class ObjectPlan({
   }
 
   /// Whether neither [bodies] nor the runtime has the function [id].
-  bool _isMissing(Declaration id, Map<Declaration, MirFunction> bodies) =>
+  bool _isMissing(Declaration id, Map<Declaration, Object> bodies) =>
       !bodies.containsKey(id) &&
       id != throwObject &&
       id != uncaughtObject &&
@@ -203,7 +218,7 @@ final class ObjectPlan({
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots,
   ) {
-    final reached = _references((id) => bodies[id], roots);
+    final reached = _references((id) => bodies[id]?.callees, roots);
     for (final id in reached) {
       if (_isMissing(id, bodies)) throw _front.refusals[id]!;
     }
@@ -229,8 +244,13 @@ final class ObjectPlan({
       ),
   };
 
-  /// Reads what the entry point of [program] reaches.
-  Future<void> readCommand(Program program, [AssetDemands? assets]) async {
+  /// Reads what the entry point of [program] reaches. The [numbering] is that of
+  /// the same program before it changed.
+  Future<void> readCommand(
+    Program program, {
+    AssetDemands? assets,
+    Numbering? numbering,
+  }) async {
     _code.libraries = program.standard;
     _code.source = program.paths.first;
     _code._foreignCode = _ForeignCode.of(assets, target);
@@ -240,11 +260,25 @@ final class ObjectPlan({
       program,
       _code._foreignCode,
     );
-    final read = readShared(program.tables, (model) {
-      final entry = model.entryPoint;
-      if (entry == null) throw Refusal('no entry point');
-      return _frontEnd(program, model, foreign, entry).command();
-    });
+    MirProgram translated() =>
+        readShared(program.tables, found: numbering?.shared, (model) {
+          final entry = model.entryPoint;
+          if (entry == null) throw Refusal('no entry point');
+          return _frontEnd(
+            program,
+            model,
+            foreign,
+            entry,
+            false,
+            numbering,
+          ).command();
+        });
+    MirProgram read;
+    try {
+      read = translated();
+    } on NeedsWhole {
+      read = translated();
+    }
     _read = read;
     _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
@@ -366,7 +400,7 @@ final class ObjectPlan({
       bodies,
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
-    _code._needsCLibrary(bodies.values, null, isCommand: false);
+    _code._needsCLibrary(_calledBy(bodies.values), null, isCommand: false);
     final heap = _code._heapLayouts(bodies.values);
     if (heap.isNotEmpty) _code._nativeExits(bodies);
     // One without anything of its own needs none for each thread.

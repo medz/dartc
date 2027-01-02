@@ -205,6 +205,7 @@ _ProgramImage _assembleProgram(
   MarkingThreads? tracers,
   required List<Uint8List> runtime,
   Map<String, String> hosts = const {},
+  bool quickly = false,
 }) {
   final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
@@ -223,12 +224,13 @@ _ProgramImage _assembleProgram(
   );
   final used = _requested(isa, all, code.imports, hosts);
   _addRuntime(code, runtime, used, symbolOf, hosts);
-  final uses = _frameUses(all);
-  final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
+  final uses = quickly ? FrameUses.all() : _frameUses(all);
+  final unwinding = _unwindingOf(target, anchor, all, isLarge: quickly);
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
+  final space = split?.space ?? (quickly ? _roomSpace : null);
   _addServices(code, runtime, symbolOf, unwinding, [
-    ..._throwServices(unwinding, split?.space, fragments).map(compiled),
-    ..._throwEntries(target, all, unwinding, isolated),
+    ..._throwServices(unwinding, space, fragments).map(compiled),
+    ..._throwEntries(target, all, unwinding, isolated, savesAll: quickly),
     if (heap != null)
       for (final service in heap._services(
         target,
@@ -236,7 +238,7 @@ _ProgramImage _assembleProgram(
         anchor,
         uses,
         grant: grant,
-        modules: split?.space,
+        modules: space,
         tracers: tracers,
         program: all,
       ))
@@ -244,23 +246,21 @@ _ProgramImage _assembleProgram(
   ], shares: tracers != null);
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
+  if (quickly) fragments.add(_roomCode);
   final wrapper = _startup(target, entry, fragments);
-  late final frames = FrameTable(isa.instructionBytes, uses: uses);
+  final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(
     fragments,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     unwinding: unwinding?.output,
     privateFunctions: private,
+    quickly: quickly,
   );
   fragments.clear();
   return (
     text: text,
     entry: wrapper ?? entry,
-    constants: {
-      if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
-      if (heap != null) ...heap._constants(text, frames),
-      unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
-    },
+    constants: _programData(used, text, heap, frames, unwinding),
     zeroFill: _programStorage(
       target,
       [text, ...?split?.overlays.map((o) => o.code.text)],
@@ -271,6 +271,27 @@ _ProgramImage _assembleProgram(
     ),
   );
 }
+
+/// The table for the throws of a program, if it has any.
+UnwindTable? _unwindingOf(
+  Target target,
+  String anchor,
+  Iterable<Fragment> all, {
+  required bool isLarge,
+}) => _throws(all) ? _unwindTable(target, anchor, all, isLarge: isLarge) : null;
+
+/// The data that the code of a program reads, once its [text] is placed.
+Map<String, Uint8List> _programData(
+  Set<String> used,
+  TextSection text,
+  _ManagedHeap? heap,
+  FrameTable frames,
+  UnwindTable? unwinding,
+) => {
+  if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
+  if (heap != null) ...heap._constants(text, frames),
+  unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
+};
 
 /// The storage that the [parts] of a program need. An isolate has the state of
 /// the heap [isEmbedded] in what is its own.

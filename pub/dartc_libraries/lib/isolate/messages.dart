@@ -172,7 +172,7 @@ Object? _open(int message) {
   final root = loadInt64(message + _rootStart);
   final value = receivesFromC() && root == _isFromC
       ? _CReader(address, isDelivered: true).read()
-      : _restore(address, loadInt64(message + _lengthStart), root);
+      : restore(address, loadInt64(message + _lengthStart), root);
   _discard(message);
   return value;
 }

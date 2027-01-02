@@ -183,6 +183,9 @@ final class LocalFunctionElement(
 
   /// The function or the variable whose source it is in.
   final Element owner,
+
+  /// How many come before it in the source.
+  final int nth,
 ) extends ExecutableElement {
   late final Tree _tree = source.tree;
   late final _parts = FunctionParts(_tree.rightPlace(node));

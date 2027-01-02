@@ -73,6 +73,7 @@ _Arguments _argumentsOf(MirFunction main) {
   GeneralTags? general, {
   required bool watches,
   required IsolateLayout? isolates,
+  required bool quickly,
 }) {
   final called = _calledIn(code);
   if (called.contains(_serviceSymbol(registerResource))) {
@@ -88,10 +89,10 @@ _Arguments _argumentsOf(MirFunction main) {
     hasIsolates: isolates != null,
   );
   // The command is public and the first private body has no predecessor
-  // with which it could share an address.
-  final entry = command == null
-      ? null
-      : compile(command).before(code.fragments.first.symbol);
+  // with which it could share an address. A program that can change has to go
+  // where another first body is then.
+  final next = quickly ? '' : code.fragments.first.symbol;
+  final entry = command == null ? null : compile(command).before(next);
   if (entry != null) {
     code.fragments.insert(0, entry);
     called.addAll(entry.relocations.map((r) => r.symbol));
@@ -315,15 +316,12 @@ typedef _Pool = ({
   bool collectsAlways = false,
   MarkingThreads? tracers,
   required List<Uint8List> runtime,
+  bool quickly = false,
 }) {
   final (:fragments, :imports) = code;
   final first = fragments.first;
   final private = {for (final f in fragments) f.symbol};
-  final (backed, initial) = bindings.commandData(
-    target,
-    mode,
-    isolates: isolates,
-  );
+  final (backed, initial) = bindings.commandData(target, mode, isolates);
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,
@@ -336,6 +334,7 @@ typedef _Pool = ({
     general,
     watches: watches,
     isolates: isolates,
+    quickly: quickly,
   );
   called.addAll(backed?.references.values ?? const []);
   final start = entry?.symbol ?? symbolOf(main);
@@ -358,6 +357,7 @@ typedef _Pool = ({
     split: split,
     tracers: tracers,
     runtime: runtime,
+    quickly: quickly,
   );
   final object = _linkable(
     target,
@@ -371,6 +371,7 @@ typedef _Pool = ({
     backed: backed,
     isolates: isolates,
     split: split,
+    quickly: quickly,
   );
   return (object, image.entry!);
 }
@@ -389,6 +390,7 @@ NativeObject _linkable(
   required DataFragment? backed,
   required IsolateLayout? isolates,
   required _Split? split,
+  bool quickly = false,
 }) {
   final (plain, pointers) = _constantData(
     target,
@@ -398,6 +400,7 @@ NativeObject _linkable(
       ...image.constants,
       ...?labels?.data(called, image.text),
       ...?split?.tables,
+      if (quickly) ..._roomTable,
     },
     index: assets.index,
     has: split?.isThereFromTheStart,
@@ -411,6 +414,7 @@ NativeObject _linkable(
     objects: {
       isolates == null ? bindingData : isolateTemplate: ?backed,
       ...pointers,
+      if (quickly) _objectRoomSymbol: _objectRoomData,
     },
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {

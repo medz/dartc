@@ -6,10 +6,8 @@ extension on _Codegen {
     for (final body in functions)
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)
-          for (final HeapShape(:tag, :fields, :stride) in op.effects.allocates)
-            tag: stride == null
-                ? HeapLayout(fields, edges[tag]!.strong, weak: edges[tag]!.weak)
-                : HeapLayout(0, [], stride: stride),
+          for (final shape in op.effects.allocates)
+            shape.tag: _layoutOf(shape, edges),
   };
 
   /// The words of the variables that [bodies] use. The traced ones come first,
@@ -26,8 +24,18 @@ extension on _Codegen {
         for (final BindingWord(:getter, :lane) in ordered)
           initial[getter]?[lane] ?? (bits: 0, reference: null),
       ],
+      traced: words.where((w) => w.traced).length,
     );
   }
+}
+
+/// How the collector goes through objects of a [shape] whose classes have these
+/// [edges].
+HeapLayout _layoutOf(HeapShape shape, Map<int, InstanceEdges> edges) {
+  final HeapShape(:tag, :fields, :stride) = shape;
+  if (stride != null) return HeapLayout(0, [], stride: stride);
+  final (:strong, :weak) = edges[tag]!;
+  return HeapLayout(fields, strong, weak: weak);
 }
 
 /// What lowering needs to know of calls in a program with a heap.

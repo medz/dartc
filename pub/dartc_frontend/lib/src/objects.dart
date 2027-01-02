@@ -496,34 +496,6 @@ extension on _Builder {
     return type.asInstanceOf(owner)?.typeArguments;
   }
 
-  /// Selects among [cases] by tag. An [arm] is for all neighbours that share
-  /// an answer, from one place up to another. Only a split needs the tag, and
-  /// without a case there is no object.
-  _Typed _selectByTag<T>(
-    List<(int tag, T answer)> cases,
-    ValueId Function() readTag,
-    _Typed Function(T answer, int from, int to) arm,
-  ) {
-    if (cases.isEmpty) _unreachable();
-    final starts = [
-      for (var i = 0; i < cases.length; i++)
-        if (i == 0 || cases[i - 1].$2 != cases[i].$2) i,
-      cases.length,
-    ];
-    ValueId? tag;
-    _Typed select(int lo, int hi) {
-      final from = starts[lo];
-      if (hi == lo + 1) return arm(cases[from].$2, from, starts[hi]);
-      final mid = (lo + hi) ~/ 2;
-      final test = _define(
-        IntLess(tag ??= readTag(), _tagNumber(cases[starts[mid]].$1)),
-      );
-      return _choose(test, () => select(lo, mid), () => select(mid, hi));
-    }
-
-    return select(0, starts.length - 1);
-  }
-
   /// Reads the member that [resolved] names of a receiver of the type [on], or
   /// writes [value] to it.
   _Typed _field(

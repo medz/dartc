@@ -99,7 +99,35 @@ extension on LibraryMir {
   }
 
   _Reached _reachedBy(TypeParameterElement v) =>
-      _reached[v.some?.source ?? v] ??= _Reached();
+      _reached[v.some?.source ?? v] ??=
+          _recall?.reached(_nameOf(v)) ?? _Reached();
+
+  /// Names [v] by its place in what declares it.
+  String _nameOf(TypeParameterElement v) {
+    final own = v.some ?? v, source = own.source ?? own;
+    final List<TypeParameterElement> all;
+    final String name;
+    switch (source.owner) {
+      case final ExecutableElement e:
+        all = e.typeParameters;
+        name = _pathOf(e);
+      case final InstanceElement e:
+        all = e.typeParameters;
+        name = '${e.library.uri} ${_Recipe.ownerName(e)}';
+      case final e:
+        throw StateError('a type parameter of $e');
+    }
+    return '$name <${all.indexWhere((p) => p.name == source.name)}>';
+  }
+
+  String _pathOf(Element e) {
+    if (e is LocalFunctionElement) return '${_pathOf(e.owner)} ${e.nth}';
+    final owner = switch (e.enclosingElement) {
+      final InstanceElement owner => _Recipe.ownerName(owner),
+      _ => '',
+    };
+    return '${e.library.uri} $owner.${e.name} ${_TypeReader.sortOf(e)}';
+  }
 
   /// What [type] can be: types with code of their own, and [Model.someType] for
   /// all others.
@@ -136,6 +164,54 @@ extension on _Builder {
       }
     }
     return null;
+  }
+
+  /// As [_perType] of the first of [types] that only running code knows. Which
+  /// types a program has is only known once all of it is, so this is a function
+  /// of its own, which is made then. It takes [args].
+  _Typed _perTypeOf(
+    String name,
+    List<DartType> types,
+    DartType result,
+    List<_Typed> args,
+    _Typed Function(_Builder f, List<_Typed> args, List<DartType> types) each,
+  ) {
+    final v = _unknownAmong(types);
+    if (v == null) return each(this, args, types);
+    if (!sources.isSeparate || sources._asked != null) {
+      return _perType(v, types, result, (types) => each(this, args, types));
+    }
+    final free = {for (final t in types) ...t.variables}
+        .map((p) => p.some ?? p)
+        .toSet()
+        .toList();
+    final place = scope is _Routine ? (scope as _Routine).declaration : '';
+    return _defer(
+      Declaration(
+        library: 'dartc:types',
+        name:
+            '$name[${types.map((t) => t.key).join(',')}]'
+            '(${args.map((a) => a.kind.key).join(',')}) in $place, '
+            '${routine.declaration}',
+      ),
+      [...args, for (final p in free) _typeOfWord(_variableWord(p))],
+      _declared(result)!,
+      (f, words) => f._naming(
+        [
+          for (final (i, p) in free.indexed)
+            (p, () => words[args.length + i].word),
+        ],
+        () => f._perType(
+          v,
+          types,
+          result,
+          (types) => each(f, [
+            for (final (i, a) in args.indexed)
+              _Typed(words[i].kind, words[i].lanes, a.type, a.made),
+          ], types),
+        ),
+      ),
+    );
   }
 
   /// What [each] gives for [types] with each type for [v] that has code of its
@@ -196,13 +272,32 @@ extension on _Builder {
     String name,
     DartType type,
     DartType result,
-    _Typed Function(_Class cls) use,
-  ) => _perType(
-    _unknownAmong([type]),
+    List<_Typed> args,
+    _Typed Function(_Builder f, List<_Typed> args, _Class cls) use, {
+    required String what,
+  }) => _perTypeOf(
+    '$what $name',
     [type],
     result,
-    (types) => use(objects.own(name, types)),
+    args,
+    (f, args, types) => use(f, args, f.objects.own(name, types)),
   );
+
+  /// [args] in the kinds that the declaration of [target] tells.
+  List<_Typed> _asLimited(_Routine target, List<_Typed> args) {
+    final limits = sources._limitsOf(target);
+    return [
+      for (final (i, a) in args.indexed)
+        switch (limits[i]) {
+          final limit?
+              when a.kind is! _Box &&
+                  a.kind is! _Suspended &&
+                  a.kind != limit =>
+            _as(a, limit),
+          _ => a,
+        },
+    ];
+  }
 
   /// [args] as the parameters of [target] take them. A receiver comes first.
   List<_Typed> _argumentsFor(_Routine target, List<_Typed> args) {

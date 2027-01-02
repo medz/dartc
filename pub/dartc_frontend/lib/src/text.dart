@@ -371,7 +371,7 @@ extension on _Builder {
 
   /// The tags of the functions that the text of any object names.
   Set<int> get _shownTags => {
-    for (final kind in sources._ask(closures.shows.toList))
+    for (final kind in sources._ask(closures.shows.toList, .shown))
       for (final t in _targetsOf(kind)) t.tag,
   };
 

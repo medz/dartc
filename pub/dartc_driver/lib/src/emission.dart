@@ -48,6 +48,10 @@ final class _Emitting({
 
   /// Those of them that do without the heap even where they fail.
   required final Set<Declaration> ofThreads,
+
+  /// Whether the code of each function is used apart from that of the others, so
+  /// that it has to tell all services that it needs.
+  final bool keepsEach = false,
 });
 
 /// How the bodies of one program become machine code. It has nothing else of
@@ -63,7 +67,7 @@ final class _Emission(
   final InitialGrant? _grant,
 ) implements _Server<_Share, List<_Emitted>> {
   /// The services that the code calls.
-  final imports = <String>{};
+  var imports = <String>{};
 
   bool get transfers => _program.transfers;
 
@@ -97,6 +101,15 @@ final class _Emission(
   static String _textName(int number) => 'dartc.string.$number';
 
   _Emitted _finish(int place, MirFunction body) {
+    if (!_program.keepsEach) return _emitted(place, body);
+    final others = imports;
+    imports = {};
+    final own = _emitted(place, body);
+    imports = others;
+    return own;
+  }
+
+  _Emitted _emitted(int place, MirFunction body) {
     final texts = <StringData, String>{}, known = imports.length;
     final (lir, parts) = _lower(
       _settlesLate(body) ? body.settleLoops() : body,

@@ -294,6 +294,7 @@ final class _Index(final Source _source) {
         _source,
         node,
         owner,
+        functions.length,
       );
       _owner = function;
       eachPart(tree, node, _see);

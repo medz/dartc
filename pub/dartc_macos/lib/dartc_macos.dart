@@ -3,7 +3,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:dartc_linker/dartc_linker.dart' show Platform;
+import 'package:dartc_linker/dartc_linker.dart' show LinkedOutput, Platform;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/macho.dart' show readMachoInput;
 import 'package:dartc_object/macho_archive.dart' as archive;
@@ -47,6 +47,7 @@ final class MacosPlatform(
     required bool namesFunctions,
     bool hasThreadWord = false,
     OverlayOutput? overlays,
+    LinkedOutput? onLinked,
   }) => linkMacho(
     code,
     machine,

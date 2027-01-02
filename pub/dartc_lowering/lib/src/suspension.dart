@@ -18,8 +18,12 @@ final class Suspensions(
   Iterable<MirFunction> bodies,
   final Map<int, InstanceEdges> layouts, {
   required final bool keepsLines,
+
+  /// The class tags of what other bodies start.
+  Map<Declaration, int> started = const {},
 }) {
   final Map<Declaration, int> _tags = {
+    ...started,
     for (final body in bodies)
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)

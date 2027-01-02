@@ -73,7 +73,10 @@ extension on _Builder {
     name,
     type,
     model.boolType,
-    (cls) => _readField(subscription.word, _fieldNamed(cls, '_isOver')),
+    [subscription],
+    (f, args, cls) =>
+        f._readField(args.single.word, f._fieldNamed(cls, '_isOver')),
+    what: 'isOver',
   ).word;
 
   /// [Asynchronous for-in](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18585-L18682)

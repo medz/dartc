@@ -25,6 +25,10 @@ final class _Deferred(
 final class _Answer(
   final List<Object?> Function() _ask,
   final List<Object?> _answer,
+
+  /// What it follows from, and which type or shape of that.
+  final _About about,
+  final Object? of,
 ) {
   bool get holds {
     final now = _ask();
@@ -133,12 +137,14 @@ final class _FunctionsWithin() extends _Within<_Target> {
 /// The deferred functions. Code reads what can still grow through [_ask], so
 /// that only the functions that it changes are built again.
 extension on LibraryMir {
-  List<T> _ask<T>(List<T> Function() question) {
+  List<T> _ask<T>(
+    List<T> Function() question, [
+    _About about = .known,
+    Object? of,
+  ]) {
     final asked = _asked;
-    // What the question itself reads is part of its answer.
-    _asked = null;
     final answer = question();
-    _asked = asked?..add(_Answer(question, answer));
+    _asked = asked?..add(_Answer(question, answer, about, of));
     return answer;
   }
 
@@ -147,20 +153,25 @@ extension on LibraryMir {
       for (final c in _objects.all(_generalInstances))
         if (admits?.call(c) ?? true) c,
     ],
+    .general,
   );
 
   List<Scalar> get _scalars => _ask(_generalScalars.toList);
 
   /// Whether some code uses the library of the event loop.
-  bool get _schedules => _ask(() {
-    final events = libraries.standard
-        .where((library) => library.getTopLevelFunction(_eventLoop) != null)
-        .firstOrNull;
-    return [
-      _instances.values.any((i) => i.routine.library == events) ||
-          variables.values.any((v) => v._variable.library == events),
-    ];
-  }).single;
+  bool get _schedules => _ask(() => [_usesEvents]).single;
+
+  /// What is new asks only for what the last program had, as [_Partial] sees to.
+  bool get _usesEvents {
+    if (_known.isNotEmpty) return _known.contains('schedules');
+    final events = _events;
+    return _instances.values.any((i) => i.routine.library == events) ||
+        variables.values.any((v) => v._variable.library == events);
+  }
+
+  LibraryElement? get _events => libraries.standard
+      .where((library) => library.getTopLevelFunction(_eventLoop) != null)
+      .firstOrNull;
 
   void _redirectPrint() {
     if (_redirectsPrint) return;
@@ -178,9 +189,36 @@ extension on LibraryMir {
 
   bool get _describesTypes => _ask(() => [_makesTypes]).single;
 
-  bool get _hasGenericFunctions => _ask(() => [_namesGenericFunctions]).single;
+  /// What code can start to do without a change to all others.
+  List<(String, bool)> get _flags => [
+    ('namesGeneric', _namesGenericFunctions),
+    ('namesFutureOr', _namesFutureOr),
+    ('asksRecords', _asksRecords),
+  ];
 
-  bool get _hasFutureOr => _ask(() => [_namesFutureOr]).single;
+  bool _isSo(String flag) => _ask(
+    () => [
+      for (final (name, isSo) in _flags)
+        if (name == flag) isSo,
+    ],
+    .flag,
+    flag,
+  ).single;
+
+  /// The tags of all opened functions.
+  List<int> get _openTags => _ask(
+    () => {
+      ..._closures.opened.keys,
+      for (final MapEntry(key: tag, :value)
+          in (_recall?.old.targets ?? const {}).entries)
+        if (value.isOpened) tag,
+    }.toList(),
+    .functionTags,
+  );
+
+  bool get _hasGenericFunctions => _isSo('namesGeneric');
+
+  bool get _hasFutureOr => _isSo('namesFutureOr');
 
   /// The functions among [reached] that calls have widened since, so
   /// that they are built again.

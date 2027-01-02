@@ -35,6 +35,7 @@ export 'src/native_types.dart';
 part 'src/combinations.dart';
 part 'src/instances.dart';
 part 'src/lanes.dart';
+part 'src/looks.dart';
 part 'src/libraries.dart';
 part 'src/library_ends.dart';
 part 'src/primitives.dart';
@@ -54,6 +55,7 @@ part 'src/collections.dart';
 part 'src/storages.dart';
 part 'src/tables.dart';
 part 'src/tags.dart';
+part 'src/numbering.dart';
 part 'src/text.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
@@ -74,6 +76,7 @@ part 'src/callees.dart';
 part 'src/foreign.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
+part 'src/captures.dart';
 part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/open_calls.dart';
@@ -105,46 +108,12 @@ part 'src/suspensions.dart';
 part 'src/switches.dart';
 part 'src/cascades.dart';
 part 'src/asserts.dart';
-
-/// The declaration that MIR calls [element] by.
-Declaration declarationOf(ExecutableElement element) {
-  if (element is LocalFunctionElement) {
-    final owner = element.owner;
-    final parent = declarationOf(
-      owner is PropertyInducingElement
-          ? owner.getter
-          : owner as ExecutableElement,
-    );
-    final (line, column) = element.model.lineOf(
-      element.source.file,
-      element.offset,
-    );
-    return Declaration(
-      library: parent.library,
-      name: '${parent.name}.closure@$line:$column',
-    );
-  }
-  final member = switch (element) {
-    ConstructorElement() when element.name != 'new' =>
-      'new:${element.displayName}',
-    GetterElement() => 'get:${element.displayName}',
-    SetterElement() => 'set:${element.displayName}',
-    _ => element.displayName,
-  };
-  return Declaration(
-    library: '${element.library.uri}',
-    name: switch (element.enclosingElement) {
-      final InterfaceElement owner when element is! ConstructorElement =>
-        '${owner.name}.$member',
-      ExtensionElement(:final library) && final owner =>
-        'extension${library.extensions.indexOf(owner)}.$member',
-      _ => member,
-    },
-  );
-}
-
-bool _hasReceiver(ExecutableElement e) =>
-    e.enclosingElement is InstanceElement && !e.isStatic;
+part 'src/changes.dart';
+part 'src/declared.dart';
+part 'src/partial.dart';
+part 'src/recalling.dart';
+part 'src/stored.dart';
+part 'src/stored_words.dart';
 
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
@@ -170,9 +139,17 @@ final class LibraryMir(
   /// parameters gives the address of what has its name.
   final bool isRuntime = false,
 
+  /// What the program had in common with this one before it changed.
+  final Numbering? numbering,
+
   /// How errors name the place at an offset of a source.
   required final Position Function(SourceFile source, int offset) positionAt,
 }) {
+  /// Whether the code of each function follows only from what the declarations
+  /// that it uses look like from outside. So it can stay when other code
+  /// changes, and does not make the most of this program.
+  bool get isSeparate => numbering != null;
+
   final _DeferredParts? _features = splits
       ? _DeferredParts(entry!.library)
       : null;
@@ -217,7 +194,10 @@ final class LibraryMir(
   /// Whether C enters the program by its exports.
   bool get isLibrary => entry == null;
 
-  final _constants = _Constants();
+  late final _Constants _constants = switch (numbering) {
+    Numbering(:final _constants) => _constants..leave(),
+    null => _Constants(),
+  };
 
   /// The variable of each deferred import, by its prefix.
   final _imports = <_Prefix, Declaration>{};
@@ -227,19 +207,15 @@ final class LibraryMir(
 
   /// What [entry] reaches.
   MirProgram command() {
+    if (numbering case final numbering?) model.versions = numbering._versions;
+    if (numbering case Numbering(_goesOn: true, _stored: final old?)) {
+      return _after(old);
+    }
     final main = _Routine(entry!, const []);
     if (_commandSignature(entry!)) {
       return _reachable({_request(main, _entryKinds(entry!)!)});
     }
-    final takesAny = entry!.formalParameters.any((p) => p.isPositional);
-    _deferred[start!] = _Deferred(
-      start!,
-      main,
-      _Demand(const []),
-      [if (takesAny) _Value.arguments],
-      _Value.nullValue,
-      (f, given) => f._callMain(given),
-    );
+    _deferred[start!] = _startOf(main);
     return _reachable({start!});
   }
 
@@ -276,6 +252,13 @@ final class LibraryMir(
   ];
 
   final _generalScalars = <Scalar>{};
+
+  /// What the last program had, as [_worldOf] says it, if this goes on from it.
+  Set<String> _known = const {};
+  _Recall? _recall;
+
+  /// The [_shapes] of the last program.
+  Map<int, int> _oldShapes = const {};
   final _deferred = <Declaration, _Deferred>{};
   final _signatures = <CallSignature, CallSignature>{};
   final _shortSignatures = <int, CallSignature>{};
@@ -285,7 +268,8 @@ final class LibraryMir(
   final _tableBodies = <Declaration, BuiltFunction>{};
 
   /// What the bodies are packed with.
-  late final _packs = PackedForms(keepsLines: _hasLines);
+  late final PackedForms _packs =
+      numbering?._packs ?? PackedForms(keepsLines: _hasLines);
 
   /// The answer of the last question for the names of all classes.
   _Names? _names;
@@ -295,6 +279,9 @@ final class LibraryMir(
 
   /// The objects that hold records, by the kinds of their fields.
   final _boxes = <String, _RecordBox>{};
+
+  /// What each [_SoleBox] asks.
+  final _soleBoxes = <_SoleBox, (_RecordBox, _Record)>{};
 
   /// Which records each shared parameter takes, and the callers that pass them.
   late final _recordArguments =
@@ -352,15 +339,25 @@ final class LibraryMir(
       final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ];
-      if (!_objects.knowsAll(_packs.operations)) {
+      if (numbering == null && !_objects.knowsAll(_packs.operations)) {
         throw StateError('An object has a class without members.');
       }
+      final stored = numbering == null ? null : _store(reached);
       // Whoever gets them decides how long they last.
       _instances.clear();
       _copies.clear();
       _deferred.clear();
       _tableBodies.clear();
       _settleTags();
+      if (numbering case final numbering?) {
+        final known = numbering._settle(this, bodies);
+        final facts = _facts(known, exports);
+        numbering
+          ..isWhole = true
+          .._nextStored = (stored!..facts = facts);
+        _constants.leave();
+        return MirProgram(facts, numbering._settled, known);
+      }
       final facts = _facts(bodies, exports);
       _packs.replace(_settled);
       return MirProgram(facts, _packs.operations, bodies);
@@ -458,38 +455,20 @@ final class LibraryMir(
   final _borrowed = <int, int>{};
   final _unsendable = <InterfaceElement, bool>{};
 
-  late final _tags = _Tags(_objects.endTag);
-
-  /// The tag of objects with [edges], which is [tag] or else a new one.
-  int _traced(InstanceEdges edges, {int borrowed = 0, int? tag}) {
-    final id = tag ?? _tags.take();
-    layouts[id] = edges;
-    _borrowed[id] = borrowed;
-    return id;
-  }
+  late final _Tags _tags = switch (numbering) {
+    Numbering(:final _tags, :final _stored, :final _goesOn) =>
+      _stored == null || !_goesOn ? (_tags..begin()) : (_tags..beginPart()),
+    null => _Tags(_objects.endTag),
+  };
 
   /// The tags of general values once a body needs one. They lie before all
   /// others and that of null is the first, so one range has every object, with
   /// null or without.
   GeneralTags? _general;
-  GeneralTags get _generalTags => _general ??= () {
-    const GeneralTags tags = (
-      none: nullTag,
-      boolean: boolTag,
-      integer: intTag,
-      floating: doubleTag,
-      narrow: narrowTag,
-      wide: wideTag,
-    );
-    const plain = (strong: <int>[], weak: null);
-    layouts[tags.integer] = plain;
-    layouts[tags.floating] = plain;
-    return tags;
-  }();
 
-  late final _byteList = _tags.take();
-  late final _references = _tags.take();
-  late final _words = _tags.take();
+  late final _byteList = _tags.take('bytes');
+  late final _references = _tags.take('references');
+  late final _words = _tags.take('words');
 
   late final Model model = libraries.own.first.model;
 

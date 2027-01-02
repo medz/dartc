@@ -11,19 +11,18 @@ LirFunction _addressOf(Declaration resolver, String symbol) {
 }
 
 extension on _Codegen {
-  /// Whether something in [bodies] needs the C library of Linux, which [demands]
+  /// Whether something among [called] needs the C library of Linux, which [demands]
   /// then tell. If that is only memory, a command gets it from dartc. In a
   /// library it can be for the host to free.
   ///
   /// Throws [CompileFailure] if the program may not use that library.
   bool _needsCLibrary(
-    Iterable<MirFunction> bodies,
+    Set<Declaration> called,
     AssetDemands? demands, {
     required bool isCommand,
   }) {
     if (target.kernel != .linux) return false;
     final supplies = demands?.suppliesFor(target.label) ?? const {};
-    final called = {for (final body in bodies) ...body.callees};
     final named = <SystemUse>[],
         unnamed = <SystemUse>[],
         memory = <SystemUse>[];
@@ -71,3 +70,7 @@ extension on _Codegen {
     return true;
   }
 }
+
+Set<Declaration> _calledBy(Iterable<MirFunction> bodies) => {
+  for (final body in bodies) ...body.callees,
+};

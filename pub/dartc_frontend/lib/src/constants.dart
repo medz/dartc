@@ -10,8 +10,19 @@ int _doubleBits(double n) => (ByteData(8)..setFloat64(0, n)).getInt64(0);
 /// have a canonical index, so one lookup never compares a whole subtree.
 /// [Constant objects](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12592-L12608)
 final class _Constants() {
-  final data = <String, ConstantData>{};
   final _keys = <(int, String), String>{};
+
+  /// What the program has of them.
+  var data = <String, ConstantData>{};
+
+  /// Forgets the program, so that another one can have them with the same symbols.
+  void leave() {
+    data = {};
+    objects.clear();
+    isData.clear();
+    made.clear();
+    old = const [];
+  }
 
   // A constant can reach the same evaluated child by many paths.
   // Visit that child once. Distinct expressions still use the structural
@@ -22,20 +33,28 @@ final class _Constants() {
   /// The functions that make the other objects when they are first asked for.
   final made = <Constant, Declaration>{};
 
+  /// Those that the last program had.
+  var old = const <_StoredMade>[];
+
   /// The symbol of the data that comes later for [key], which no field is.
-  String reserve(String key) =>
-      _keys.putIfAbsent((-1, key), () => 'dartc.constant.${_keys.length}');
+  String reserve(String key) => _keys.putIfAbsent((-1, key), () {
+    final symbol = 'dartc.constant.${_keys.length}';
+    _reserved.add(symbol);
+    return symbol;
+  });
+
+  /// The symbols of all such data. What it has follows from the whole program,
+  /// while any other symbol always has the same.
+  final _reserved = <String>[];
 
   /// The constant with these [fields]. Its [types] tell it from others where
   /// no field does.
   String add(int tag, List<_Word> fields, {String? text, String types = ''}) {
     final own = text ?? fields.map((v) => v.reference ?? v.bits).join(',');
     final key = '$types$own';
-    return _keys.putIfAbsent((tag, key), () {
-      final symbol = 'dartc.constant.${_keys.length}';
-      data[symbol] = (tag: tag, text: text, fields: fields);
-      return symbol;
-    });
+    final symbol = _keys[(tag, key)] ??= 'dartc.constant.${_keys.length}';
+    data[symbol] ??= (tag: tag, text: text, fields: fields);
+    return symbol;
   }
 }
 
@@ -278,10 +297,6 @@ extension on LibraryMir {
   }
 }
 
-/// The function that gives the constant with this [number] among those made.
-Declaration _madeName(int number) =>
-    Declaration(library: 'dartc:constants', name: '$number');
-
 /// The variable that has what `_kept` gives.
 BindingWord _keptWord(Declaration id) => BindingWord(id, 0, traced: true);
 
@@ -320,7 +335,10 @@ extension on _Builder {
   /// Every evaluation gives the same object.
   _Typed _madeConstant(Constant value) {
     final made = sources._constants.made;
-    final id = made[value] ??= _madeName(made.length);
+    final id = made[value] ??= Declaration(
+      library: 'dartc:constants',
+      name: sources._keyOfConstant(value),
+    );
     final type = sources._constantType(value) as InterfaceType;
     final kind = sources._constantOwner(value, type).kind;
     return _kept(id, kind, (f) => f._makeConstant(value, type));

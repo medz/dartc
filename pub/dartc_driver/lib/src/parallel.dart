@@ -113,7 +113,7 @@ extension _NativeThreads on _Codegen {
       ...bodies,
       for (final range in ranges.values) range.body.declaration: range.body,
     };
-    final live = _references((id) => all[id], roots);
+    final live = _references((id) => all[id]?.callees, roots);
     bodies.removeWhere((id, _) => !live.contains(id));
   }
 

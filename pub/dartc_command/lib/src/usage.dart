@@ -159,6 +159,13 @@ enum Option(
     _programs,
     'Compile in less time to a slower program.',
   ),
+  watch(
+    '--watch',
+    [.run],
+    'Run the program again each time that its source changes.\n'
+        'Only what changed is compiled again, and to a slower\n'
+        'program.',
+  ),
   threads(
     '--threads',
     _programs,

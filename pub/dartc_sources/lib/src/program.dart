@@ -34,13 +34,15 @@ final class Program._(
   /// is [declared]. Its traces tell lines if it [tracesLines].
   ///
   /// Throws [CompileFailure] with the static errors in it and in what it
-  /// reaches. A package that had none before is not checked again.
+  /// reaches. A package that had none before is not checked again. What is the
+  /// same as in an [earlier] reading is not parsed again.
   static Program load(
     String path,
     StandardLibraries standard, {
     String? packages,
     Map<String, String> declared = const {},
     bool tracesLines = false,
+    Earlier? earlier,
   }) {
     final file = File(path);
     if (!file.existsSync()) {
@@ -57,7 +59,7 @@ final class Program._(
       declared,
       tracesLines: tracesLines,
     );
-    return _Loader(disk, standard, Uri.file(entry)).load();
+    return _Loader(disk, standard, Uri.file(entry), earlier).load();
   }
 
   StandardLibraries get standard => _disk.standard;
@@ -101,10 +103,26 @@ List<analysis.Library> _closure(List<analysis.Library> roots) {
   return found;
 }
 
+/// What one reading of a program leaves for the next, whether or not the
+/// program had errors.
+final class Earlier() {
+  final _reading = analysis.Reading();
+  final _digests = Map<Tree, String>.identity();
+
+  /// What each library was read from, and those that had no errors then.
+  var _trees = <Uri, List<Tree>>{};
+  final _clean = <Uri>{};
+
+  /// The files that the program was read from, or would have been if they were
+  /// there. Those of the language are not among them.
+  Set<String> paths = const {};
+}
+
 final class _Loader(
   final Disk _disk,
   final StandardLibraries _standard,
   final Uri _entry,
+  final Earlier? _earlier,
 ) {
   Program load() {
     try {
@@ -112,8 +130,10 @@ final class _Loader(
         _disk,
         _disk.nameOf(_entry),
         skipsBodies: _disk.isSystem,
+        reading: _earlier?._reading,
       );
       final libraries = _closure([tables.libraries.root]);
+      _earlier?._reading.forgetOthers();
       // Names that several libraries give are found out here.
       tables.scopes;
       final problems = _problemsIn(tables, libraries);
@@ -121,7 +141,78 @@ final class _Loader(
       return Program._(tables, List.unmodifiableOf(libraries), _disk);
     } on analysis.ProgramFailure catch (failure) {
       throw CompileFailure([_problem(failure)]);
+    } finally {
+      if (_earlier case final earlier?) _leaveTo(earlier);
     }
+  }
+
+  void _leaveTo(Earlier next) {
+    final Earlier(_reading: reading, _digests: digests) = next;
+    next.paths = {
+      for (final uri in reading.asked)
+        if (_disk.fileOf(uri) case final file?) file.toFilePath(),
+    };
+    final trees = {for (final (tree, _, _) in reading.trees.values) tree};
+    digests.removeWhere((tree, _) => !trees.contains(tree));
+  }
+
+  /// The libraries whose errors can be others than before: those that changed,
+  /// and all that see another declaration. Any other one had none.
+  Set<analysis.Library> _unsure(
+    List<analysis.Library> libraries,
+    Earlier earlier,
+  ) {
+    final Earlier(_trees: before, _clean: clean) = earlier;
+    final now = {
+      for (final l in libraries) l.uri: [for (final f in l.files) f.tree],
+    };
+    final unsure = <analysis.Library>{}, next = <analysis.Library>[];
+    for (final library in libraries) {
+      final old = before[library.uri], own = now[library.uri]!;
+      final isSame =
+          old != null &&
+          old.length == own.length &&
+          own.indexed.every((t) => identical(t.$2, old[t.$1]));
+      if (isSame && clean.contains(library.uri)) continue;
+      unsure.add(library);
+      if (!isSame && !_looksSame(old, own)) next.add(library);
+    }
+    final users = <analysis.Library, List<analysis.Library>>{};
+    if (next.isNotEmpty) {
+      for (final library in libraries) {
+        for (final used in [...library.imports, ...library.exports]) {
+          (users[used.library] ??= []).add(library);
+        }
+      }
+    }
+    final seen = {...next};
+    while (next.isNotEmpty) {
+      for (final user
+          in users[next.removeLast()] ?? const <analysis.Library>[]) {
+        if (!seen.add(user)) continue;
+        unsure.add(user);
+        next.add(user);
+      }
+    }
+    // Those without errors come back.
+    for (final library in unsure) {
+      clean.remove(library.uri);
+    }
+    earlier._trees = now;
+    return unsure;
+  }
+
+  static bool _looksSame(List<Tree>? before, List<Tree> now) {
+    if (before == null || before.length != now.length) return false;
+    for (final (i, tree) in now.indexed) {
+      if (identical(tree, before[i])) continue;
+      final a = outlineOf(before[i].source), b = outlineOf(tree.source);
+      if (a.length != b.length) return false;
+      for (final MapEntry(:key, :value) in a.entries) {
+        if (b[key] != value) return false;
+      }
+    }
+    return true;
   }
 
   /// The static errors in [libraries]. The package of the program itself is
@@ -147,13 +238,21 @@ final class _Loader(
     }
     final problems = <(Uri, int), SourceProblem>{};
     final wrong = <analysis.Library>{};
+    final earlier = _earlier;
+    final unsure = earlier == null ? null : _unsure(libraries, earlier);
     for (final library in libraries) {
-      if (known.contains(library)) continue;
+      if (known.contains(library) || !(unsure?.contains(library) ?? true)) {
+        continue;
+      }
       final found = checks.failuresIn(library);
       for (final failure in found) {
         problems[(failure.source, failure.offset)] ??= _problem(failure);
       }
-      if (found.isNotEmpty) wrong.add(library);
+      if (found.isEmpty) {
+        earlier?._clean.add(library.uri);
+      } else {
+        wrong.add(library);
+      }
     }
     records.forEach((used, record) {
       if (!known.contains(used.first) && !used.any(wrong.contains)) {
@@ -179,14 +278,14 @@ final class _Loader(
           for (final library in _closure(used))
             for (final file in library.files)
               '${file.uri} ${library.version.major}.${library.version.minor} '
-                  '${_digests[file] ??= fingerprintOf(file.tree.source)}',
+                  '${_digests[file.tree] ??= fingerprintOf(file.tree.source)}',
         ]..sort(),
         for (final library in used) '${library.uri}',
       ].join('\n'),
     );
   }
 
-  final _digests = <analysis.SourceFile, String>{};
+  late final _digests = _earlier?._digests ?? Map<Tree, String>.identity();
 
   SourceProblem _problem(analysis.ProgramFailure failure) {
     final path = _disk.pathOf(failure.source), message = failure.message;

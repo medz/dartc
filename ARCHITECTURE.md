@@ -237,6 +237,34 @@ maps of its frames and how a throw leaves it.
   libraries, the linker of the host does the rest.
 - A file takes its place by a rename when it is complete.
 
+### Building again
+
+`dartc run --watch` builds a program again by a
+[way of its own](pub/dartc_driver/lib/src/rebuilding.dart). The code of each function
+follows only from what the declarations that it uses look like from outside, never
+from the body of another function or from what only the whole program tells. So code
+stays right when other bodies change, and it is slower than that of `dartc build`.
+
+- A source that is the same has the same tree. Names and types are found out again.
+- If nothing looks different from outside, only the functions of the library that
+  changed are [translated again](pub/dartc_frontend/lib/src/partial.dart), or else
+  those of all libraries that can see it.
+- Code that chooses among the classes of the program is made at the end, and notes
+  what it asked. Only what asked about a class, a function or a type that is new is
+  made again.
+- Classes, constants and tables [keep their numbers](pub/dartc_frontend/lib/src/numbering.dart)
+  by their names. A class whose objects look different is a new one.
+- On Linux x64 a program has [room behind its code](pub/dartc_driver/lib/src/linked_base.dart).
+  Functions that are not as they were get a place there, and what names them is led
+  there. Each program is made anew from the last one that was linked whole, so nothing
+  adds up. Other systems link all code again.
+- What needs more than that, such as the first isolate of a program, starts again from
+  the whole program.
+- There, all that the next build needs lies in the cache of dartc as a
+  [copy of the objects](pub/dartc_libraries/lib/isolate/snapshot.dart). The isolate
+  that built the whole program ends and another one reads them, and so does the next
+  process that runs the program with `--watch`.
+
 ## Values and memory
 
 ### General Dart values

@@ -9,6 +9,7 @@ extension on LibraryMir {
   bool? _flagOf(GetterElement get, [int depth = 4]) {
     if (_isPrimitive(get)) return _machineFlag(get.name);
     if (depth == 0 ||
+        isSeparate && !get.library.file.isSystem ||
         get.isOriginVariable ||
         get.isExternal ||
         get.isAsynchronous ||

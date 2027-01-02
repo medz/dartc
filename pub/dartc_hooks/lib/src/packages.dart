@@ -55,13 +55,15 @@ final class Packages(
 
 /// The packages of the program at [program] by the [configuration] file or else
 /// the nearest around it, or null if it is in none. Tests
-/// also have the dev dependencies.
+/// also have the dev dependencies. Adds to [files] those that it looks for, even
+/// if it fails.
 ///
 /// Throws [AssetFailure] if a `pubspec.yaml` above it is not resolved.
 Packages? packagesOf(
   String program,
   String? configuration, {
   bool isTest = false,
+  Set<String>? files,
 }) {
   final ofProgram = File(program).absolute.uri;
   var config = File(configuration ?? '');
@@ -70,7 +72,9 @@ Packages? packagesOf(
     if (configuration == null) {
       config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
     }
-    if (config.existsSync()) return _read(config, ofProgram, isTest);
+    final graph = File.fromUri(config.uri.resolve('package_graph.json'));
+    files?.addAll([config.path, graph.path]);
+    if (config.existsSync()) return _read(config, graph, ofProgram, isTest);
     hasPubspec |= File.fromUri(at.resolve('pubspec.yaml')).existsSync();
     if (at.path == '/') break;
   }
@@ -80,7 +84,7 @@ Packages? packagesOf(
   return null;
 }
 
-Packages? _read(File config, Uri program, bool isTest) {
+Packages? _read(File config, File graph, Uri program, bool isTest) {
   final json = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
   final roots = <String, Uri>{}, configured = <String, Object>{};
   for (final package
@@ -99,7 +103,6 @@ Packages? _read(File config, Uri program, bool isTest) {
     }
   }
   if (app == null) return null;
-  final graph = File.fromUri(config.uri.resolve('package_graph.json'));
   final packages =
       ((jsonDecode(graph.readAsStringSync())
                   as Map<String, Object?>)['packages']

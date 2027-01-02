@@ -15,6 +15,7 @@ ByteImage linkLinuxCommand(
   required bool namesFunctions,
   bool hasThreadWord = false,
   OverlayOutput? overlays,
+  LinkedOutput? onLinked,
 }) {
   final init = _Entry(code, main, hasThreadWord: hasThreadWord);
   final image = code
@@ -30,7 +31,15 @@ ByteImage linkLinuxCommand(
     initialization: init.hosted ? null : init,
     namesFunctions: namesFunctions,
     threadBytes: hasThreadWord ? 8 : 0,
+    isPlain: onLinked != null,
   );
+  if (machine == ElfMachine.x64) {
+    onLinked?.call((
+      object: image,
+      addresses: result.addresses,
+      places: result._linkedPlaces,
+    ));
+  }
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();
 }
@@ -80,4 +89,113 @@ TextSection _x64Start(String main, {required bool keepsStack}) {
     ..call(_libcStart)
     ..breakpoint();
   return a.finish().text;
+}
+
+final class _Places({
+  @override required final LinkedPlace text,
+  @override required final LinkedPlace constants,
+  @override required final LinkedPlace objects,
+  @override required final LinkedPlace data,
+
+  /// The bits that tell the program itself where addresses are, or null if the
+  /// loader fills them in.
+  required final ({int offset, int end})? _relative,
+
+  /// The addresses that the loader fills in, in order, and the entry of its
+  /// table for each.
+  required final Int64List _filled,
+  required final Int64List _entries,
+}) implements LinkedPlaces {
+  @override
+  bool setNumber(ByteData words, int address, int number) {
+    final (address: first, :offset, :bytes) = address < data.address
+        ? objects
+        : data;
+    if (address < first || address + 8 > first + bytes) return false;
+    words.setInt64(address - first + offset, number, .little);
+    return true;
+  }
+
+  @override
+  void setAddress(ByteData words, int address, int target) {
+    if (_relative != null) {
+      final place = address < data.address ? objects : data;
+      words.setUint64(address - place.address + place.offset, target, .little);
+    } else {
+      var low = 0, high = _filled.length - 1;
+      while (low < high) {
+        final middle = (low + high) >> 1;
+        _filled[middle] < address ? low = middle + 1 : high = middle;
+      }
+      words.setUint64(_entries[low] + 16, target, .little);
+    }
+  }
+
+  @override
+  void markAddresses(ByteData words, int start, int bytes, Set<int> wanted) {
+    final relative = _relative;
+    if (relative == null) {
+      // The loader fills in all of them. The first word is no one's.
+      for (final (i, address) in _filled.indexed) {
+        if (address < start || address >= start + bytes) continue;
+        if (!wanted.contains(address)) {
+          words.setUint64(_entries[i], start, .little);
+        }
+      }
+      return;
+    }
+    var from = 0;
+    for (var at = relative.offset; at < relative.end; at += 8) {
+      final word = words.getUint64(at, .little);
+      if (word.isEven) {
+        from = word + 8;
+        continue;
+      }
+      if (from < start + bytes && from + 8 * _placesPerWord > start) {
+        var bits = word >>> 1;
+        for (var i = 0; i < _placesPerWord; i++) {
+          final address = from + 8 * i;
+          // The run can start with the first of these.
+          if (address < start || address >= start + bytes) continue;
+          bits = wanted.contains(address) ? bits | 1 << i : bits & ~(1 << i);
+        }
+        words.setUint64(at, bits << 1 | 1, .little);
+      }
+      from += 8 * _placesPerWord;
+    }
+  }
+}
+
+extension on _ElfImage {
+  _Places get _linkedPlaces {
+    LinkedPlace place(String part) {
+      final ElfPart(:address, :offset, :end) = layout[part];
+      return (address: address, offset: offset, bytes: end - offset);
+    }
+
+    final filled = <(int, int)>[];
+    if (!_standalone) {
+      final first = layout['rela'].offset;
+      var number = _imported.length + code.copies.length;
+      for (final fixup in _fixups) {
+        filled.add((
+          _fixupAddress(fixup),
+          first + number++ * ElfHeaders.relocationBytes,
+        ));
+      }
+      filled.sort((a, b) => a.$1.compareTo(b.$1));
+    }
+    return _Places(
+      text: place('text'),
+      constants: place('constants'),
+      objects: place('constObjects'),
+      data: place('data'),
+      relative: switch (_standalone ? layout['relative'] : null) {
+        final part? => (offset: part.offset, end: part.end),
+        null => null,
+      },
+      filled: .fromList([for (final (address, _) in filled) address]),
+      entries: .fromList([for (final (_, entry) in filled) entry]),
+    );
+  }
 }

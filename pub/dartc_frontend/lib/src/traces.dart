@@ -147,8 +147,9 @@ final class _Lined({required final bool hidesStarts}) {
 
   Declaration nameOf(Element element, Source source) {
     if (_names[element] case final name?) return name;
-    final name = Declaration(library: 'dartc:read', name: '${_names.length}');
-    frames[name] = _frame(element, source, hidesStarts: hidesStarts);
+    final frame = _frame(element, source, hidesStarts: hidesStarts);
+    final name = Declaration(library: 'dartc:read', name: frame);
+    frames[name] = frame;
     return _names[element] = name;
   }
 }

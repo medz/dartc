@@ -43,6 +43,9 @@ final class HookAssets(
 /// dependency of its last output has changed. A supply in [given] wins over a
 /// hook's for the same ID, which the hook may supply in any way.
 ///
+/// Adds to [files] the files and directories that the hooks and what they made
+/// depend on, and those that tell of hooks or would be one. What [compile] reads is not there if it fails.
+///
 /// Throws [AssetFailure] if a hook cannot be compiled, fails, or supplies
 /// what dartc cannot place.
 Future<HookAssets> runBuildHooks(
@@ -51,16 +54,29 @@ Future<HookAssets> runBuildHooks(
   Map<String, CodeSupply> given,
   HookCompiler compile, {
   String? configuration,
+  Set<String>? files,
   int? threads,
   bool isTest = false,
 }) async {
-  final packages = packagesOf(program, configuration, isTest: isTest);
-  if (packages == null) return HookAssets(given, []);
+  final packages = packagesOf(
+    program,
+    configuration,
+    isTest: isTest,
+    files: files,
+  );
+  if (packages == null) return HookAssets(given, const []);
+  final reached = packages.reachedFrom(packages.app).toList();
+  files?.addAll(
+    [
+      packages.workspace.resolve('pubspec.yaml'),
+      for (final package in reached) _hookOf(packages, package),
+    ].map((u) => u.toFilePath()),
+  );
   final order = [
-    for (final package in packages.reachedFrom(packages.app))
+    for (final package in reached)
       if (File.fromUri(_hookOf(packages, package)).existsSync()) package,
   ];
-  if (order.isEmpty) return HookAssets(given, []);
+  if (order.isEmpty) return HookAssets(given, const []);
   final version = packages.hooksVersion;
   if (version == null || !version.startsWith('$protocolVersion.')) {
     throw AssetFailure(
@@ -73,6 +89,7 @@ Future<HookAssets> runBuildHooks(
   final config = configFor(target), defines = _userDefines(packages);
   final forBuild = <String, List<EncodedAsset>>{};
   final supplies = <String, CodeSupply>{};
+  files?.addAll(hooks.files);
   final report = <String>[];
   for (final package in order) {
     final input = _inputFor(packages, package, config, defines[package], {
@@ -84,6 +101,9 @@ Future<HookAssets> runBuildHooks(
       'build hook of $package: ${ran ? 'ran' : 'reused its last output'}',
     );
     forBuild[package] = output.forBuild;
+    files?.addAll(
+      [...output.dependencies, ...output.files].map((u) => u.toFilePath()),
+    );
     for (final id in [...output.supplies.keys, ...output.refused.keys]) {
       if (given.containsKey(id)) {
         report.add('$id: --asset replaces the build hook of $package');
@@ -170,6 +190,11 @@ final class _Hooks(
   late final Map<String, Object?> _compiled;
 
   late final _record = File.fromUri(_kept.resolve('hooks.json'));
+
+  /// The files of all hooks.
+  Iterable<String> get files => _compiled.values.expand(
+    (from) => ((from! as Map)['files'] as Map).keys.cast<String>(),
+  );
 
   /// Compiles the hooks with [compile], unless the kept executable was
   /// compiled by the same compiler from files that are all the same.

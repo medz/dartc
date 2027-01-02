@@ -11,7 +11,7 @@ abstract final class TransferableTypedData {
 /// at a time. A message takes them from the object that it copies. The buffer of
 /// [materialize] keeps this alive, and with it the bytes.
 final class _Transferable._(final int _length)
-    implements TransferableTypedData {
+    implements TransferableTypedData, Handed {
   var _address = 0;
   var _isMaterialized = false;
 
@@ -68,16 +68,16 @@ final class _Transferable._(final int _length)
   /// Frees what the [length] bytes of copies at [address] took, and the blocks.
   static void refuse(int address, int length) {
     if (length == 0) return;
-    final objects = address + _objectsStart;
+    final objects = address + objectsStart;
     var note = objects + loadInt64(address);
-    for (; note < address + length; note += _wordBytes) {
+    for (; note < address + length; note += wordBytes) {
       final word = loadInt64(note);
-      final kind = word & _kindMask;
-      if (kind == _isBlock) {
+      final kind = word & kindMask;
+      if (kind == isBlock) {
         freeMemory(loadInt64(objects + word - kind + _Block._memory));
       }
-      if (kind != _isTransferable) continue;
-      final object = valueOf(objects + word - _isTransferable);
+      if (kind != isTransferable) continue;
+      final object = valueOf(objects + word - isTransferable);
       freeMemory((object! as _Transferable)._address);
     }
   }

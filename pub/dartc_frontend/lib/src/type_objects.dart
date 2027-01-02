@@ -124,6 +124,11 @@ extension on LibraryMir {
     }
   }
 
+  List<int> get _functionTags => [
+    for (final t in _closures.targets) t.tag,
+    ...?_recall?.old.targets.keys,
+  ];
+
   /// Tells each closed type the two longest ranges of tags whose values all
   /// have it, as the lists have one of their own beside other iterables. The
   /// tags have their numbers by now.
@@ -132,7 +137,7 @@ extension on LibraryMir {
     final values = [
       for (final c in _objects.created) ([c.tag], _boundOf(c)),
       ([for (final box in _madeBoxes) box.tag], model.recordClass),
-      ([for (final t in _closures.targets) t.tag], model.functionClass),
+      (_functionTags, model.functionClass),
       if (_general case final tags?) ...[
         ([tags.none], model.nullType),
         ([tags.integer], model.intType),
@@ -291,13 +296,15 @@ extension on LibraryMir {
   void _describeForms() {
     if (_forms.isEmpty) return;
     final known = <InterfaceElement>{};
+    bool isKnown(InterfaceElement e) =>
+        known.contains(e) || _known.contains('form ${e.library.uri} ${e.name}');
     final waiting = <InterfaceElement, List<InterfaceType>>{};
     // The type arguments of supertypes can add forms.
     for (var i = 0; i < _forms.length; i++) {
       final (symbol: _, :sort, key: _, :type) = _forms[i];
       if (type is InterfaceType) known.add(type.element);
       for (final t in _formSupertypes(sort, type)) {
-        if (sort != .declared || known.contains(t.element)) {
+        if (sort != .declared || isKnown(t.element)) {
           _typeObject(t);
         } else {
           (waiting[t.element] ??= []).add(t);
@@ -334,7 +341,7 @@ extension on LibraryMir {
             empty ??= _shapeOf(type),
           _constantTypes([
             for (final t in _formSupertypes(sort, type))
-              if (known.contains(t.element)) _typeObject(t),
+              if (isKnown(t.element)) _typeObject(t),
           ]),
         ]),
       );

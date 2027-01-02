@@ -58,6 +58,9 @@ final class _ElfImage(
   final String? name,
   final bool namesFunctions = false,
   final int threadBytes = 0,
+
+  /// Whether the file has all variables and each address as the loader knows it.
+  final bool isPlain = false,
 }) {
   final names = ElfNames();
 
@@ -75,6 +78,7 @@ final class _ElfImage(
   /// loader the file has them.
   late final backedBytes = () {
     final bytes = data.bytes.length;
+    if (isPlain) return bytes;
     const overhead = ElfHeaders.sectionBytes + 8;
     if (bytes < 16 + overhead) return bytes;
     final end = code.initializedBytes(inPlace: _standalone);
@@ -123,7 +127,9 @@ final class _ElfImage(
   late final ({_ElfLayout layout, _ElfBaseFixups? packed}) _image = () {
     final fallback = _layout(null);
     final packed =
-        !_interpreted || fallback.data.address + data.memoryBytes >= 1 << 32
+        !_interpreted ||
+            isPlain ||
+            fallback.data.address + data.memoryBytes >= 1 << 32
         ? null
         : _ElfBaseFixups.pack(
             _fixups,

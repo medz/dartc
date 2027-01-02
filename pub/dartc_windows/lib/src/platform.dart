@@ -20,6 +20,7 @@ final class WindowsPlatform(final CoffMachine machine) implements Platform {
     required bool namesFunctions,
     bool hasThreadWord = false,
     OverlayOutput? overlays,
+    LinkedOutput? onLinked,
   }) => linkPe(
     code,
     machine,

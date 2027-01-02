@@ -373,6 +373,9 @@ extension on _Builder {
   /// supertype.
   bool _isTold(_Class c) {
     final type = sources._typeOf(c);
+    final known = sources._known;
+    // Only types that all of a program was there for say which objects have them.
+    if (known.isNotEmpty && !known.contains('told ${c.tag}')) return false;
     return type.typeArguments.isEmpty &&
         type.allSupertypes.every((t) => t.typeArguments.isEmpty);
   }
@@ -494,7 +497,7 @@ extension on LibraryMir {
           name: types[kind.positional + i],
       });
 
-  bool get _needsRecordTypes => _ask(() => [_asksRecords]).single;
+  bool get _needsRecordTypes => _isSo('asksRecords');
 
   /// What the types of all records with the shape of [kind] have in common.
   _Word _formOf(_Record kind) {

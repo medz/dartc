@@ -83,7 +83,7 @@ extension on _Builder {
       kinds,
       result,
       (f, words) => emit(f, words, given),
-      _Demand.of(numbers),
+      _Demand.of(numbers, sources._placesIn(numbers)),
     );
     return _calling(call.id, [
       ...arguments,
@@ -206,7 +206,7 @@ extension on _Builder {
   /// are small numbers, or all that [tag] can be.
   ValueId _isAmong(ValueId tag, Iterable<int> tags) {
     final own = tags.toList(), all = sources._tags;
-    return _isWithin(tag, sources._ask(() => all.ranges(own)));
+    return _isWithin(tag, sources._ask(() => all.ranges(own), .classes));
   }
 
   /// Whether [tag] is in one of [ranges]. Each comparison halves what is left.
@@ -215,6 +215,12 @@ extension on _Builder {
       if (first == last) return _define(WordEquals(tag, _tagNumber(first)));
       final from = _define(IntSubtract(tag, _tagNumber(first)));
       return _define(IntBelow(from, _tagNumber(last + 1, first)));
+    }
+    if (sources.isSeparate && sources._asked == null) {
+      // Only the end tells which range comes first.
+      return [
+        for (final range in ranges) _isWithin(tag, [range]),
+      ].reduce((a, b) => _define(IntOr(a, b)));
     }
     return _selectByTag(
       [
@@ -260,12 +266,13 @@ extension on _Builder {
   /// The function values that compare what they hold.
   List<_Target> get _boundWithEquals {
     final opened = closures.opened;
-    return sources._ask(
-      () => [
+    return sources._ask(() {
+      sources._recall?.equalFunctions();
+      return [
         for (final t in opened.values)
           if (t.comparesFields) t,
-      ],
-    );
+      ];
+    }, .equalFunctions);
   }
 
   List<(int, Scalar)> get _generalNumbers => [

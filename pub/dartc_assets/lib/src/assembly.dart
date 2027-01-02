@@ -73,6 +73,27 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   /// Whether a call to `DynamicLibrary.codeAsset` can name any supply.
   bool anyId = false;
 
+  /// Whether the code for [other] is right here too.
+  bool hasSuppliesOf(AssetDemands other) =>
+      supplies.length == other.supplies.length &&
+      supplies.entries.every(
+        (e) => switch ((e.value, other.supplies[e.key])) {
+          (LibraryFile(:final path), LibraryFile(path: final own)) =>
+            path == own,
+          (SystemLibrary(:final name), SystemLibrary(name: final own)) =>
+            name == own,
+          (InProcess(), InProcess()) => true,
+          _ => false,
+        },
+      );
+
+  /// Demands all that [other] does.
+  void demandAllOf(AssetDemands other) {
+    ids.addAll(other.ids);
+    libraries.addAll(other.libraries);
+    anyId |= other.anyId;
+  }
+
   /// What the program needs the C library of Linux for without naming it.
   final systemUses = <SystemUse>[];
 

@@ -1,4 +1,5 @@
 import 'package:dartc_analysis/dartc_analysis.dart';
+import 'package:dartc_syntax/dartc_syntax.dart' show NameId;
 
 import 'elements.dart';
 import 'model.dart';
@@ -34,6 +35,23 @@ final class Sharing() {
 
   final _members = <DeclarationId>{};
   int _times = 0;
+
+  /// What there is to share in [program] after what was [found] in an earlier
+  /// one.
+  static Sharing _after(SharedCode found, Program program) {
+    final result = Sharing()
+      ..keepsRecords = found._keepsRecords
+      .._times = found._times;
+    final all = program.declarations;
+    for (var i = 0; found._keys.isNotEmpty && i < all.length; i++) {
+      final id = DeclarationId(i);
+      if (found._names.contains(all.name(id)) &&
+          found._keys.contains(SharedCode._keyOf(all, id))) {
+        result._members.add(id);
+      }
+    }
+    return result;
+  }
 
   /// Whether the code of anything is the same for all types.
   bool get isAsked => _allTypes || _times > 0;
@@ -120,13 +138,46 @@ final class Sharing() {
 /// The program needs more code than [Sharing] allows and has to be read again.
 final class TooManyShapes() implements Exception;
 
+/// What a [Sharing] decided, in names that hold for the program after it
+/// changed.
+final class SharedCode() {
+  var _keepsRecords = Sharing().keepsRecords;
+  int _times = 0;
+  var _keys = const <String>{};
+
+  /// The names in [_keys]. Few others have to be written.
+  var _names = const <NameId>{};
+
+  static String _keyOf(Declarations all, DeclarationId id) {
+    final owner = all.ownerOf(id);
+    final around = owner.isNone ? '' : all.name(owner);
+    return '${all.libraryOf(id).uri} $around ${all.name(id)} ${all.kind(id)}';
+  }
+
+  void _take(Sharing sharing, Program program) {
+    _keepsRecords = sharing.keepsRecords;
+    _times = sharing._times;
+    _keys = {
+      for (final id in sharing._members) _keyOf(program.declarations, id),
+    };
+    _names = {for (final id in sharing._members) program.declarations.name(id)};
+  }
+}
+
 /// What [read] gives for the elements of [program], which are new ones each time
-/// that it has to share more.
-T readShared<T>(Program program, T Function(Model model) read) {
-  final sharing = Sharing();
+/// that it has to share more. It starts with what is [found] to share, and adds
+/// to that.
+T readShared<T>(
+  Program program,
+  T Function(Model model) read, {
+  SharedCode? found,
+}) {
+  final sharing = found == null ? Sharing() : Sharing._after(found, program);
   while (true) {
     try {
-      return read(Model(program, sharing));
+      final result = read(Model(program, sharing));
+      found?._take(sharing, program);
+      return result;
     } on TooManyShapes {
       // What it decided is in there.
     }

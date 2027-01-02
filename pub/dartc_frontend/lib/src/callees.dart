@@ -6,6 +6,7 @@ extension on LibraryMir {
   /// it can be called. One that is only kept is called through its type later,
   /// so knowing it here would only make copies of the body.
   bool _isCalled(FormalParameterElement p) {
+    if (isSeparate) return false;
     final base = p;
     if (_called[base] case final known?) return known;
     final owner = base.enclosingElement;

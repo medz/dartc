@@ -1,13 +1,13 @@
 part of '../dartc_driver.dart';
 
 extension on _Codegen {
-  _FunctionLabels? get _functionLabels => switch (labels) {
+  _FunctionLabels? get _functionLabels => _labelsOf(symbols.keys);
+
+  /// The names of only the functions [ids].
+  _FunctionLabels? _labelsOf(Iterable<Declaration> ids) => switch (labels) {
     (:final base, :final names) => _FunctionLabels(
       symbols[base],
-      {
-        for (final MapEntry(key: id, value: symbol) in symbols.entries)
-          symbol: names[id] ?? '',
-      },
+      {for (final id in ids) symbols[id]!: names[id] ?? ''},
       switch (linesRoot) {
         final root? => names.map(
           (id, name) => MapEntry(id, name.replaceFirst('($root', '(')),

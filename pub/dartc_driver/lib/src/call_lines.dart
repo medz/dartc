@@ -71,7 +71,8 @@ extension on _FunctionLabels {
         functions.putIfAbsent(at, () => name);
       }
     }
-    final starts = functions.keys.toList()..sort(), first = starts.first;
+    final starts = functions.keys.toList()..sort(),
+        first = starts.firstOrNull ?? 0;
     // Code that several functions share has the lines of each.
     final lines = <int, SourceLine>{};
     for (final (:offset, :line as SourceLine, isNoted: _) in text.lines) {

@@ -62,6 +62,24 @@ final class _CodeWriter() {
     });
   }
 
+  /// All [fragments], and what the lines of their calls share: each only once.
+  List<Object> fragments(
+    List<Fragment> fragments,
+    PackedLine Function(Object line) pack,
+  ) {
+    final lines = <Object, int>{};
+    _all(fragments, (f) {
+      fragment(f);
+      _all(f.lines, (call) {
+        final (shared, number) = pack(call.line);
+        _number(call.offset << 1 | (call.isNoted ? 1 : 0));
+        _number(lines.putIfAbsent(shared, () => lines.length));
+        _signed(number);
+      });
+    });
+    return lines.isEmpty ? const [] : .unmodifiable(lines.keys);
+  }
+
   void _step(FrameStep step) {
     final (kind, numbers) = switch (step) {
       PushStep(:final register) => (0, [register]),
@@ -140,6 +158,23 @@ final class _CodeReader(final Uint8List _bytes) {
       ],
     );
   }
+
+  List<Fragment> fragments(
+    List<Object> lines,
+    Object Function(PackedLine line) open,
+  ) => [
+    for (var i = _number(); i > 0; i--)
+      fragment(Fragment._asNamed)._withLines([
+        for (var i = _number(); i > 0; i--)
+          switch (_number()) {
+            final at => (
+              offset: at >> 1,
+              line: open((lines[_number()], _signed())),
+              isNoted: at.isOdd,
+            ),
+          },
+      ]),
+  ];
 
   FrameStep _step() {
     final end = _number(), kind = _number();

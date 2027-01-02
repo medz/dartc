@@ -5,6 +5,12 @@ import 'package:test/test.dart';
 const _b = BlockId.new, _v = ValueId.new;
 const _callee = Declaration(library: 'test', name: 'callee');
 
+MirFunction _call(SourceLine? line) => MirFunction(_callee, [
+  BasicBlock(_b(0), const [], [
+    (_v(0), StaticCall(_callee, const [], line: line)),
+  ], Return(_v(0))),
+]);
+
 void main() {
   test('a packed function opens as it was', () {
     final forms = PackedForms(), body = _body();
@@ -16,6 +22,14 @@ void main() {
     expect(_text(other.open(forms.operations)), _text(_body(from: 1000)));
     expect(opened.signature, body.signature);
     expect(packed.declaration, body.declaration);
+  });
+
+  test('a packed function with lines is another than one without', () {
+    final forms = PackedForms();
+    final plain = forms.pack(_call(null));
+    final lined = forms.pack(_call(const SourceLine(1)));
+    expect(plain.isSame(lined), isFalse);
+    expect(lined.isSame(plain), isFalse);
   });
 
   test('a packed function opens with what replaces its operations', () {

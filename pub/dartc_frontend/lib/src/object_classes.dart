@@ -48,13 +48,16 @@ final class _Objects(final LibraryMir sources) {
   late final _list = ownClass('_GrowableList');
 
   /// The first tag after those of general values.
-  static const _firstTag = 6;
+  static const firstTag = 6;
 
   /// The tags of the classes of the program, which do not depend on the
   /// libraries it uses. Subclasses follow their superclass, so that a type test
   /// compares few ranges of tags.
   late final Map<InterfaceElement, int> _numbers = () {
-    var tag = _firstTag;
+    final lasting = sources.numbering == null
+        ? null
+        : sources._tags as _LastingTags;
+    var tag = firstTag;
     return {
       for (final e in _inherited([
         for (final library in sources.libraries.own) ...[
@@ -62,12 +65,13 @@ final class _Objects(final LibraryMir sources) {
           ...library.enums,
         ],
       ]))
-        if (e.typeParameters.isEmpty && !_isAbstract(e)) e: tag++,
+        if (e.typeParameters.isEmpty && !_isAbstract(e))
+          e: lasting?.ofClass(e) ?? tag++,
     };
   }();
 
   /// The tag behind [_numbers].
-  int get endTag => _firstTag + _numbers.length;
+  int get endTag => firstTag + _numbers.length;
 
   static bool _isAbstract(InterfaceElement e) =>
       e is MixinElement || e is ClassElement && e.isAbstract;
@@ -99,7 +103,9 @@ final class _Objects(final LibraryMir sources) {
   /// tables by tag of each program have a place for every class that has one.
   _Class plainAt(InterfaceElement e) => _simple[e] ??= _Class(
     e.thisType,
-    _isAbstract(e) ? -1 : _numbers[e] ?? sources._tags.take(_rootOf(e), .plain),
+    _isAbstract(e)
+        ? -1
+        : _numbers[e] ?? sources._tags.take(e, _rootOf(e), .plain),
     this,
   );
 
@@ -134,12 +140,13 @@ final class _Objects(final LibraryMir sources) {
 
   /// Whether only the end tells which classes instances of [type] can have,
   /// since the libraries declare more of them than most programs use.
-  bool isOpen(InterfaceElement type) =>
-      isGeneric(type) ||
-      (_implementations[type]?.any(
-            (e) => sources.libraries.standard.contains(e.library),
-          ) ??
-          false);
+  bool isOpen(InterfaceElement type) => sources.isSeparate
+      ? _closed(type)?.any((e) => e.typeParameters.isNotEmpty) ?? true
+      : isGeneric(type) ||
+            (_implementations[type]?.any(
+                  (e) => sources.libraries.standard.contains(e.library),
+                ) ??
+                false);
 
   /// The classes of the objects that the program makes so far.
   final created = <_Class>{};
@@ -175,13 +182,13 @@ final class _Objects(final LibraryMir sources) {
   /// The classes that an instance of [type] can have, once the whole program
   /// is built.
   List<_Class> within(InterfaceType type) =>
-      sources._ask(() => _within.of(type));
+      sources._ask(() => _within.of(type), .classes, type);
 
   late final _within = _ClassesWithin();
 
   /// The classes whose objects can run the code that a class has for [type].
   List<_Class> _owned(InterfaceType type) =>
-      sources._ask(() => _within.own.of(type));
+      sources._ask(() => _within.own.of(type), .ownClasses, type);
 
   /// The classes of the objects that the types of [kind] tell of.
   Iterable<_Class> typed(_Instances kind) =>
@@ -235,6 +242,55 @@ final class _Objects(final LibraryMir sources) {
   _Instances _declare(InterfaceType type) {
     final nullable = type.isNullable;
     final plain = type.element.instantiate(type.typeArguments);
+    if (!sources.isSeparate) return _declareOfAll(type, plain);
+    final closed = _closed(type.element);
+    if (closed == null || closed.any((e) => e.typeParameters.isNotEmpty)) {
+      return _Instances(const [], types: [plain], nullable: nullable);
+    }
+    return _Instances(
+      [
+        for (final e in closed)
+          if (hasShape(plainAt(e).shape, plain)) plainAt(e),
+      ]..sort((a, b) => a.tag.compareTo(b.tag)),
+      nullable: nullable,
+    );
+  }
+
+  /// The concrete classes under [e] if its own library has them all.
+  List<InterfaceElement>? _closed(InterfaceElement e) =>
+      _closedUnder.putIfAbsent(e, () {
+        if (e is EnumElement) return [e];
+        if (!_isHidden(e)) return null;
+        final found = [if (!_isAbstract(e)) e];
+        for (final c in [
+          ...e.library.classes,
+          ...e.library.enums,
+          ...e.library.mixins,
+        ]) {
+          if (c == e || !c.allSupertypes.any((t) => t.element == e)) continue;
+          if (c is! EnumElement && !_isHidden(c)) return null;
+          if (!_isAbstract(c)) found.add(c);
+        }
+        return found;
+      });
+
+  /// Whether only the library of [e] can have classes right below it. Others
+  /// can name a private one by an alias.
+  bool _isHidden(InterfaceElement e) =>
+      e.isClosed ||
+      e.isPrivate &&
+          !e.library.declarations.whereType<TypeAliasElement>().any(
+            (a) => switch (a.aliasedType) {
+              InterfaceType(:final element) =>
+                element == e && !a.name.startsWith('_'),
+              _ => false,
+            },
+          );
+
+  final _closedUnder = <InterfaceElement, List<InterfaceElement>?>{};
+
+  _Instances _declareOfAll(InterfaceType type, InterfaceType plain) {
+    final nullable = type.isNullable;
     // A lone class is known at once.
     return isGeneric(type.element) ||
             isOpen(type.element) && _implementations[type.element]!.length > 1
@@ -307,7 +363,11 @@ final class _Objects(final LibraryMir sources) {
 
   /// A new tag for [type], which has no objects yet.
   int _tagFor(InterfaceType type) {
-    final tag = sources._tags.take(_familyOf(type), _rowsOf(type));
+    final tag = sources._tags.take(
+      type.objectShape,
+      _familyOf(type),
+      _rowsOf(type),
+    );
     unused.add(tag);
     return tag;
   }
@@ -322,7 +382,7 @@ final class _Objects(final LibraryMir sources) {
 
   _Class at(InterfaceType type) {
     if (type.isDartCoreObject) {
-      return _root ??= _Class(type, sources._tags.take(), this);
+      return _root ??= _Class(type, sources._tags.take('Object'), this);
     }
     if (type.typeArguments.isEmpty) {
       return elements.contains(type.element)

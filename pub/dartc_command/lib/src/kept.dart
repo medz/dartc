@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dartc/compiler.dart' show hostTarget;
 import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
+import 'files.dart';
 import 'options.dart';
 
 /// The program of a command that runs one, which stays in `.dart_tool` around
@@ -60,8 +61,8 @@ final class Kept._(
       return null;
     }
     final made = jsonEncode([
-      ...[version, _stateOf(compiler), compiler, source, real],
-      ...[configuration, _stateOf(configuration)],
+      ...[version, stateOf(compiler), compiler, source, real],
+      ...[configuration, stateOf(configuration)],
       ...[compile.define, compile.enableAsserts, compile.symbols],
       ...[compile.optimize, compile.threads],
     ]);
@@ -86,7 +87,7 @@ final class Kept._(
     return made == _made &&
         files.every((line) {
           final end = line.indexOf(' ', line.indexOf(' ') + 1);
-          return _stateOf(line.substring(end + 1)) == line.substring(0, end);
+          return stateOf(line.substring(end + 1)) == line.substring(0, end);
         });
   }
 
@@ -113,16 +114,10 @@ final class Kept._(
       // One that changed meanwhile may have been read before or after.
       final changed = FileStat.statSync(file).modified;
       if (!changed.isBefore(_start) && !changed.isBefore(got)) return;
-      record.write('\n${_stateOf(file)} $file');
+      record.write('\n${stateOf(file)} $file');
     }
     _record.writeAsStringSync('$record');
   }
 
   void close() => _lock.closeSync();
-
-  /// What changes with the file at [path].
-  static String _stateOf(String path) {
-    final FileStat(:size, :modified) = FileStat.statSync(path);
-    return '$size ${modified.microsecondsSinceEpoch}';
-  }
 }

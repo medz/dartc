@@ -72,8 +72,8 @@ final class StandardLibraries(
   ];
 
   /// What a program can import with `dartc:`, if the files are there. The
-  /// collector is for the compiler itself, which steers its own.
-  static const _own = ['collector', 'ffi', 'memory', 'thread'];
+  /// collector and snapshots are for the compiler itself.
+  static const _own = ['collector', 'ffi', 'memory', 'snapshot', 'thread'];
 
   /// The libraries that no release has yet, and what only they use.
   static const unreleased = {

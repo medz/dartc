@@ -205,6 +205,7 @@ extension on _Builder {
   /// Whether enough kinds of record reach [p] to pay for shared code.
   /// Earlier callers must make the same decision as later ones.
   bool _sharedRecords(FormalParameterElement p, _Record kind) {
+    if (sources.isSeparate) return true;
     final (:kinds, :users) = sources._recordArguments[p] ??= (
       kinds: <_Record>{},
       users: <_Unit>{},
@@ -428,7 +429,7 @@ extension on _Builder {
   _Typed _call(ExecutableElement target, Node node, List<DartType> types) {
     if (target.library.isDartCore) {
       switch (target.name) {
-        case 'print' when !sources._redirectsPrint:
+        case 'print' when !sources.isSeparate && !sources._redirectsPrint:
           _prints = true;
           return _print(source.values(node).single);
         case 'identical':
@@ -494,14 +495,21 @@ extension on _Builder {
 
   /// Calls [target] with one value for each of its parameters.
   _Typed _staticCall(_Routine target, List<_Typed> args) {
-    if (_unknownAmong(target.types) case final v?
-        when !model.sharing.canShare(target.element)) {
-      return _perType(v, target.types, target.returnType, (types) {
-        final own = target.of(types);
-        return _staticCall(own, _argumentsFor(own, args));
-      });
+    if (_unknownAmong(target.types) != null &&
+        !model.sharing.canShare(target.element)) {
+      return _perTypeOf(
+        '${declarationOf(target.element)}',
+        target.types,
+        target.returnType,
+        args,
+        (f, args, types) {
+          final own = target.of(types);
+          return f._staticCall(own, f._argumentsFor(own, args));
+        },
+      );
     }
     _connect(target.element);
+    if (sources.isSeparate) args = _asLimited(target, args);
     final result = sources._resultOf(target.canonical);
     final id = request(target, [for (final a in args) a.kind]);
     final words = _hiddenFor(sources._instances[id]!, target.types);

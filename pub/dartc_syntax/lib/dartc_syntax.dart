@@ -5,6 +5,7 @@ export 'src/failure.dart';
 export 'src/kind.dart';
 export 'src/modifiers.dart';
 export 'src/names.dart';
+export 'src/outline.dart';
 export 'src/parser.dart';
 export 'src/parts.dart';
 export 'src/positions.dart';

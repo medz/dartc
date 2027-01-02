@@ -20,16 +20,12 @@ final class PackedForms({
   final _previous = <int, int>{};
 
   this {
-    known.forEach(_placeOf);
+    known.forEach(placeOf);
   }
 
   /// The place of an operation that does all that [op] does.
-  int _placeOf(MirOp op) {
-    final key = switch (op) {
-      StaticCall(:final target) => target,
-      FieldAccess(:final field, :final size) => size << 32 ^ field,
-      _ => null,
-    };
+  int placeOf(MirOp op) {
+    final key = _keyOf(op);
     if (key == null) return _places[_whole(op)] ??= _add(op);
     final first = _latest[key];
     for (var at = first; at != null; at = _previous[at]) {
@@ -68,6 +64,27 @@ final class PackedForms({
     return operations.length - 1;
   }
 
+  /// Takes out all but the first [length] operations.
+  void shorten(int length) {
+    for (var place = operations.length - 1; place >= length; place--) {
+      final op = operations.removeLast();
+      final key = _keyOf(op);
+      if (key == null) {
+        _places.remove(_whole(op));
+      } else if (_previous.remove(place) case final before?) {
+        _latest[key] = before;
+      } else {
+        _latest.remove(key);
+      }
+    }
+  }
+
+  static Object? _keyOf(MirOp op) => switch (op) {
+    StaticCall(:final target) => target,
+    FieldAccess(:final field, :final size) => size << 32 ^ field,
+    _ => null,
+  };
+
   /// Has [change] for each operation in its place. No function is packed later.
   /// A [FunctionOp] stays one and nothing else becomes one, since the lines of a
   /// function are in the order of those.
@@ -85,6 +102,13 @@ final class PackedForms({
     Invoke(:final form, :final arguments) => (form, arguments.length),
     ConstantReference(:final form, :final text) => (form, text),
     ClassTag(:final usual) => (ClassTag, usual),
+    Activate(:final target, :final classTag, :final arguments) => (
+      Activate,
+      target,
+      classTag,
+      arguments.length,
+    ),
+    Suspend(:final toOne) => (Suspend, toOne),
     IntLiteral(:final value) => op.runtimeType == IntLiteral ? value : op,
     _ => op.form,
   };
@@ -114,6 +138,14 @@ final class PackedFunction._(
   /// The line of each [FunctionOp], or null, up to the last that has one.
   final List<SourceLine?> _lines,
 ) {
+  /// Whether it is the same as [other] of the same [PackedForms].
+  bool isSame(PackedFunction other) =>
+      signature == other.signature &&
+      _bytes.length == other._bytes.length &&
+      _lines.length == other._lines.length &&
+      sameValues(_bytes, other._bytes) &&
+      sameValues(_lines, other._lines);
+
   /// About how much there is to do for it.
   int get size => _bytes.length;
 
@@ -162,7 +194,7 @@ final class _Packing(final PackedForms _forms) {
     _values(block.parameters);
     _number(block.definitions.length);
     for (final (id, op) in block.definitions) {
-      _number(_forms._placeOf(op));
+      _number(_forms.placeOf(op));
       _value(id);
       _values(op.inputs);
     }

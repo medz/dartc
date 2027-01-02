@@ -420,8 +420,13 @@ extension on _Builder {
   ValueId _isOneOf(_Typed value, DartType type, List<_Class> classes) {
     final tags = _tags;
     bool fits(DartType source) => model.isSubtypeOf(source, type);
+    // No function has a type that a class declares.
     final functions = [
-      for (final t in closures.within(type)) (t.tag, _typeOfTarget(t)),
+      if (type is! InterfaceType ||
+          type.isDartCoreFunction ||
+          type.isDartCoreObject ||
+          type.isDartAsyncFutureOr)
+        for (final t in closures.within(type)) (t.tag, _typeOfTarget(t)),
     ];
     final answer = _instanceAnswers(type);
     final answers = [for (final c in classes) (c.tag, answer(c))];
@@ -464,9 +469,11 @@ extension on _Builder {
         () => all.ranges(
           own,
           (tag) => _Tags.isFunction(tag)
-              ? !opened.containsKey(tag)
+              ? !opened.containsKey(tag) &&
+                    !sources._known.contains('opened $tag')
               : unused.contains(tag),
         ),
+        .classes,
       ),
     );
     ValueId known() => accepted.isEmpty ? _literal(0) : isAmong(accepted);

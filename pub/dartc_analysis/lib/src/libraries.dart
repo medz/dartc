@@ -118,14 +118,38 @@ final class Library(final Uri uri, {required final bool isSystem}) {
 /// The libraries of a program, in the order of their names.
 typedef Libraries = ({List<Library> all, Library core, Library root});
 
-/// Reads all libraries that the one at [root] needs.
+/// What another reading of a program needs of this one: a source that is the
+/// same then has the same tree. Both skip the same bodies.
+final class Reading() {
+  final names = Names();
+
+  /// Each with the version that it was parsed for, which the source can
+  /// override.
+  final trees = <Uri, (Tree, Node, LanguageVersion)>{};
+
+  /// The sources that the last program asked for, also those that are missing.
+  final asked = <Uri>{};
+
+  /// Drops the trees of all but those.
+  void forgetOthers() => trees.removeWhere((uri, _) => !asked.contains(uri));
+}
+
+/// Reads all libraries that the one at [root] needs. What is in [reading], which
+/// has the same [names], is not parsed again, and the rest comes there.
 Libraries readLibraries(
   Sources sources,
   Names names,
   Uri root, {
+  Reading? reading,
   bool Function(Uri source)? skipsBodies,
 }) {
-  final reader = _LibraryReader(sources, names, skipsBodies ?? (_) => false);
+  reading?.asked.clear();
+  final reader = _LibraryReader(
+    sources,
+    names,
+    reading,
+    skipsBodies ?? (_) => false,
+  );
   final core = reader.library(sources.core);
   final first = reader.library(root);
   reader.readAll(core);
@@ -146,6 +170,7 @@ Libraries readLibraries(
 final class _LibraryReader(
   final Sources _sources,
   final Names _names,
+  final Reading? _reading,
   final bool Function(Uri source) _skipsBodies,
 ) {
   /// The parts of all libraries, each of which is in only one.
@@ -189,6 +214,7 @@ final class _LibraryReader(
     (SourceFile, Node)? from, {
     SourceFile? parent,
   }) {
+    _reading?.asked.add(uri);
     final source = _sources.read(uri);
     if (source == null) {
       if (from case (final file, final node)) {
@@ -197,23 +223,37 @@ final class _LibraryReader(
       }
       throw ProgramFailure(uri, 0, 'no such file');
     }
+    final version = _sources.versionOf(uri);
     try {
-      final unit = _parser.parse(
-        _tree,
-        source,
-        version: _sources.versionOf(uri),
-        skipsBodies: _skipsBodies(uri),
-      );
-      return SourceFile(
-        uri,
-        Tree.of(_tree),
-        unit,
-        library: library,
-        parent: parent,
-      );
+      final known = _reading?.trees[uri];
+      final Tree tree;
+      final Node unit;
+      if (known != null &&
+          known.$3 == version &&
+          _isSame(known.$1.source, source)) {
+        (tree, unit, _) = known;
+      } else {
+        unit = _parser.parse(
+          _tree,
+          source,
+          version: version,
+          skipsBodies: _skipsBodies(uri),
+        );
+        tree = Tree.of(_tree);
+        _reading?.trees[uri] = (tree, unit, version);
+      }
+      return SourceFile(uri, tree, unit, library: library, parent: parent);
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);
     }
+  }
+
+  static bool _isSame(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   void _readDirectives(SourceFile file) {

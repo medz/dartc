@@ -163,6 +163,20 @@ project does not have runs too, in its latest version or in that of
 `dartc sass@1.97.0`, and the project stays as it is. dartc keeps what it compiled
 in `.dart_tool`, so the next run starts at once until something changes.
 
+With `dartc run --watch`, a program runs again each time that its source changes:
+
+```sh
+dartc run --watch bin/server.dart
+```
+
+dartc stays there and compiles only what changed. On Linux x64 that takes less than a
+second for most programs, and what it needs for that stays in its cache, so the next
+`dartc run --watch` starts from there too. On other systems it links the whole
+program again, which takes longer. The program is slower than one that `dartc build`
+makes.
+The old program ends once the new one is ready. Where the source has an error, dartc
+tells it and the old one goes on. All state of a program is lost when it ends.
+
 Ctrl-C reaches the program that runs. dartc waits until it has ended. What it built
 outside a project is deleted then.
 
@@ -580,6 +594,7 @@ command line has one.
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--no-optimize` | Compile in less time to a slower program. |
+| `--watch` | With `dartc run`, run the program again each time that its source changes. Only what changed is compiled again, and to a slower program. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
 | `-S <path>` | Write the files and lines of calls to this file, and have stack traces tell [where each call is](#lines-of-a-built-program). Also `--save-debugging-info`. |
 | `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program and its garbage collections, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |

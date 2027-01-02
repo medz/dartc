@@ -13,6 +13,10 @@ import 'types.dart';
 final class Model(final Program program, [Sharing? sharing]) {
   final Sharing sharing = sharing ?? Sharing();
 
+  /// What tells a class from the one that had its name before it changed, by the
+  /// library and that name.
+  var versions = const <String, String>{};
+
   Types get types => program.types;
   Declarations get declarations => program.declarations;
   Headers get headers => program.headers;
