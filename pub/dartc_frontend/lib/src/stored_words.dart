@@ -20,7 +20,7 @@ final class _Recipe(
   /// The name of [e], or its place among the extensions of its library.
   static String ownerName(InstanceElement e) => e is ExtensionElement
       ? 'extension ${e.library.extensions.indexOf(e)}'
-      : e.name ?? '';
+      : e.name;
 
   /// How to find [routine], or null if it takes more than this has.
   static _Recipe? of(_Routine routine) {
@@ -32,7 +32,7 @@ final class _Recipe(
     }
     List<String> words(DartType type) => (_TypeWriter(model)..add(type)).words;
     return _Recipe(
-      '${root.library!.uri}',
+      '${root.library.uri}',
       switch (root.enclosingElement) {
         final InstanceElement owner => ownerName(owner),
         _ => '',

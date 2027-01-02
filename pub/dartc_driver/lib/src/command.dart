@@ -113,7 +113,7 @@ extension on _Codegen {
     final bindings = _bindingLayout(bodies.values);
     final thread = _callbackThread(
       hasCLibrary: _needsCLibrary(
-        {for (final body in bodies.values) ...body.callees},
+        _calledBy(bodies.values),
         demands,
         isCommand: true,
       ),
@@ -164,8 +164,8 @@ extension on _Codegen {
   };
 
   /// The program that starts with [root] and has all of this [code]. Those in the
-  /// [heap] are only in frames unless it [usesHeap]. It is linked [quickly] if it
-  /// soon gives way to the next one.
+  /// [heap] are only in frames unless it [usesHeap]. With [onLinked] it soon gives
+  /// way to the next one, so it is there quickly.
   Future<CommandImage> _image(
     Declaration root,
     _CompiledCode code, {
@@ -185,12 +185,11 @@ extension on _Codegen {
     required String identifier,
     required bool namesFunctions,
     required bool collectsAlways,
-    bool quickly = false,
+    LinkedOutput? onLinked,
   }) async {
     final _RuntimeUse use = thread == .linuxHost ? .hostedCommand : .command;
     final split = _split(features), labels = _functionLabels;
     final own = await _runtimeFor(use, code, heap, isolates, watches: watches);
-    _mark('  runtime');
     final (object, main) = _commandObject(
       target,
       code,
@@ -211,12 +210,10 @@ extension on _Codegen {
       collectsAlways: collectsAlways,
       tracers: _tracers,
       runtime: own,
-      quickly: quickly,
+      quickly: onLinked != null,
     );
-    _mark('  tables and constants');
     final (closed, entry) = _started(object, target, main, arguments, thread);
-    _mark('  services');
-    final image = linkNativeExecutable(
+    return linkNativeExecutable(
       _foreignCode?.joinedTo(closed) ?? closed,
       target,
       entry: entry,
@@ -226,9 +223,8 @@ extension on _Codegen {
       assets: demands,
       modules: split?.files,
       debugFile: labels?.fileFor(target),
+      onLinked: onLinked,
     );
-    _mark('  relocations');
-    return image;
   }
 }
 

@@ -59,7 +59,7 @@ final class _Instances(
   @override
   late final String key = [
     [
-      if (classes.isNotEmpty) '@$_tags',
+      if (classes.firstOrNull case final c?) '${c.element.name}@$_tags',
       for (final t in types) '*${t.key}',
     ].join('|'),
     if (isOwn) '=',
@@ -288,6 +288,9 @@ final class _Class(
   final _Objects objects,
 ) extends _Reified {
   @override
+  bool get holdsAll => objects.sources.isSeparate;
+
+  @override
   List<DartType> get arguments => type.typeArguments;
 
   @override
@@ -372,7 +375,8 @@ final class _Class(
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
       for (final (f, kind) in fields) {
-        final content = !_outline && kind is! _Late && _canBeNull(kind)
+        final content =
+            !objects.sources.isSeparate && kind is! _Late && _canBeNull(kind)
             ? objects.contents[f] ??= _Content()
             : null;
         result[_FieldOf(f, nth)] = _Field(

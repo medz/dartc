@@ -207,9 +207,7 @@ _ProgramImage _assembleProgram(
   Map<String, String> hosts = const {},
   bool quickly = false,
 }) {
-  final space =
-      split?.space ??
-      (quickly ? FeatureSpace(_roomSymbol, stride: _room, count: 1) : null);
+  final space = split?.space ?? (quickly ? _roomSpace : null);
   final fragments = code.fragments, isa = isaOf(target);
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
@@ -228,9 +226,7 @@ _ProgramImage _assembleProgram(
   final used = _requested(isa, all, code.imports, hosts);
   _addRuntime(code, runtime, used, symbolOf, hosts);
   final uses = quickly ? FrameUses.all() : _frameUses(all);
-  final unwinding = _throws(all)
-      ? _unwindTable(target, anchor, all, isLarge: quickly)
-      : null;
+  final unwinding = _unwindingOf(target, anchor, all, isLarge: quickly);
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
   _addServices(code, runtime, symbolOf, unwinding, [
     ..._throwServices(unwinding, space, fragments).map(compiled),
@@ -250,14 +246,7 @@ _ProgramImage _assembleProgram(
   ], shares: tracers != null);
   fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
-  if (quickly) {
-    fragments.add(
-      Fragment.assembled(
-        _roomSymbol,
-        TextSection(Uint8List(_room), const {}, const []),
-      ),
-    );
-  }
+  if (quickly) fragments.add(_roomCode);
   final wrapper = _startup(target, entry, fragments);
   final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(
@@ -282,6 +271,14 @@ _ProgramImage _assembleProgram(
     ),
   );
 }
+
+/// The table for the throws of a program, if it has any.
+UnwindTable? _unwindingOf(
+  Target target,
+  String anchor,
+  Iterable<Fragment> all, {
+  required bool isLarge,
+}) => _throws(all) ? _unwindTable(target, anchor, all, isLarge: isLarge) : null;
 
 /// The data that the code of a program reads, once its [text] is placed.
 Map<String, Uint8List> _programData(

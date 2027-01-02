@@ -1,0 +1,123 @@
+part of '../dartc_frontend.dart';
+
+/// What is different in a program that is built again.
+final class _Changes(
+  /// The libraries whose functions are translated again.
+  final Set<String> touched,
+
+  /// The names of members of classes whose declarations look different from
+  /// outside. What chooses among classes goes by them.
+  final Set<String> names,
+
+  /// All declarations that do, each with its library and class.
+  final Set<String> members,
+
+  /// The classes whose objects are others now, each with its library.
+  final Set<String> classes,
+);
+
+/// Tells that only the whole program answers what a function asks, and [why].
+final class NeedsWhole(final String why) implements Exception;
+
+extension on LibraryMir {
+  Map<String, List<Tree>> get _trees => {
+    for (final l in [...libraries.own, ...libraries.standard])
+      '${l.uri}': [for (final f in l.file.files) f.tree],
+  };
+
+  /// What changed since [old].
+  _Changes _changesSince(_Stored old) {
+    final now = _trees;
+    final touched = <String>{}, names = <String>{}, members = <String>{};
+    final classes = <String>{};
+    var isSeen = old.trees.keys.any((uri) => !now.containsKey(uri));
+    now.forEach((uri, trees) {
+      final before = old.trees[uri];
+      if (before == null || before.length != trees.length) {
+        isSeen = true;
+        touched.add(uri);
+        return;
+      }
+      for (final (i, tree) in trees.indexed) {
+        if (identical(tree, before[i])) continue;
+        touched.add(uri);
+        final a = outlineOf(before[i].source), b = outlineOf(tree.source);
+        for (final key in {...a.keys, ...b.keys}) {
+          if (a[key] == b[key]) continue;
+          isSeen = true;
+          _noteOutline(uri, key, a[key], b[key], names, members, classes);
+        }
+      }
+    });
+    if (isSeen) _addUsers(touched);
+    return _Changes(touched, names, members, _newVersions(classes));
+  }
+
+  /// Takes note of what [key] in the library [uri] says: [was] before, [now]
+  /// this time, and null where it is not there.
+  void _noteOutline(
+    String uri,
+    String key,
+    String? was,
+    String? now,
+    Set<String> names,
+    Set<String> members,
+    Set<String> classes,
+  ) {
+    if (key.endsWith('{') && !key.contains(' ')) {
+      if (was != null) classes.add('$uri ${key.substring(0, key.length - 1)}');
+      return;
+    }
+    final shown = was ?? now!;
+    final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
+    if (key.startsWith('v ') &&
+        owner.isNotEmpty &&
+        !shown.startsWith('static ') &&
+        !shown.startsWith('const ')) {
+      classes.add('$uri $owner');
+    }
+    final name = key.split('.').last.replaceAll('=', '');
+    if (owner.isNotEmpty) names.add(name.startsWith('_') ? '$uri $name' : name);
+    if (was != null) members.add('$uri $owner.$name');
+  }
+
+  /// Adds the libraries of the program that can see one of [touched].
+  void _addUsers(Set<String> touched) {
+    final users = <Library, List<Library>>{};
+    for (final l in libraries.own) {
+      for (final i in [...l.file.imports, ...l.file.exports]) {
+        (users[i.library] ??= []).add(l.file);
+      }
+    }
+    final next = [
+      for (final l in libraries.own)
+        if (touched.contains('${l.uri}')) l.file,
+    ];
+    while (next.isNotEmpty) {
+      for (final user in users[next.removeLast()] ?? const <Library>[]) {
+        if (touched.add('${user.uri}')) next.add(user);
+      }
+    }
+  }
+
+  /// Takes all of [changed] and the classes below them for new ones.
+  Set<String> _newVersions(Set<String> changed) {
+    if (changed.isEmpty) return const {};
+    String nameOf(InterfaceElement e) => '${e.library.uri} ${e.name}';
+    final found = {
+      for (final l in libraries.own)
+        for (final e in l.declarations)
+          if (e is InterfaceElement &&
+              (changed.contains(nameOf(e)) ||
+                  e.allSupertypes.any(
+                    (t) => changed.contains(nameOf(t.element)),
+                  )))
+            nameOf(e),
+    };
+    final versions = numbering!._versions;
+    for (final name in found) {
+      versions[name] = '#${int.parse(versions[name]?.substring(1) ?? '0') + 1}';
+    }
+    return {...found, ...changed};
+  }
+}

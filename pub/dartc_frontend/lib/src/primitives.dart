@@ -462,7 +462,8 @@ extension on _Builder {
     sources._features == null &&
             (sources.numbering == null ||
                 part != featureSpace && part != featureTable)
-        ? _literal(0) : _define(FunctionReference(part)),
+        ? _literal(0)
+        : _define(FunctionReference(part)),
   );
 
   _Typed _systemPrimitive(String name, List<_Typed> args) {

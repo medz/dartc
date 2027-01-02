@@ -70,3 +70,7 @@ extension on _Codegen {
     return true;
   }
 }
+
+Set<Declaration> _calledBy(Iterable<MirFunction> bodies) => {
+  for (final body in bodies) ...body.callees,
+};

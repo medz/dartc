@@ -3,7 +3,6 @@
 library;
 
 import 'dart:collection';
-import 'dart:io' show File, Platform, exit, stderr;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
@@ -56,7 +55,6 @@ part 'src/storages.dart';
 part 'src/tables.dart';
 part 'src/tags.dart';
 part 'src/numbering.dart';
-part 'src/dump.dart';
 part 'src/text.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
@@ -77,6 +75,7 @@ part 'src/callees.dart';
 part 'src/foreign.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
+part 'src/captures.dart';
 part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/open_calls.dart';
@@ -108,45 +107,12 @@ part 'src/suspensions.dart';
 part 'src/switches.dart';
 part 'src/cascades.dart';
 part 'src/asserts.dart';
-part 'src/outlines.dart';
+part 'src/changes.dart';
+part 'src/declared.dart';
+part 'src/partial.dart';
 part 'src/recalling.dart';
+part 'src/stored.dart';
 part 'src/stored_words.dart';
-
-/// The declaration that MIR calls [element] by.
-Declaration declarationOf(ExecutableElement element) {
-  if (element is LocalFunctionElement) {
-    final owner = element.owner;
-    final parent = declarationOf(
-      owner is PropertyInducingElement
-          ? owner.getter
-          : owner as ExecutableElement,
-    );
-    return Declaration(
-      library: parent.library,
-      name: '${parent.name}.closure@${element.nth}',
-    );
-  }
-  final member = switch (element) {
-    ConstructorElement() when element.name != 'new' =>
-      'new:${element.displayName}',
-    GetterElement() => 'get:${element.displayName}',
-    SetterElement() => 'set:${element.displayName}',
-    _ => element.displayName,
-  };
-  return Declaration(
-    library: '${element.library.uri}',
-    name: switch (element.enclosingElement) {
-      final InterfaceElement owner when element is! ConstructorElement =>
-        '${owner.name}.$member',
-      ExtensionElement(:final library) && final owner =>
-        'extension${library.extensions.indexOf(owner)}.$member',
-      _ => member,
-    },
-  );
-}
-
-bool _hasReceiver(ExecutableElement e) =>
-    e.enclosingElement is InstanceElement && !e.isStatic;
 
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
@@ -178,10 +144,10 @@ final class LibraryMir(
   /// How errors name the place at an offset of a source.
   required final Position Function(SourceFile source, int offset) positionAt,
 }) {
-  this {
-    _outline = !isRuntime && !_full;
-    _clock.start();
-  }
+  /// Whether the code of each function follows only from what the declarations
+  /// that it uses look like from outside. So it can stay when other code
+  /// changes, and does not make the most of this program.
+  bool get isSeparate => numbering != null;
 
   final _DeferredParts? _features = splits
       ? _DeferredParts(entry!.library)
@@ -242,37 +208,7 @@ final class LibraryMir(
   MirProgram command() {
     if (numbering case final numbering?) model.versions = numbering._versions;
     if (numbering case Numbering(_goesOn: true, _stored: final old?)) {
-      try {
-        final changes = _changesSince(old);
-        final result = _partly(start!, old, changes);
-        numbering!._nextStored = _Stored(
-          LibraryMirStored._treesOf(libraries),
-          {...old.world, ..._worldOf()},
-          result.facts,
-          old.idle,
-          [
-            ...old.classes,
-            for (final c in _objects.created)
-              (_TypeWriter(model)..add(c.shape)).words,
-          ],
-          {...old.recipes, ..._recipes()},
-          _joinedQuestions(old),
-          _generalOf(),
-          _targetsStored(old.targets),
-          _boxesStored(),
-          _showsStored(),
-          _madeStored(),
-          _shapes,
-          _reachedStored(old.reached),
-        );
-        return result;
-      } on NeedsWhole catch (problem) {
-        stderr.writeln('WHOLE ${problem.why}');
-        numbering!
-          ..reset()
-          .._goesOn = false;
-        rethrow;
-      }
+      return _after(old);
     }
     final main = _Routine(entry!, const []);
     if (_commandSignature(entry!)) {
@@ -281,15 +217,6 @@ final class LibraryMir(
     _deferred[start!] = _startOf(main);
     return _reachable({start!});
   }
-
-  _Deferred _startOf(_Routine main) => _Deferred(
-    start!,
-    main,
-    _Demand(const []),
-    [if (entry!.formalParameters.any((p) => p.isPositional)) _Value.arguments],
-    _Value.nullValue,
-    (f, given) => f._callMain(given),
-  );
 
   /// What the C entries of a library, [exports], reach.
   MirProgram library(Set<ExecutableElement> exports) {
@@ -401,13 +328,6 @@ final class LibraryMir(
       _idle.clear();
       _classesSeen = 0;
       _reach(roots, reached, exports);
-      if (_only != null) {
-        stderr.writeln(
-          'ONLY ${_clock.elapsedMicroseconds} us ${reached.length}',
-        );
-        if (_dumpPath == null) exit(0);
-        _Dump(this).write();
-      }
       if (_renew(reached, exports)) continue;
       if (exports.isNotEmpty && _entersMore(roots, exports)) continue;
       _finishConstants();
@@ -421,22 +341,7 @@ final class LibraryMir(
       if (numbering == null && !_objects.knowsAll(_packs.operations)) {
         throw StateError('An object has a class without members.');
       }
-      if (_dumpPath != null) _Dump(this).write();
-      if (Platform.environment['DARTC_PARTS'] != null) {
-        stderr.writeln(
-          'PARTS late $_lateCount ${_lateTime ~/ 1000} ms, system '
-          '$_systemCount ${_systemTime ~/ 1000} ms, rest $_bodyCount '
-          '${_bodyTime ~/ 1000} ms, all ${_clock.elapsedMilliseconds} ms, '
-          'left ${bodies.length}',
-        );
-      }
-      final idle = {
-        for (final i in _instances.values)
-          if (i.waits) i.id,
-      };
-      final recipes = numbering == null ? null : _recipes();
-      final world = numbering == null ? null : _worldOf();
-      final questions = numbering == null ? null : _questions(reached);
+      final stored = numbering == null ? null : _store(reached);
       // Whoever gets them decides how long they last.
       _instances.clear();
       _copies.clear();
@@ -445,27 +350,10 @@ final class LibraryMir(
       _settleTags();
       if (numbering case final numbering?) {
         final known = numbering._settle(this, bodies);
-        numbering.isWhole = true;
         final facts = _facts(known, exports);
-        numbering._nextStored = _Stored(
-          LibraryMirStored._treesOf(libraries),
-          world!,
-          facts,
-          idle,
-          [
-            for (final c in _objects.created)
-              (_TypeWriter(model)..add(c.shape)).words,
-          ],
-          recipes!,
-          questions!,
-          _generalOf(),
-          _targetsStored(),
-          _boxesStored(),
-          _showsStored(),
-          _madeStored(),
-          _shapes,
-          _reachedStored(),
-        );
+        numbering
+          ..isWhole = true
+          .._nextStored = (stored!..facts = facts);
         _constants.leave();
         return MirProgram(facts, numbering._settled, known);
       }
@@ -489,10 +377,6 @@ final class LibraryMir(
     Set<ExecutableElement> exports,
   ) {
     final next = Queue.of(roots), deferred = <_Deferred>[];
-    if (_only != null) {
-      next.clear();
-      next.addAll(_allOf(_only!));
-    }
     while (true) {
       if (next.isEmpty) {
         // Only a new class can be the receiver of more.
@@ -503,17 +387,9 @@ final class LibraryMir(
           next.addAll(entered);
           continue;
         }
-        if (_only != null) {
-          next.addAll(_closuresOf(_only!));
-          if (next.isEmpty) return;
-          continue;
-        }
         if (deferred.isEmpty) return;
         for (final call in deferred) {
-          final at = _clock.elapsedMicroseconds;
           call.body = _packed(_complete(call));
-          _lateTime += _clock.elapsedMicroseconds - at;
-          _lateCount++;
           next.addAll(call.body?.callees ?? const []);
         }
         deferred.clear();
@@ -528,22 +404,9 @@ final class LibraryMir(
           continue;
         }
         instance.waits = false;
-        if (_only != null && id.library != _only) {
-          _external.add(id);
-          continue;
-        }
         _refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
-        final at = _clock.elapsedMicroseconds;
         instance.body = _packed(_build(instance, isExported));
-        final took = _clock.elapsedMicroseconds - at;
-        if (id.library.startsWith('dart:')) {
-          _systemTime += took;
-          _systemCount++;
-        } else {
-          _bodyTime += took;
-          _bodyCount++;
-        }
         next.addAll(_widenedAmong(reached));
       } else if (!isNew) {
         continue;

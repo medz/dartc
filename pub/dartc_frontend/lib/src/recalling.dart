@@ -35,7 +35,7 @@ enum _About() {
   /// Whether some code does what the name tells.
   flag,
 
-  /// What [LibraryMirStored._know] takes from the last program.
+  /// What `_know` takes from the last program.
   known,
 }
 
@@ -132,13 +132,7 @@ final class _Recall(
     if (found.tag != tag) {
       // Another function has its place in the source.
       if (canBeGone) return null;
-      final names = {
-        for (final e in (sources._tags as _LastingTags)._named.entries)
-          e.value: e.key,
-      };
-      throw NeedsWhole(
-        'another function for ${recipe.name}: ${names[tag]} now ${names[found.tag]}',
-      );
+      throw NeedsWhole('another function for ${recipe.name}');
     }
     if (stored.isOpened) closures.open(found);
     return found;
@@ -271,9 +265,7 @@ extension on LibraryMir {
   _Target? _storedTarget(int tag) => _recall?.target(tag);
 
   /// The function objects of this program and of the [old] one.
-  Map<int, _StoredTarget> _targetsStored([
-    Map<int, _StoredTarget> old = const {},
-  ]) {
+  Map<int, _StoredTarget> _targetsStored(Map<int, _StoredTarget> old) {
     List<String>? words(DartType type) {
       final result = (_TypeWriter(model)..add(type)).words;
       return result.any((w) => w.startsWith('unknown')) ? null : result;
@@ -322,26 +314,25 @@ extension on LibraryMir {
       (id, (_TypeWriter(model)..add(_constantType(value))).words),
   ];
 
-  Map<String, _StoredReached> _reachedStored([
-    Map<String, _StoredReached> old = const {},
-  ]) => {
-    ...old,
-    for (final MapEntry(key: v, :value) in _reached.entries)
-      if (_nameOf(v) case final name)
-        name: (
-          types: [
-            for (final t in value.types) (_TypeWriter(model)..add(t)).words,
-          ],
-          readers: {
-            ...?old[name]?.readers,
-            for (final r in value.readers)
-              switch (r) {
-                _Instance(:final id) || _Deferred(:final id) => id,
-                _ => throw StateError('$r'),
-              },
-          }.toList(),
-        ),
-  };
+  Map<String, _StoredReached> _reachedStored(Map<String, _StoredReached> old) =>
+      {
+        ...old,
+        for (final MapEntry(key: v, :value) in _reached.entries)
+          if (_nameOf(v) case final name)
+            name: (
+              types: [
+                for (final t in value.types) (_TypeWriter(model)..add(t)).words,
+              ],
+              readers: {
+                ...?old[name]?.readers,
+                for (final r in value.readers)
+                  switch (r) {
+                    _Instance(:final id) || _Deferred(:final id) => id,
+                    _ => throw StateError('$r'),
+                  },
+              }.toList(),
+            ),
+      };
 
   List<List<String>> _showsStored() => [
     ...?_unread?.shows,

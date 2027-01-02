@@ -15,6 +15,7 @@ ByteImage linkLinuxCommand(
   required bool namesFunctions,
   bool hasThreadWord = false,
   OverlayOutput? overlays,
+  LinkedOutput? onLinked,
 }) {
   final init = _Entry(code, main, hasThreadWord: hasThreadWord);
   final image = code
@@ -30,14 +31,15 @@ ByteImage linkLinuxCommand(
     initialization: init.hosted ? null : init,
     namesFunctions: namesFunctions,
     threadBytes: hasThreadWord ? 8 : 0,
+    isPlain: onLinked != null,
   );
-  lastImage = keepsPlaces && machine == ElfMachine.x64
-      ? (
-          object: image,
-          addresses: result.addresses,
-          places: result._linkedPlaces,
-        )
-      : null;
+  if (machine == ElfMachine.x64) {
+    onLinked?.call((
+      object: image,
+      addresses: result.addresses,
+      places: result._linkedPlaces,
+    ));
+  }
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();
 }

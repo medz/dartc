@@ -131,12 +131,6 @@ final class _Loader(
   final Earlier _earlier,
 ) {
   Program load() {
-    final watch = Stopwatch()..start();
-    void told(String part) {
-      if (Platform.environment['DARTC_PARTS'] == null) return;
-      stderr.writeln('  LOAD ${watch.elapsedMilliseconds} ms  $part');
-      watch.reset();
-    }
     try {
       final tables = analysis.Program(
         _disk,
@@ -145,13 +139,10 @@ final class _Loader(
         reading: _earlier._reading,
       );
       final libraries = _closure([tables.libraries.root]);
-      told('read');
       _earlier._reading.forgetOthers();
       // Names that several libraries give are found out here.
       tables.scopes;
-      told('scopes');
       final problems = _problemsIn(tables, libraries);
-      told('checked');
       if (problems.isNotEmpty) throw CompileFailure(problems);
       return Program._(tables, List.unmodifiableOf(libraries), _disk);
     } on analysis.ProgramFailure catch (failure) {
@@ -180,9 +171,7 @@ final class _Loader(
       final isSame =
           old != null &&
           old.length == own.length &&
-          [for (final (i, t) in own.indexed) identical(t, old[i])].every(
-            (same) => same,
-          );
+          own.indexed.every((t) => identical(t.$2, old[t.$1]));
       if (isSame && clean.contains(library.uri)) continue;
       unsure.add(library);
       if (!isSame && !_looksSame(old, own)) next.add(library);
@@ -197,7 +186,8 @@ final class _Loader(
     }
     final seen = {...next};
     while (next.isNotEmpty) {
-      for (final user in users[next.removeLast()] ?? const <analysis.Library>[]) {
+      for (final user
+          in users[next.removeLast()] ?? const <analysis.Library>[]) {
         if (!seen.add(user)) continue;
         unsure.add(user);
         next.add(user);

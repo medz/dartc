@@ -42,15 +42,11 @@ base class _Tags(var int _free) {
   int take(Object name, [Object? family, _Tagged tagged = .generic]) {
     assert(_starts.isEmpty);
     assert(_families.length < _Tagged.map.firstRow - 1);
-    if (family == null) {
-      _tagNames[_free] = _wordsOf(name);
-      return _free++;
-    }
+    if (family == null) return _free++;
     final row = _families[(tagged, family)] ??=
         tagged.firstRow + _families.length;
     final count = _counts[row] ?? 0;
     _counts[row] = count + 1;
-    _tagNames[(row << _row) + count] = _wordsOf(name);
     return (row << _row) + count;
   }
 
@@ -153,6 +149,11 @@ extension on LibraryMir {
   void _settleTags() {
     _tags.settle();
     _coverTypes();
+    _numberTags();
+  }
+
+  /// Gives what the program has the numbers of its tags.
+  void _numberTags() {
     final edges = Map.of(layouts);
     layouts.clear();
     edges.forEach((tag, own) => layouts[_tags[tag]] = own);
@@ -226,5 +227,56 @@ extension on LibraryMir {
     layouts[tags.integer] = plain;
     layouts[tags.floating] = plain;
     return _general = tags;
+  }
+}
+
+extension on _Builder {
+  /// Selects among [cases] by tag, in whose order they are. An [arm] is for all
+  /// neighbours that share an answer, from one place up to another. Only a split needs the tag, and
+  /// without a case there is no object.
+  _Typed _selectByTag<T>(
+    List<(int tag, T answer)> cases,
+    ValueId Function() readTag,
+    _Typed Function(T answer, int from, int to) arm,
+  ) {
+    if (cases.isEmpty) _unreachable();
+    assert(cases.indexed.skip(1).every((c) => cases[c.$1 - 1].$1 <= c.$2.$1));
+    final starts = [
+      for (var i = 0; i < cases.length; i++)
+        if (i == 0 || cases[i - 1].$2 != cases[i].$2) i,
+      cases.length,
+    ];
+    ValueId? tag;
+    if (sources.isSeparate && sources._asked == null && starts.length > 2) {
+      // Only the end tells the order of the tags.
+      return _selectByEach(cases, readTag(), arm);
+    }
+    _Typed select(int lo, int hi) {
+      final from = starts[lo];
+      if (hi == lo + 1) return arm(cases[from].$2, from, starts[hi]);
+      final mid = (lo + hi) ~/ 2;
+      final test = _define(
+        IntLess(tag ??= readTag(), _tagNumber(cases[starts[mid]].$1)),
+      );
+      return _choose(test, () => select(lo, mid), () => select(mid, hi));
+    }
+
+    return select(0, starts.length - 1);
+  }
+
+  /// As [_selectByTag] with a comparison for each of [cases].
+  _Typed _selectByEach<T>(
+    List<(int tag, T answer)> cases,
+    ValueId tag,
+    _Typed Function(T answer, int from, int to) arm, [
+    int from = 0,
+  ]) {
+    final (own, answer) = cases[from];
+    if (from == cases.length - 1) return arm(answer, from, from + 1);
+    return _choose(
+      _define(WordEquals(tag, _tagNumber(own))),
+      () => arm(answer, from, from + 1),
+      () => _selectByEach(cases, tag, arm, from + 1),
+    );
   }
 }

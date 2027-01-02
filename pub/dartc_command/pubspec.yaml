@@ -9,6 +9,8 @@ environment:
 dependencies:
   dartc:
     path: ../dartc
+  dartc_digest:
+    path: ../dartc_digest
   dartc_driver:
     path: ../dartc_driver
   dartc_packages:

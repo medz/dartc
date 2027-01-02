@@ -19,6 +19,7 @@ const _imports = <String, Set<String>>{
   'dartc_assets': {},
   'dartc_command': {
     'dartc/compiler.dart',
+    'dartc_digest/dartc_digest.dart',
     'dartc_driver/dartc_driver.dart',
     'dartc_packages/dartc_packages.dart',
     'dartc_packages/yaml.dart',

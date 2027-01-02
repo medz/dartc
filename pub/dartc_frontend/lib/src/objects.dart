@@ -496,56 +496,6 @@ extension on _Builder {
     return type.asInstanceOf(owner)?.typeArguments;
   }
 
-  /// Selects among [cases] by tag, in whose order they are. An [arm] is for all neighbours that share
-  /// an answer, from one place up to another. Only a split needs the tag, and
-  /// without a case there is no object.
-  _Typed _selectByTag<T>(
-    List<(int tag, T answer)> cases,
-    ValueId Function() readTag,
-    _Typed Function(T answer, int from, int to) arm,
-  ) {
-    if (cases.isEmpty) _unreachable();
-    assert(cases.indexed.skip(1).every((c) => cases[c.$1 - 1].$1 <= c.$2.$1));
-    final starts = [
-      for (var i = 0; i < cases.length; i++)
-        if (i == 0 || cases[i - 1].$2 != cases[i].$2) i,
-      cases.length,
-    ];
-    ValueId? tag;
-    if (_outline && sources._asked == null && starts.length > 2) {
-      // Only the end tells the order of the tags.
-      final order = [for (var i = 0; i < cases.length; i++) i]
-        ..sort(
-          (a, b) => (_tagNames[cases[a].$1] ?? '').compareTo(
-            _tagNames[cases[b].$1] ?? '',
-          ),
-        );
-      _Typed among(int at) {
-        final i = order[at];
-        _Typed own() => arm(cases[i].$2, i, i + 1);
-        if (at == order.length - 1) return own();
-        return _choose(
-          _define(WordEquals(tag ??= readTag(), _tagNumber(cases[i].$1))),
-          own,
-          () => among(at + 1),
-        );
-      }
-
-      return among(0);
-    }
-    _Typed select(int lo, int hi) {
-      final from = starts[lo];
-      if (hi == lo + 1) return arm(cases[from].$2, from, starts[hi]);
-      final mid = (lo + hi) ~/ 2;
-      final test = _define(
-        IntLess(tag ??= readTag(), _tagNumber(cases[starts[mid]].$1)),
-      );
-      return _choose(test, () => select(lo, mid), () => select(mid, hi));
-    }
-
-    return select(0, starts.length - 1);
-  }
-
   /// Reads the member that [resolved] names of a receiver of the type [on], or
   /// writes [value] to it.
   _Typed _field(

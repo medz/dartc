@@ -186,11 +186,8 @@ typedef LinkedImage = ({
   LinkedPlaces places,
 });
 
-/// Whether the next image that is linked becomes the [lastImage].
-bool keepsPlaces = false;
-
-/// The image that was linked last, if its system tells the places.
-LinkedImage? lastImage;
+/// Takes the image that was linked, if its system tells the places.
+typedef LinkedOutput = void Function(LinkedImage image);
 
 /// Writes at the place [local] of [words] what the code at the address [at] has
 /// for its reference [site], on x64.
@@ -293,6 +290,7 @@ abstract interface class Platform() {
     required bool namesFunctions,
     bool hasThreadWord = false,
     OverlayOutput? overlays,
+    LinkedOutput? onLinked,
   });
 
   /// The shared library of [code] in the file called [file]. Programs load it

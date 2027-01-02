@@ -15,7 +15,7 @@ extension on _Builder {
       ...[none, integer, boolean, floating, narrow, wide],
       for (final c in _covered()) c.tag,
       for (final box in sources._madeBoxes) box.tag,
-      ...closures.openTags,
+      ...sources._openTags,
     };
   }
 

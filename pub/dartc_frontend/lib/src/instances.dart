@@ -11,18 +11,21 @@ final class _Instance(
   final List<_Kind?> limits,
 
   /// The instance that first asked for this one.
-  final Declaration? origin,
-) extends _Unit {
+  final Declaration? origin, {
+
+  /// Whether the code follows from no call.
+  required bool isSeparate,
+}) extends _Unit {
   this
     : super(
         _Demand.of([
           for (final p in routine.parameters.take(routine.types.length)) p.own,
-        ], _placesOf(routine)),
+        ], isSeparate ? _placesOf(routine) : const []),
       );
 
   /// The one closed type that each type argument is in all calls so far, or
   /// null for another one.
-  late final List<DartType?> known = _outline
+  final List<DartType?> known = isSeparate
       ? List.filled(routine.types.length, null)
       : knownOf(routine.types);
 
@@ -102,6 +105,7 @@ extension on LibraryMir {
           _sameKinds(kinds),
           limits,
           origin,
+          isSeparate: isSeparate,
         ),
       );
       return id;
@@ -114,7 +118,8 @@ extension on LibraryMir {
       known.kinds = wider;
       _wait(known);
     }
-    for (final (i, type) in (_outline ? const <DartType?>[] : knownOf(routine.types)).indexed) {
+    if (isSeparate) return known.id;
+    for (final (i, type) in knownOf(routine.types).indexed) {
       if (known.known[i] != null && known.known[i] != type) {
         known.known[i] = null;
         _wait(known);
@@ -127,7 +132,6 @@ extension on LibraryMir {
   /// [instance], if that is a member of a class. Other receivers than objects
   /// come from operations, and those of an extension are of any type.
   bool _isEntered(_Instance instance) {
-    if (_only != null) return true;
     final _Instance(:routine, :kinds) = instance;
     final owner = routine.element.enclosingElement;
     if (!routine.hasReceiver ||
@@ -246,7 +250,7 @@ extension on LibraryMir {
   /// Sharing an inherited forwarder across subclasses would make its one
   /// call dispatch on the class that the caller already knows.
   bool _forwards(ExecutableElement method) {
-    if (_outline) return false;
+    if (isSeparate) return false;
     if (method is! MethodElement || method.isStatic || method.body.isNone) {
       return false;
     }

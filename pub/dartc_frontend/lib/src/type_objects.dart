@@ -124,6 +124,11 @@ extension on LibraryMir {
     }
   }
 
+  List<int> get _functionTags => [
+    for (final t in _closures.targets) t.tag,
+    ...?_recall?.old.targets.keys,
+  ];
+
   /// Tells each closed type the two longest ranges of tags whose values all
   /// have it, as the lists have one of their own beside other iterables. The
   /// tags have their numbers by now.
@@ -132,13 +137,7 @@ extension on LibraryMir {
     final values = [
       for (final c in _objects.created) ([c.tag], _boundOf(c)),
       ([for (final box in _madeBoxes) box.tag], model.recordClass),
-      (
-        [
-          for (final t in _closures.targets) t.tag,
-          ...?_recall?.old.targets.keys,
-        ],
-        model.functionClass,
-      ),
+      (_functionTags, model.functionClass),
       if (_general case final tags?) ...[
         ([tags.none], model.nullType),
         ([tags.integer], model.intType),

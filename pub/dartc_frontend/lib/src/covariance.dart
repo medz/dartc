@@ -82,7 +82,7 @@ final class _Arguments(final LibraryMir sources) {
     DartType own,
     DartType type,
   ) {
-    if (_outline) return false;
+    if (sources.isSeparate) return false;
     final claim = _Claim(variable, limit, own, type);
     final assumption = _assumptions[claim] ??= _assume(claim);
     if (assumption.holds) assumption.users.add(unit);

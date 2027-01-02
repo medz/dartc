@@ -323,7 +323,6 @@ final class _LastingTags() extends _Tags {
       final known = _named[name];
       if (known == null) break;
       if (_live.add(known)) return known;
-      stderr.writeln('TWICE $name');
       name += "'";
     }
     final tag = _named[name] = add();

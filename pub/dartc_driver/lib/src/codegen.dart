@@ -20,7 +20,7 @@ final class _Codegen(
   late StandardLibraries libraries;
 
   /// The file that was asked to be compiled.
-  late final String source;
+  late String source;
 
   /// Whether the result may need the C library of Linux.
   var usesCLibrary = true;

@@ -157,7 +157,7 @@ extension on LibraryMir {
   /// Whether some code uses the library of the event loop.
   bool get _schedules => _ask(() => [_usesEvents]).single;
 
-  /// What is new asks only for what the last program had, as [_partly] sees to.
+  /// What is new asks only for what the last program had, as [_Partial] sees to.
   bool get _usesEvents {
     if (_known.isNotEmpty) return _known.contains('schedules');
     final events = _events;
@@ -200,6 +200,17 @@ extension on LibraryMir {
     .flag,
     flag,
   ).single;
+
+  /// The tags of all opened functions.
+  List<int> get _openTags => _ask(
+    () => {
+      ..._closures.opened.keys,
+      for (final MapEntry(key: tag, :value)
+          in (_recall?.old.targets ?? const {}).entries)
+        if (value.isOpened) tag,
+    }.toList(),
+    .functionTags,
+  );
 
   bool get _hasGenericFunctions => _isSo('namesGeneric');
 

@@ -5,7 +5,7 @@ library;
 import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue, UnmodifiableMapBase;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
-import 'dart:io' show File, Platform, ProcessInfo, stderr;
+import 'dart:io' show File, Platform;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -24,13 +24,7 @@ import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_linker/dartc_linker.dart'
-    show
-        ImageSections,
-        LinkedImage,
-        LinkedPlaces,
-        bindText,
-        keepsPlaces,
-        lastImage;
+    show ImageSections, LinkedImage, LinkedOutput, LinkedPlaces, bindText;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/dwarf.dart';
@@ -101,6 +95,8 @@ part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/rebuilding.dart';
+part 'src/changed.dart';
+part 'src/lasting_words.dart';
 part 'src/linked_base.dart';
 part 'src/kept_code.dart';
 part 'src/traces.dart';
@@ -404,11 +400,7 @@ final class ObjectPlan({
       bodies,
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
-    _code._needsCLibrary(
-      {for (final body in bodies.values) ...body.callees},
-      null,
-      isCommand: false,
-    );
+    _code._needsCLibrary(_calledBy(bodies.values), null, isCommand: false);
     final heap = _code._heapLayouts(bodies.values);
     if (heap.isNotEmpty) _code._nativeExits(bodies);
     // One without anything of its own needs none for each thread.

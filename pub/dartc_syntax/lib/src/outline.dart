@@ -7,96 +7,124 @@ import 'token.dart';
 /// text but the bodies of functions. A constructor keeps its body, since that
 /// tells which of its parameters it changes.
 Map<String, String> outlineOf(Uint8List source) {
-  final tokens = Tokens()..scan(source), result = <String, String>{};
+  final tokens = Tokens()..scan(source);
+  return (_Outline(source, tokens)..members(0, tokens.length - 1, '')).result;
+}
+
+final class _Outline(final Uint8List source, final Tokens tokens) {
+  final result = <String, String>{};
+
   String text(int from, int to) => String.fromCharCodes(source, from, to);
   int after(int at) => switch (tokens.kind(at)) {
-    .openBrace || .openParen || .openBracket || .stringHead =>
-      tokens.closing(at) + 1,
+    .openBrace ||
+    .openParen ||
+    .openBracket ||
+    .stringHead => tokens.closing(at) + 1,
     _ => at + 1,
   };
 
   /// The declarations from the token [at] up to [end], in the class [owner].
   void members(int at, int end, String owner) {
     while (at < end) {
-      final first = at;
-      String? name;
-      var isClass = false, isSet = false, hasInitializers = false;
-      int? body;
-      scan:
-      while (at < end) {
-        switch (tokens.kind(at)) {
-          case .semicolon:
-            at++;
-            break scan;
-          case .assign when hasInitializers:
-            at++;
-          case .colon when owner.isNotEmpty && name != null:
-            hasInitializers = true;
-            at++;
-          case .openBrace
-              when hasInitializers && !_endsValue(tokens.kind(at - 1)):
-            at = after(at);
-          case .assign:
-            name ??= _wordBefore(tokens, source, at, first);
-            while (at < end && tokens.kind(at) != .semicolon) {
-              at = after(at);
-            }
-            continue;
-          case .arrow:
-            name ??= _wordBefore(tokens, source, at, first);
-            body = at;
-            while (at < end && tokens.kind(at) != .semicolon) {
-              at = after(at);
-            }
-            at++;
-            break scan;
-          case .openBrace when isClass && owner.isEmpty:
-            final close = tokens.closing(at), own = name ?? '';
-            result['$own{'] = text(tokens.start(first), tokens.start(at));
-            members(at + 1, close, own.isEmpty ? '${first}' : own);
-            at = close + 1;
-            name = null;
-            body = -1;
-            break scan;
-          case .openBrace:
-            name ??= _wordBefore(tokens, source, at, first);
-            body = at;
-            at = tokens.closing(at) + 1;
-            break scan;
-          case .classWord || .mixinWord || .enumWord || .extensionWord
-              when owner.isEmpty && !isClass && name == null:
-            isClass = true;
-            at++;
-          case .setWord:
-            isSet = true;
-            at++;
-          case .openParen:
-            name ??= _wordBefore(tokens, source, at, first);
-            at = after(at);
-          case .identifier when isClass && name == null:
-            name = text(tokens.start(at), tokens.end(at));
-            at++;
-          default:
-            at = after(at);
-        }
-      }
-      if (body == -1) continue;
-      name ??= _wordBefore(tokens, source, at - 1, first) ?? '';
-      final isMade =
-          owner.isNotEmpty &&
-          (name == owner || _isNamed(tokens, source, first, at, owner));
-      final end_ = body == null || isMade
-          ? tokens.start(at - 1) + 1
-          : tokens.start(body);
-      final key = '$owner.$name${isSet ? '=' : ''}';
-      final kind = body == null ? 'v' : isMade ? 'c' : 'f';
-      result['$kind $key'] =
-          '${result['$kind $key'] ?? ''}${text(tokens.start(first), end_)}';
+      at = member(at, end, owner);
     }
   }
 
-  members(0, tokens.length - 1, '');
-  return result;
+  /// The declaration from the token [at] on. Gives the one behind it.
+  int member(int at, int end, String owner) {
+    final first = at;
+    String? name;
+    var isClass = false, isSet = false, hasInitializers = false;
+    int? body;
+    scan:
+    while (at < end) {
+      switch (tokens.kind(at)) {
+        case .semicolon:
+          at++;
+          break scan;
+        case .assign when hasInitializers:
+          at++;
+        case .colon when owner.isNotEmpty && name != null:
+          hasInitializers = true;
+          at++;
+        case .openBrace
+            when hasInitializers && !_endsValue(tokens.kind(at - 1)):
+          at = after(at);
+        case .assign:
+          name ??= _wordBefore(tokens, source, at, first);
+          while (at < end && tokens.kind(at) != .semicolon) {
+            at = after(at);
+          }
+          continue;
+        case .arrow:
+          name ??= _wordBefore(tokens, source, at, first);
+          body = at;
+          while (at < end && tokens.kind(at) != .semicolon) {
+            at = after(at);
+          }
+          at++;
+          break scan;
+        case .openBrace when isClass && owner.isEmpty:
+          final close = tokens.closing(at), own = name ?? '';
+          result['$own{'] = text(tokens.start(first), tokens.start(at));
+          members(at + 1, close, own.isEmpty ? '$first' : own);
+          at = close + 1;
+          name = null;
+          body = -1;
+          break scan;
+        case .openBrace:
+          name ??= _wordBefore(tokens, source, at, first);
+          body = at;
+          at = tokens.closing(at) + 1;
+          break scan;
+        case .classWord || .mixinWord || .enumWord || .extensionWord
+            when owner.isEmpty && !isClass && name == null:
+          isClass = true;
+          at++;
+        case .setWord:
+          isSet = true;
+          at++;
+        case .openParen:
+          name ??= _wordBefore(tokens, source, at, first);
+          at = after(at);
+        case .identifier when isClass && name == null:
+          name = text(tokens.start(at), tokens.end(at));
+          at++;
+        default:
+          at = after(at);
+      }
+    }
+    if (body != -1) {
+      name ??= _wordBefore(tokens, source, at - 1, first) ?? '';
+      note(name, first, at, owner, body, isSet: isSet);
+    }
+    return at;
+  }
+
+  /// Takes note of the declaration [name] from [first] up to the token [at].
+  void note(
+    String name,
+    int first,
+    int at,
+    String owner,
+    int? body, {
+    required bool isSet,
+  }) {
+    final isMade =
+        owner.isNotEmpty &&
+        (name == owner || _isNamed(tokens, source, first, at, owner));
+    final end = body == null || isMade
+        ? tokens.start(at - 1) + 1
+        : tokens.start(body);
+    final key = '$owner.$name${isSet ? '=' : ''}';
+    final kind = body == null
+        ? 'v'
+        : isMade
+        ? 'c'
+        : 'f';
+    result['$kind $key'] =
+        '${result['$kind $key'] ?? ''}${text(tokens.start(first), end)}';
+  }
 }
 
 /// Whether [kind] can end a value, so that a brace behind it starts a body.
@@ -120,7 +148,13 @@ bool _endsValue(Token kind) =>
 
 /// Whether the declaration from the token [first] up to [end] starts as a named
 /// constructor of [owner].
-bool _isNamed(Tokens tokens, Uint8List source, int first, int end, String owner) {
+bool _isNamed(
+  Tokens tokens,
+  Uint8List source,
+  int first,
+  int end,
+  String owner,
+) {
   for (var i = first; i + 1 < end; i++) {
     final kind = tokens.kind(i);
     if (kind == .openParen || kind == .assign) return false;
@@ -146,4 +180,3 @@ String? _wordBefore(Tokens tokens, Uint8List source, int at, int first) {
   }
   return null;
 }
-

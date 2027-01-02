@@ -10,11 +10,10 @@ final class _Demand(final List<TypeParameterElement> variables) {
   /// That of the functions that no type parameter is around.
   static final none = _Demand(const []);
 
-  static _Demand of(List<TypeParameterElement> variables, [List<int>? places]) =>
-      variables.isEmpty
-      ? none
-      : (_Demand(variables)
-          ..places.addAll(!_outline ? const [] : places ?? [for (final (i, _) in variables.indexed) i]));
+  /// That of a function around [variables], which takes those at [places]
+  /// before its code asks for any.
+  static _Demand of(List<TypeParameterElement> variables, List<int> places) =>
+      variables.isEmpty ? none : (_Demand(variables)..places.addAll(places));
 
   final places = <int>[];
   final _users = <_Unit>{};
@@ -48,10 +47,14 @@ abstract class _Reified() {
   /// The arguments of its instances by both names, since that changed.
   List<DartType>? _heldNow, _enteredNow;
 
+  /// Whether instances hold all arguments before code asks for any.
+  bool get holdsAll;
+
   /// The arguments that instances hold, by their places, since code asks.
   late final _held = [
-    for (final (i, t) in arguments.indexed)
-      if (_outline && t.isOpen) i,
+    if (holdsAll)
+      for (final (i, t) in arguments.indexed)
+        if (t.isOpen) i,
   ];
 
   /// The bodies that rely on what is known, and those that make instances or
@@ -63,6 +66,12 @@ abstract class _Reified() {
 }
 
 extension on LibraryMir {
+  /// The places of [variables] that a function takes from the start.
+  List<int> _placesIn(List<TypeParameterElement> variables) => [
+    if (isSeparate)
+      for (final (i, _) in variables.indexed) i,
+  ];
+
   void _rebuild(Iterable<_Unit> bodies) {
     for (final body in bodies.toList()) {
       switch (body) {
@@ -124,7 +133,7 @@ extension on LibraryMir {
     if (r is _Target && model.sharing.isAsked) {
       _meet(r.parameters, r.routine.shape, types);
     }
-    if (_outline) return;
+    if (isSeparate) return;
     final given = knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;

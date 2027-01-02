@@ -59,7 +59,10 @@ extension on _Builder {
   ) {
     final (given: own, :variables, :numbers) = _numbered(types);
     final name = named(own);
-    final demand = sources._shared[name] ??= _Demand.of(numbers);
+    final demand = sources._shared[name] ??= _Demand.of(
+      numbers,
+      sources._placesIn(numbers),
+    );
     final kinds = [for (final v in given) v.kind];
     final tags = <T, List<int>>{};
     for (final (tag, target) in targets) {

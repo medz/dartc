@@ -144,12 +144,17 @@ extension on _Builder {
   /// that ends. Only an object of the same class has one that writes elements
   /// as this one does.
   void _yieldAll(_Typed elements, DartType type) {
-    final isGenerated = _withOwn('GeneratedIterable', type, model.boolType, [
-      elements,
-    ], (f, args, cls) {
-      final tag = f._tagNumber(cls.tag);
-      return f._boolean(f._define(WordEquals(f._tagOf(args.single), tag)));
-    }, what: 'isGenerated');
+    final isGenerated = _withOwn(
+      'GeneratedIterable',
+      type,
+      model.boolType,
+      [elements],
+      (f, args, cls) {
+        final tag = f._tagNumber(cls.tag);
+        return f._boolean(f._define(WordEquals(f._tagOf(args.single), tag)));
+      },
+      what: 'isGenerated',
+    );
     _callOwn('_enterBody', [type], [_iterator!, elements, isGenerated]);
     _traced(Suspend(_literal(0), toOne: true));
     _callOwn('_throwFailure', [type], [_iterator!]);

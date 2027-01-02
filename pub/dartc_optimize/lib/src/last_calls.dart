@@ -23,7 +23,9 @@ Set<Declaration?> lastCallees(MirFunction body) => {
 };
 
 /// Numbers the functions by the circles of the calls in [last], which ends each.
-Map<Declaration?, int> circlesOf(Map<Declaration, Iterable<Declaration?>> last) =>
+Map<Declaration?, int> circlesOf(
+  Map<Declaration, Iterable<Declaration?>> last,
+) =>
     // A call through a value can lead to any function.
     _circles<Declaration?>({null: last.keys, ...last});
 

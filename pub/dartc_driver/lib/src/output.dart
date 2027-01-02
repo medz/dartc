@@ -8,7 +8,7 @@ import 'package:dartc_ffi/dartc_ffi.dart' show TargetKernel;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
-import 'package:dartc_linker/dartc_linker.dart' show Platform;
+import 'package:dartc_linker/dartc_linker.dart' show LinkedOutput, Platform;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_linux/services.dart' show LinuxServices;
 import 'package:dartc_macos/dartc_macos.dart';
@@ -173,6 +173,7 @@ CommandImage linkNativeExecutable(
   AssetDemands? assets,
   ProgramModules Function(NativeObject, List<LinkedOverlay>)? modules,
   Uint8List? debugFile,
+  LinkedOutput? onLinked,
 }) {
   ProgramModules? files;
   final output = modules == null
@@ -194,6 +195,7 @@ CommandImage linkNativeExecutable(
     namesFunctions: namesFunctions,
     hasThreadWord: hasThreadWord,
     overlays: output,
+    onLinked: onLinked,
   );
   return ._(image, files, debugFile);
 }

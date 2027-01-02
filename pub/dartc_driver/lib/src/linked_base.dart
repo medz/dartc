@@ -6,6 +6,13 @@ final _roomSymbol = _serviceSymbol(featureSpace);
 const _objectRoomSymbol = 'dartc.room.objects';
 const _room = 1 << 22, _objectRoom = 1 << 16;
 
+FeatureSpace get _roomSpace =>
+    FeatureSpace(_roomSymbol, stride: _room, count: 1);
+Fragment get _roomCode => Fragment.assembled(
+  _roomSymbol,
+  TextSection(Uint8List(_room), const {}, const []),
+);
+
 /// What a program that can change has among its constants: what tells the code
 /// that looks an address up where the room is.
 Map<String, Uint8List> get _roomTable => {
@@ -49,8 +56,6 @@ final class _LinkedBase(
   /// that is not here.
   final _before = <Declaration, _KeptCode?>{};
 
-  Map<String, int> named = {};
-
   /// Has [kept] be as it was here.
   void leave(Map<Declaration, _KeptCode> kept) {
     _before.forEach((id, own) {
@@ -91,11 +96,7 @@ final class _LinkedBase(
             _textOf(pool.constants[symbol]!) != _textOf(_constants[symbol]!))
           symbol,
     ];
-    if (Platform.environment['DARTC_CHECK'] != null) {
-      _checkPool(pool, {...data});
-    }
     final own = _changed(kept);
-    _mark('  own ${own.length}');
     for (final id in own) {
       if (kept[id]!.table case final table?) {
         code._placeTable(id, table, symbolOf);
@@ -114,9 +115,6 @@ final class _LinkedBase(
       fragments,
       tables,
       _layoutsWith(_before.keys, kept, edges),
-    );
-    _mark(
-      '  module ${module.text.bytes.length} ${module.constants.bytes.length} ${module.readOnly.bytes.length}',
     );
     final result = Uint8List.fromList(_file);
     _place(result, module);
@@ -143,22 +141,6 @@ final class _LinkedBase(
   }
 
   static String _textOf(ConstantData c) => '${c.tag} ${c.text} ${c.fields}';
-
-  void _checkPool(_Pool pool, Set<String> changed) {
-    final others = [
-      for (final MapEntry(:key, :value) in pool.constants.entries)
-        if (_constants[key] case final old?
-            when !identical(old, value) &&
-                !changed.contains(key) &&
-                _textOf(old) != _textOf(value))
-          key,
-    ];
-    if (others.isNotEmpty) {
-      throw _NeedsLink(
-        '${others.length} other constants, ${others.first} ${_textOf(_constants[others.first]!)} now ${_textOf(pool.constants[others.first]!)}',
-      );
-    }
-  }
 
   /// The layouts of all objects if the functions [changed] need others.
   Map<int, HeapLayout>? _layoutsWith(
@@ -329,7 +311,6 @@ final class _LinkedBase(
       for (final offset in module.readOnly.pointers.keys) objectsAt + offset,
     });
     own.remove(_roomSymbol);
-    if (Platform.environment['DARTC_NAMES'] != null) named = {...addresses, ...own};
     _redirect(words, own, symbols);
   }
 

@@ -357,7 +357,6 @@ typedef _Pool = ({
     runtime: runtime,
     quickly: quickly,
   );
-  _mark('  text and frame maps ${image.text.bytes.length}');
   final object = _linkable(
     target,
     image,

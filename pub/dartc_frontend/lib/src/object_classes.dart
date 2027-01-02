@@ -66,10 +66,7 @@ final class _Objects(final LibraryMir sources) {
         ],
       ]))
         if (e.typeParameters.isEmpty && !_isAbstract(e))
-          e: () {
-            _tagNames[tag] = _wordsOf(e);
-            return lasting?.ofClass(e) ?? tag++;
-          }(),
+          e: lasting?.ofClass(e) ?? tag++,
     };
   }();
 
@@ -141,25 +138,15 @@ final class _Objects(final LibraryMir sources) {
   bool isGeneric(InterfaceElement type) =>
       _implementations[type]?.any((e) => e.typeParameters.isNotEmpty) ?? false;
 
-  /// A program that is built again and again is there sooner if a receiver of
-  /// more classes than these has one function that looks at them, in place of
-  /// each call. It can run slower for that.
-  static const _several = 8;
-
   /// Whether only the end tells which classes instances of [type] can have,
   /// since the libraries declare more of them than most programs use.
-  bool isOpen(InterfaceElement type) => _outline
+  bool isOpen(InterfaceElement type) => sources.isSeparate
       ? _closed(type)?.any((e) => e.typeParameters.isNotEmpty) ?? true
-      : isOpenOld(type);
-
-  bool isOpenOld(InterfaceElement type) =>
-      isGeneric(type) ||
-      sources.numbering != null &&
-          (_implementations[type]?.length ?? 0) > _several ||
-      (_implementations[type]?.any(
-            (e) => sources.libraries.standard.contains(e.library),
-          ) ??
-          false);
+      : isGeneric(type) ||
+            (_implementations[type]?.any(
+                  (e) => sources.libraries.standard.contains(e.library),
+                ) ??
+                false);
 
   /// The classes of the objects that the program makes so far.
   final created = <_Class>{};
@@ -254,8 +241,8 @@ final class _Objects(final LibraryMir sources) {
 
   _Instances _declare(InterfaceType type) {
     final nullable = type.isNullable;
-    if (!_outline) return _declareOld(type);
     final plain = type.element.instantiate(type.typeArguments);
+    if (!sources.isSeparate) return _declareOfAll(type, plain);
     final closed = _closed(type.element);
     if (closed == null || closed.any((e) => e.typeParameters.isNotEmpty)) {
       return _Instances(const [], types: [plain], nullable: nullable);
@@ -302,9 +289,8 @@ final class _Objects(final LibraryMir sources) {
 
   final _closedUnder = <InterfaceElement, List<InterfaceElement>?>{};
 
-  _Instances _declareOld(InterfaceType type) {
+  _Instances _declareOfAll(InterfaceType type, InterfaceType plain) {
     final nullable = type.isNullable;
-    final plain = type.element.instantiate(type.typeArguments);
     // A lone class is known at once.
     return isGeneric(type.element) ||
             isOpen(type.element) && _implementations[type.element]!.length > 1

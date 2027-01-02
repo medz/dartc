@@ -27,11 +27,6 @@ const _instanceGeneral = Declaration(
 
 /// A name for [tags] that no others have, with the two ends of each range.
 String _tagsKey(Iterable<int> tags) {
-  if (_dumpPath != null) {
-    final names = [for (final t in tags) _tagNames[t] ?? '?$t']..sort();
-    final text = names.join('+');
-    return names.length <= 3 ? text : '${names.length}#${_digest(text)}';
-  }
   final ranges = <(int, int)>[];
   for (final tag in tags.toList()..sort()) {
     if (ranges.lastOrNull case (final first, final last) when tag <= last + 1) {
@@ -88,7 +83,7 @@ extension on _Builder {
       kinds,
       result,
       (f, words) => emit(f, words, given),
-      _Demand.of(numbers),
+      _Demand.of(numbers, sources._placesIn(numbers)),
     );
     return _calling(call.id, [
       ...arguments,
@@ -221,7 +216,7 @@ extension on _Builder {
       final from = _define(IntSubtract(tag, _tagNumber(first)));
       return _define(IntBelow(from, _tagNumber(last + 1, first)));
     }
-    if (_outline && sources._asked == null) {
+    if (sources.isSeparate && sources._asked == null) {
       // Only the end tells which range comes first.
       return [
         for (final range in ranges) _isWithin(tag, [range]),

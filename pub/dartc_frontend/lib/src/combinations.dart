@@ -126,7 +126,7 @@ extension on LibraryMir {
       final InstanceElement owner => _Recipe.ownerName(owner),
       _ => '',
     };
-    return '${e.library!.uri} $owner.${e.name} ${_TypeReader.sortOf(e)}';
+    return '${e.library.uri} $owner.${e.name} ${_TypeReader.sortOf(e)}';
   }
 
   /// What [type] can be: types with code of their own, and [Model.someType] for
@@ -178,7 +178,7 @@ extension on _Builder {
   ) {
     final v = _unknownAmong(types);
     if (v == null) return each(this, args, types);
-    if (!_outline || sources._asked != null) {
+    if (!sources.isSeparate || sources._asked != null) {
       return _perType(v, types, result, (types) => each(this, args, types));
     }
     final free = {for (final t in types) ...t.variables}
@@ -282,6 +282,22 @@ extension on _Builder {
     args,
     (f, args, types) => use(f, args, f.objects.own(name, types)),
   );
+
+  /// [args] in the kinds that the declaration of [target] tells.
+  List<_Typed> _asLimited(_Routine target, List<_Typed> args) {
+    final limits = sources._limitsOf(target);
+    return [
+      for (final (i, a) in args.indexed)
+        switch (limits[i]) {
+          final limit?
+              when a.kind is! _Box &&
+                  a.kind is! _Suspended &&
+                  a.kind != limit =>
+            _as(a, limit),
+          _ => a,
+        },
+    ];
+  }
 
   /// [args] as the parameters of [target] take them. A receiver comes first.
   List<_Typed> _argumentsFor(_Routine target, List<_Typed> args) {
