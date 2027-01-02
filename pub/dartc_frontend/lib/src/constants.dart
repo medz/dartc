@@ -21,6 +21,7 @@ final class _Constants() {
     objects.clear();
     isData.clear();
     made.clear();
+    old = const [];
   }
 
   // A constant can reach the same evaluated child by many paths.

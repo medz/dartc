@@ -99,7 +99,35 @@ extension on LibraryMir {
   }
 
   _Reached _reachedBy(TypeParameterElement v) =>
-      _reached[v.some?.source ?? v] ??= _Reached();
+      _reached[v.some?.source ?? v] ??=
+          _recall?.reached(_nameOf(v)) ?? _Reached();
+
+  /// Names [v] by its place in what declares it.
+  String _nameOf(TypeParameterElement v) {
+    final own = v.some ?? v, source = own.source ?? own;
+    final List<TypeParameterElement> all;
+    final String name;
+    switch (source.owner) {
+      case final ExecutableElement e:
+        all = e.typeParameters;
+        name = _pathOf(e);
+      case final InstanceElement e:
+        all = e.typeParameters;
+        name = '${e.library.uri} ${_Recipe.ownerName(e)}';
+      case final e:
+        throw StateError('a type parameter of $e');
+    }
+    return '$name <${all.indexWhere((p) => p.name == source.name)}>';
+  }
+
+  String _pathOf(Element e) {
+    if (e is LocalFunctionElement) return '${_pathOf(e.owner)} ${e.nth}';
+    final owner = switch (e.enclosingElement) {
+      final InstanceElement owner => _Recipe.ownerName(owner),
+      _ => '',
+    };
+    return '${e.library!.uri} $owner.${e.name} ${_TypeReader.sortOf(e)}';
+  }
 
   /// What [type] can be: types with code of their own, and [Model.someType] for
   /// all others.
@@ -153,9 +181,10 @@ extension on _Builder {
     if (!_outline || sources._asked != null) {
       return _perType(v, types, result, (types) => each(this, args, types));
     }
-    final free = {
-      for (final t in types) ...t.variables,
-    }.map((p) => p.some ?? p).toSet().toList();
+    final free = {for (final t in types) ...t.variables}
+        .map((p) => p.some ?? p)
+        .toSet()
+        .toList();
     final place = scope is _Routine ? (scope as _Routine).declaration : '';
     return _defer(
       Declaration(
@@ -165,23 +194,23 @@ extension on _Builder {
             '(${args.map((a) => a.kind.key).join(',')}) in $place, '
             '${routine.declaration}',
       ),
-      [
-        ...args,
-        for (final p in free) _typeOfWord(_variableWord(p)),
-      ],
+      [...args, for (final p in free) _typeOfWord(_variableWord(p))],
       _declared(result)!,
-      (f, words) => f._naming([
-        for (final (i, p) in free.indexed)
-          (p, () => words[args.length + i].word),
-      ], () => f._perType(
-        v,
-        types,
-        result,
-        (types) => each(f, [
-          for (final (i, a) in args.indexed)
-            _Typed(words[i].kind, words[i].lanes, a.type, a.made),
-        ], types),
-      )),
+      (f, words) => f._naming(
+        [
+          for (final (i, p) in free.indexed)
+            (p, () => words[args.length + i].word),
+        ],
+        () => f._perType(
+          v,
+          types,
+          result,
+          (types) => each(f, [
+            for (final (i, a) in args.indexed)
+              _Typed(words[i].kind, words[i].lanes, a.type, a.made),
+          ], types),
+        ),
+      ),
     );
   }
 

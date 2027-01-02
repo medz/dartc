@@ -44,6 +44,9 @@ final class _Stored(
   final List<List<String>> shows,
   final List<_StoredMade> made,
   final Map<int, int> shapes,
+
+  /// What stands for the type parameters whose code all types share.
+  final Map<String, _StoredReached> reached,
 );
 
 /// What can be a general word: instances by the types of their classes and by
@@ -159,9 +162,6 @@ extension LibraryMirStored on LibraryMir {
       if (type is InterfaceType)
         'form ${type.element.library.uri} ${type.element.name}',
     for (final k in _boxes.keys) 'box $k',
-    for (final MapEntry(:key, :value) in _reached.entries)
-      for (final t in value.types)
-        if (isExact(t)) 'reached ${key.owner?.name} ${key.name} ${t.key}',
     for (final e in entries.keys) 'entry $e',
     for (final id in _constants.made.values) 'made ${id.name}',
     for (final s in _typesShown) 'typesShown $s',
@@ -211,8 +211,14 @@ extension LibraryMirStored on LibraryMir {
   _General _generalOf() {
     List<String> words(DartType type) => (_TypeWriter(model)..add(type)).words;
     return (
-      classes: [for (final c in _generalInstances.classes) words(c.shape)],
-      types: [for (final t in _generalInstances.types) words(t)],
+      classes: [
+        ...?_unread?.general.classes,
+        for (final c in _generalInstances.classes) words(c.shape),
+      ],
+      types: [
+        ...?_unread?.general.types,
+        for (final t in _generalInstances.types) words(t),
+      ],
       scalars: {..._generalScalars},
       shown: {..._typesShown},
     );
@@ -434,6 +440,15 @@ extension LibraryMirStored on LibraryMir {
           if (others.isNotEmpty) {
             next.addAll(others);
             continue;
+          }
+          if (later.isNotEmpty) {
+            // Code that is gone by now can have asked for it.
+            final called = <Declaration>{}, open = [root];
+            while (open.isNotEmpty) {
+              final id = open.removeLast();
+              if (called.add(id)) open.addAll([...?bodies[id]?.callees]);
+            }
+            later.retainAll(called);
           }
           break;
         }

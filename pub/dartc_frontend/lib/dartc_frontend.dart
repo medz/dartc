@@ -263,6 +263,7 @@ final class LibraryMir(
           _showsStored(),
           _madeStored(),
           _shapes,
+          _reachedStored(old.reached),
         );
         return result;
       } on NeedsWhole catch (problem) {
@@ -463,6 +464,7 @@ final class LibraryMir(
           _showsStored(),
           _madeStored(),
           _shapes,
+          _reachedStored(),
         );
         _constants.leave();
         return MirProgram(facts, numbering._settled, known);

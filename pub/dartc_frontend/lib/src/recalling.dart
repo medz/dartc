@@ -39,6 +39,13 @@ enum _About() {
 /// A constant that is made when it is first read, and its type.
 typedef _StoredMade = (Declaration id, List<String> type);
 
+/// The types that stood for a type parameter, and the functions that change with
+/// more of them.
+typedef _StoredReached = ({
+  List<List<String>> types,
+  List<Declaration> readers,
+});
+
 /// Deferred functions that change with what [about] tells. For classes and
 /// functions these have to fit [type], if there is one.
 final class _Question(final _About about, [final List<String>? type]) {
@@ -134,8 +141,38 @@ final class _Recall(
     return found;
   }
 
+  /// What stood for the type parameter with this [name].
+  _Reached reached(String name) {
+    final found = _Reached();
+    for (final words in old.reached[name]?.types ?? const <List<String>>[]) {
+      if (reader.find(words, except: changes.classes) case final type?) {
+        found.types.add(type);
+      }
+    }
+    _counts[name] = (found, found.types.length);
+    return found;
+  }
+
+  final _counts = <String, (_Reached, int)>{};
+
+  /// Whether the next program can still find [stored], the function object with
+  /// [tag], where the last one did.
+  bool lasts(int tag, _StoredTarget stored) {
+    final _StoredTarget(:type, :recipe, :bound) = stored;
+    if (_isGone(type) || _isGone(bound)) return false;
+    if (recipe == null) return true;
+    if (recipe.types.any(_isGone)) return false;
+    if (!changes.touched.contains(recipe.library)) return true;
+    // Only the function around a closure makes it, which is translated again.
+    return recipe.local < 0 && reader.routine(recipe) != null;
+  }
+
+  /// Whether [others] has been called.
+  bool hasOthers = false;
+
   /// Makes the boxes and the kinds that the last program had.
   void others() {
+    hasOthers = true;
     for (final (:kind, :made, shape: _, :values) in old.boxes) {
       final box = sources._boxOf(reader.readKind(kind) as _Record);
       final was = _isGone(made) ? box.kind : reader.readKind(made) as _Record;
@@ -197,6 +234,12 @@ final class _Recall(
       _made = _made.union(made);
       take(_About.constants.name);
     }
+    for (final MapEntry(key: name, value: (now, count))
+        in _counts.entries.toList()) {
+      if (now.types.length == count) continue;
+      _counts[name] = (now, now.types.length);
+      result.addAll(old.reached[name]?.readers ?? const []);
+    }
     final shapes = sources._shapes.length;
     if (shapes != _shapeCount) {
       _shapeCount = shapes;
@@ -224,7 +267,8 @@ extension on LibraryMir {
     }
 
     return {
-      ...old,
+      for (final MapEntry(key: tag, value: t) in old.entries)
+        if (_recall!.lasts(tag, t)) tag: t,
       for (final t in _closures.targets)
         t.tag: _StoredTarget(
           words(t.type),
@@ -240,7 +284,14 @@ extension on LibraryMir {
     };
   }
 
+  /// What the last program had, if nothing has asked for it.
+  _Stored? get _unread => switch (_recall) {
+    _Recall(hasOthers: false, :final old) => old,
+    _ => null,
+  };
+
   List<_StoredBox> _boxesStored() => [
+    ...?_unread?.boxes,
     for (final box in _boxes.values)
       if (box.made case final made?)
         (
@@ -258,7 +309,29 @@ extension on LibraryMir {
       (id, (_TypeWriter(model)..add(_constantType(value))).words),
   ];
 
+  Map<String, _StoredReached> _reachedStored([
+    Map<String, _StoredReached> old = const {},
+  ]) => {
+    ...old,
+    for (final MapEntry(key: v, :value) in _reached.entries)
+      if (_nameOf(v) case final name)
+        name: (
+          types: [
+            for (final t in value.types) (_TypeWriter(model)..add(t)).words,
+          ],
+          readers: {
+            ...?old[name]?.readers,
+            for (final r in value.readers)
+              switch (r) {
+                _Instance(:final id) || _Deferred(:final id) => id,
+                _ => throw StateError('$r'),
+              },
+          }.toList(),
+        ),
+  };
+
   List<List<String>> _showsStored() => [
+    ...?_unread?.shows,
     for (final kind in _closures.shows)
       (_TypeWriter(model)..addKind(kind)).words,
   ];

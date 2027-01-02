@@ -136,12 +136,22 @@ final class CommandBuilder(
       _start();
       return await whole();
     }
-    return () => _build(
-      read,
-      identifier: identifier,
-      namesFunctions: namesFunctions,
-      demands: assets,
-    );
+    return () async {
+      var isDone = false;
+      try {
+        final image = await _build(
+          read,
+          identifier: identifier,
+          namesFunctions: namesFunctions,
+          demands: assets,
+        );
+        isDone = true;
+        return image;
+      } finally {
+        // The next program cannot go on from half of one.
+        if (!isDone && _base == null) _start();
+      }
+    };
   }
 
   /// Whether only the whole program tells how its functions become code: where
@@ -299,10 +309,12 @@ final class CommandBuilder(
   void _names(Map<String, int> all) {
     if (Platform.environment['DARTC_NAMES'] case final path?) {
       final ids = {for (final e in _code.symbols.entries) e.value: '${e.key}'};
-      File(path).writeAsStringSync([
-        for (final e in all.entries)
-          '${e.value.toRadixString(16)} ${e.key} ${ids[e.key] ?? ''}',
-      ].join('\n'));
+      File(path).writeAsStringSync(
+        [
+          for (final e in all.entries)
+            '${e.value.toRadixString(16)} ${e.key} ${ids[e.key] ?? ''}',
+        ].join('\n'),
+      );
     }
   }
 
