@@ -18,7 +18,7 @@ final class _Places({
         (address: section[part], offset: section.offsetOf(part), bytes: bytes);
     final _PeImage(:code, _places: filled) = image;
     final entries = Int64List(filled.length);
-    var at = image._relocations.fileAt, page = -1;
+    var at = filled.isEmpty ? 0 : image._relocations.fileAt, page = -1;
     for (final (i, address) in filled.indexed) {
       if (address & -_pageBytes != page) {
         // Each block starts at a whole word with its page and size.

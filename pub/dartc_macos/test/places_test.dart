@@ -38,7 +38,7 @@ void main() {
         onLinked: (image) => linked = image,
       );
       final LinkedImage(:addresses, :places) = linked!;
-      expect(places.offsetOf(addresses['entry']!), places.text.offset);
+      expect(addresses['entry'], places.text.address);
     });
 
     test('other words of an image can hold addresses on ${machine.name}', () {
