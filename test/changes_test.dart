@@ -311,6 +311,7 @@ enum Color { red, green; $isStatic final int zero = 4; final int first = 5; fina
 ''');
         await writeExecutable((await builds.build()).stream, program);
         final result = (await runTestProgram(program))!;
+        expect(result.exitCode, 0);
         expect('${result.stdout}${result.stderr}'.trim(), wanted);
       }
     },
@@ -362,7 +363,8 @@ $there
 import 'marks.dart';
 export 'marks.dart';
 class Pair { ${pair.join(' ')} }
-class Other {}
+class Other extends Box<T Function<T>(T)> {}
+class Box<T> {}
 class Held { $held }
 extension type Id($id it) {}
 class Inner { $inner }
@@ -372,6 +374,7 @@ Object marked() => Tagged();
 ''');
       await writeExecutable((await builds.build()).stream, program);
       final result = (await runTestProgram(program))!;
+      expect(result.exitCode, 0);
       expect('${result.stdout}${result.stderr}'.trim().split('\n'), [
         '[1, 2]',
         '[Other:-., Held:(3, 4).]',
@@ -420,6 +423,7 @@ $held class Held {}
       }
       await writeExecutable((await builds.build()).stream, program);
       final result = (await runTestProgram(program))!;
+      expect(result.exitCode, 0);
       expect('${result.stdout}${result.stderr}'.trim(), wanted);
     }
   });

@@ -133,31 +133,38 @@ extension on LibraryMir {
   /// for new ones.
   void _renewVersions(Set<String> changed) {
     String nameOf(InterfaceElement e) => '${e.library.uri} ${e.name}';
-    final found = <InterfaceElement>{}, rest = <InterfaceElement>[];
+    final found = <ClassId>{}, rest = <InterfaceElement>[];
+    final versions = numbering!._versions;
+    bool renew(InterfaceElement e) {
+      final name = nameOf(e), last = versions[name]?.substring(1) ?? '0';
+      versions[name] = '#${int.parse(last) + 1}';
+      return found.add(e.classId);
+    }
+
     for (final l in libraries.own) {
       for (final e in l.declarations.whereType<InterfaceElement>()) {
-        changed.contains(nameOf(e)) ? found.add(e) : rest.add(e);
+        changed.contains(nameOf(e)) ? renew(e) : rest.add(e);
       }
     }
     // A type argument can be one that comes later.
     for (var count = -1; count < found.length;) {
       count = found.length;
       rest.removeWhere(
-        (e) => e.allSupertypes.any((t) => _names(t, found)) && found.add(e),
+        (e) => e.allSupertypes.any((t) => _names(t.id, found)) && renew(e),
       );
-    }
-    final versions = numbering!._versions;
-    for (final name in found.map(nameOf)) {
-      versions[name] = '#${int.parse(versions[name]?.substring(1) ?? '0') + 1}';
     }
   }
 
   /// Whether [type] has one of [classes] in it.
-  bool _names(DartType type, Set<InterfaceElement> classes) {
-    if (type is InterfaceType && classes.contains(type.element)) return true;
+  bool _names(TypeId type, Set<ClassId> classes) {
+    final types = model.types;
+    if (types.kind(type) == .interface &&
+        classes.contains(types.classOf(type))) {
+      return true;
+    }
     var result = false;
-    model.types.mapParts(type.id, (part) {
-      result = result || _names(model.type(part), classes);
+    types.mapParts(type, (part) {
+      result = result || _names(part, classes);
       return part;
     });
     return result;
