@@ -124,7 +124,9 @@ extension on _Codegen {
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
     final grants = simplifies && !collectsAlways && isolates == null;
     final grant = grants && heap.isNotEmpty ? _grant(root) : null;
-    final watches = _nestsWithoutLimit(bodies);
+    // That takes a handler of signals, which a program without the runtime has
+    // for itself.
+    final watches = !_marked.contains(root) && _nestsWithoutLimit(bodies);
     final arguments = _argumentsOf(bodies[root]!);
     final (code, mode, frames) = await _compile(
       [root],

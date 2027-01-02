@@ -216,14 +216,15 @@ extension on _Codegen {
     IsolateLayout? isolates, {
     bool watches = false,
   }) async {
-    final pool = _serviceSymbol(runRanges), thread = _serviceSymbol(openThread);
+    final services = {
+      for (final id in [runRanges, openThread, failThread]) _serviceSymbol(id),
+    };
     if (heap.isEmpty &&
         !_throws(code.fragments) &&
         isolates == null &&
         !watches &&
         !code.fragments.any(
-          (f) =>
-              f.relocations.any((r) => r.symbol == pool || r.symbol == thread),
+          (f) => f.relocations.any((r) => services.contains(r.symbol)),
         )) {
       return const [];
     }

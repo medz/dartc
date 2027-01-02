@@ -4,6 +4,9 @@ part of '../dartc_driver.dart';
 /// `@heapless` marks, those that threads without an isolate enter, and what they
 /// call. Throws a [CompileFailure] if the source marks one that uses the heap.
 ///
+/// A program whose `main` is heapless has no runtime. What fails in it ends the
+/// process, as in a thread without an isolate.
+///
 /// This looks at the [bodies] as the front end gives them, so the answer is the
 /// same however they are optimized. What is added to a function later has to
 /// leave those alone. Those `ofThreads` do without the heap even where they fail.
@@ -22,6 +25,8 @@ part of '../dartc_driver.dart';
         problems.add(_tell(problem, facts));
       }
       all.addAll(walk.callers.keys);
+      // Nothing of such a program throws.
+      if (root == facts.start) threads.add(root);
     }
   }
   for (final MapEntry(key: root, value: entry) in facts.entries.entries) {
@@ -184,7 +189,11 @@ String? _heapFault(
     _ when calls => 'calls what only a run tells',
     TextOp() when collects => 'makes a String',
     _ when collects || allocates.isNotEmpty => _makesObject,
-    _ when [...reads, ...writes].any(_ofObjects.contains) => 'uses an object',
+    // Only constants can be there to read.
+    _
+        when reads.contains(MemoryKind.output) ||
+            writes.any(_ofObjects.contains) =>
+      'uses an object',
     _ => null,
   };
 }

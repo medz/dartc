@@ -155,9 +155,10 @@ final class CommandBuilder(
   }
 
   /// Whether only the whole program tells how its functions become code: where
-  /// it is in several files, or threads run functions without the heap.
+  /// it is in several files, or functions fail without the heap.
   static bool _needsWhole(ProgramFacts facts) =>
       facts.features != null ||
+      facts.heapless.containsKey(facts.start) ||
       facts.entries.values.any((e) => e.heapless == .onThread);
 
   /// Has all be as it was when [base] was made.

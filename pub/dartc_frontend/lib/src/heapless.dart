@@ -25,7 +25,11 @@ extension on LibraryMir {
           if (_isNative(element))
             id: 'is a function of C that is no leaf'
           else if (built.contains(id))
-            id: _heapFault(element),
+            id:
+                element == entry &&
+                    !_commandSignature(element as TopLevelFunctionElement)
+                ? 'takes what no command gets'
+                : _heapFault(element),
     };
   }
 
@@ -47,7 +51,9 @@ extension on LibraryMir {
       element.returnType,
     ];
     final object = types.where((type) => !_isPlain(type.erased)).firstOrNull;
-    return object == null ? null : 'has a value of the type $object';
+    if (object == null) return null;
+    final advice = _isForeignObject(object) ? '. Take a Pointer<$object>.' : '';
+    return 'has a value of the type $object$advice';
   }
 
   /// Whether a value of [type] is some numbers and no object.

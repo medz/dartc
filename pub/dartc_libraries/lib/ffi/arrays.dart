@@ -41,7 +41,9 @@ final class Array<T extends NativeType>._(
 
   const factory variableMulti(List<int> dimensions, {int variableDimension}) =
       _ArraySize<T>.variableMulti;
+}
 
+extension _Elements<T extends NativeType> on Array<T> {
   /// Where the element [index] of [size] bytes starts in [_bytes].
   int _at(int index, int size) {
     if (index < 0 || index >= _limit) {

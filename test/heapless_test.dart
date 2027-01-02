@@ -1,6 +1,7 @@
 @Tags(['native'])
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -28,7 +29,8 @@ const _refused = [
   (
     'int f(int n) => numbers[n]; final numbers = [1, 2, 3];',
     'f(1)',
-    "'f' is heapless: it calls '_List.[]'",
+    "'f' is heapless: it calls 'numbers' (main.dart:3), but that uses the "
+        "variable 'numbers'",
   ),
   (
     'int f(int n) { try { return g(n); } catch (_) { return 0; } } '
@@ -61,6 +63,13 @@ const _refused = [
     'void g() { const it = 1; @it @heapless int f(int n) => n; print(f(1)); }',
     'g()',
     "'g.f' is heapless, but is inside of another function",
+  ),
+  (
+    'int f(N n) => n.key; '
+        'final class N extends Struct { @Int32() external int key; }',
+    'f(nullptr.cast<N>().ref)',
+    "'f' is heapless, but has a value of the type N. Take a "
+        'Pointer<N>.',
   ),
   ('Future<void> f() async {}', 'f()', "'f' is heapless, but can suspend"),
   (
@@ -140,6 +149,146 @@ void main() {
 }
 ''');
     await expectRuns(await buildByCommand(source.path), output: 'true 3\n');
+  });
+
+  test('a heapless function uses structs, unions and arrays', () async {
+    final source = File('${work.path}/main.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+import 'dartc:memory';
+
+final class Inner extends Struct {
+  @Int16()
+  external int first;
+  @Int32()
+  external int second;
+}
+
+final class Either extends Union {
+  @Int32()
+  external int whole;
+  @Float()
+  external double real;
+}
+
+final class Node extends Struct {
+  external Pointer<Node> next;
+  @Int32()
+  external int key;
+  external Inner inner;
+  external Either either;
+  @Array(4)
+  external Array<Int32> numbers;
+  @Array(2, 2)
+  external Array<Array<Uint8>> grid;
+  @Array(2)
+  external Array<Inner> many;
+  @Array(2)
+  external Array<Pointer<Node>> links;
+}
+
+@heapless
+void push(Pointer<Node> node, Pointer<Node> next, int key) {
+  final it = node.ref
+    ..next = next
+    ..key = key;
+  it.inner.second = key * 2;
+  it.grid[1][1] = 9;
+  it.links[1] = next;
+  final numbers = it.numbers;
+  for (var i = 0; i < 4; i++) {
+    numbers[i] = i + key;
+  }
+  node.ref.either.real = 1.0;
+  node.ref.many[1].second += 5;
+  next.ref = node.ref;
+}
+
+@heapless
+int sum(Pointer<Node> first) {
+  var total = 0;
+  for (var node = first; node != nullptr; node = node.ref.next) {
+    final inner = node.ref.inner;
+    total += (node.ref).key + inner.second;
+  }
+  return total;
+}
+
+@heapless
+int look(Pointer<Node> nodes, int i) =>
+    nodes[i].numbers[3] +
+    nodes[i].grid[1][1] * 10 +
+    nodes[i].many[1].second * 1000 +
+    nodes[i].links[1].address;
+
+void main() {
+  final memory = Address.allocate(3 * sizeOf<Node>())
+    ..fill(3 * sizeOf<Node>());
+  final nodes = Pointer<Node>.fromAddress(memory.value);
+  push(nodes, nodes + 1, 3);
+  push(nodes + 1, nodes + 2, 4);
+  nodes[2].next = nullptr;
+  print([sum(nodes), look(nodes, 1) - (nodes + 2).address]);
+  print(nodes.ref.either.whole);
+  memory.free();
+}
+''');
+    await expectRuns(
+      await buildByCommand(source.path),
+      output: '[33, 10097]\n1065353216\n',
+    );
+  });
+
+  test('a program whose main is heapless has no runtime', () async {
+    final source = File('${work.path}/main.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+import 'dartc:memory';
+
+@heapless
+int share(Pointer<Int64> of, int among) {
+  return of[1] ~/ among;
+}
+
+@heapless
+int depth(int n) => n < 2 ? 1 : 1 + depth(n ~/ 2) + depth(n - 2);
+
+@heapless
+void main() {
+  final memory = Address.allocate(64);
+  final numbers = Pointer<Int64>.fromAddress(memory.value);
+  numbers[1] = depth(20);
+  numbers[0] = share(numbers, 2);
+  numbers[2] = 0;
+  share(numbers, numbers[2]);
+}
+''');
+    final program = await buildByCommand(source.path, flags: ['--symbols']);
+    await expectResult(program, (
+      exitCode: 1,
+      stdout: '',
+      stderr:
+          'Unhandled exception:\nIntegerDivisionByZeroException\n'
+          '#0 share (main.dart:5)\n',
+    ));
+    // Windows has the names of functions in no program.
+    if (!Platform.isWindows) {
+      final content = latin1.decode(File(program).readAsBytesSync());
+      expect(content, contains('dartc:runtime.failThread'));
+      for (final name in ['collect', 'throwObject', 'watchStack']) {
+        expect(content, isNot(contains('dartc:runtime.$name')));
+      }
+    }
+    final alone = File(await buildByCommand(source.path)).lengthSync();
+    source.writeAsStringSync(
+      source.readAsStringSync().replaceFirst(
+        '@heapless\nvoid main',
+        'void main',
+      ),
+    );
+    final usual = File(await buildByCommand(source.path)).lengthSync();
+    expect(alone * 3, lessThan(usual * 2));
+    if (Platform.isLinux) expect(alone, lessThan(2560));
   });
 
   test('a kill waits for a heapless function', () async {

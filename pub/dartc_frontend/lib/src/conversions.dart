@@ -38,6 +38,11 @@ extension on _Builder {
     final from = value.kind;
     if (to is _Late) return _given(to, value);
     if (from is _Lanes) return _as(_outOfWords(value), to);
+    if (to is _View) {
+      final object = _as(value, to.cls.kind).word;
+      return _view(to.cls, value.type, (_, place) => _readField(object, place));
+    }
+    if (from is _View) return _as(_outOfView(value), to);
     if (to is _Pointer) {
       return _Typed(to, [_addressIn(value)], value.type);
     }
@@ -122,6 +127,8 @@ extension on _Builder {
       case final _Functions kind:
         _opened(kind);
         return value.as(_Value.managed);
+      case _View():
+        return _toGeneral(_outOfView(value));
       case final _Instances kind:
         sources._makeGeneral(kind);
         return value.as(_Value.managed);
@@ -267,6 +274,7 @@ extension on _Builder {
     _Value.nullValue => _literal(1),
     _Instances(nullable: false) || _Numbers(none: false) => null,
     _Pointer() ||
+    _View() ||
     _Memory(nullable: false) ||
     _Record(nullable: false) ||
     _Functions(nullable: false) => null,
@@ -320,6 +328,11 @@ extension on _Builder {
       return value.as(narrowed);
     }
     if (kind is _Functions) return value.as(_promotedFunction(kind, type));
+    if (kind is _View) {
+      return _isView(type)
+          ? value.as(_View(objects.at(type as InterfaceType)))
+          : value;
+    }
     if (kind is _Pointer && to is _Instances && to.areNamed) _unreachable();
     if (kind is _Pointer || to is _Pointer) return value;
     if (to == null || to == _Value.managed) return value;
@@ -452,7 +465,7 @@ extension on _Builder {
     }
     if (from is _Record && to is _Record) return from.shape == to.shape;
     int family(_Kind kind) => switch (kind) {
-      _Instances() || _Pointer() => 0,
+      _Instances() || _Pointer() || _View() => 0,
       _Value.string || _Value.optionalString => 1,
       _Value.boolean || _Value.optionalBoolean => 2,
       _Functions() => 3,
@@ -462,20 +475,6 @@ extension on _Builder {
     };
     return family(from) == family(to);
   }
-
-  /// [Assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15922-L15967)
-  /// The expression keeps the right operand's representation, even when
-  /// a dynamic check unboxes the value for a setter or variable.
-  ({_Typed result, _Typed checked}) _incoming(Node rhs, DartType type) {
-    final value = _expression(rhs);
-    _showAs(type, value, rhs);
-    return (
-      result: value,
-      checked: _checked(type, value, own: scope.resolve(_typeOf(rhs))),
-    );
-  }
-
-  _Typed _evaluated(Node node, DartType type) => _incoming(node, type).checked;
 
   /// Whether what is known of [value] says that it has the type [type].
   bool _proves(_Typed value, DartType type) {
@@ -512,6 +511,7 @@ extension on _Builder {
             type.element.name == own.name,
       _Storage() || _Suspended() => _declared(type) == actual,
       _Pointer(type: final own) => fits(own),
+      _View() => false,
       final _Record record => _recordFits(record, type),
       _Functions(:final targets, type: final own, nullable: final none) =>
         (nullable || !none) &&

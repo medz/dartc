@@ -57,7 +57,7 @@ extension on _Builder {
       case .breaking || .continuing:
         return _leave(node, breaking: kind == .breaking);
       case .expressionStatement:
-        _expression(left);
+        _evaluate(left);
         return false;
       case .rethrowing:
         _rethrow();
