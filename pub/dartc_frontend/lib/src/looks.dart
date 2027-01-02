@@ -42,7 +42,7 @@ extension on LibraryMir {
         .where((f) => !f.isStatic || e is EnumElement)
         .map(_memberLook(own));
     return .fromList([
-      _numberOf('$above $variables'),
+      _numberOf([...above, ...variables].join(',')),
       for (final look in e.members.map(_memberLook(own))) _numberOf(look),
     ]);
   }
@@ -51,7 +51,7 @@ extension on LibraryMir {
       (member) => switch (member) {
         // What it starts with is up to the constructors, unless it is late.
         FieldElement(:final name, :final type, :final isLate, :final isFinal) =>
-          '$name:$isLate $isFinal ${isLate && member.hasInitializer} '
+          '$name:${member.isStatic} $isLate $isFinal ${isLate && member.hasInitializer} '
               '${member.isAbstract || member.isExternal} ${type.keyWithin(own)}',
         ExecutableElement(:final name, :final type) =>
           '$name ${type.keyWithin(own)}',
