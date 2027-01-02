@@ -6,7 +6,8 @@ extension on LibraryMir {
     try {
       final part = _Partial(this, old, _changesSince(old));
       final result = part.build(start!);
-      numbering!._nextStored = _store(part.reached, old)..facts = result.facts;
+      numbering!._nextStored = _store(part.reached, old, part.changes.touched)
+        ..facts = result.facts;
       return result;
     } on NeedsWhole {
       numbering!

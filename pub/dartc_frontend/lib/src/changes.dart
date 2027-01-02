@@ -59,7 +59,10 @@ extension on LibraryMir {
         }
       }
     });
-    if (isSeen) _addUsers(touched);
+    if (isSeen) {
+      _addUsers(touched);
+      _noteLooks(old.looks, touched, names, members, classes);
+    }
     return _Changes(touched, names, members, _newVersions(classes));
   }
 
@@ -90,11 +93,20 @@ extension on LibraryMir {
     if (name.startsWith(RegExp(r'[\w$]'))) name = name.replaceFirst('=', '');
     // Its parameters tell which of the two it is.
     for (final name in [name, if (name == '-') 'unary-']) {
-      if (owner.isNotEmpty) {
-        names.add(name.startsWith('_') ? '$uri $name' : name);
-      }
-      if (was != null) members.add('$uri $owner.$name');
+      _noteMember(uri, owner, name, names, was == null ? {} : members);
     }
+  }
+
+  /// Takes note of the declaration [name] in the class [owner], if any.
+  void _noteMember(
+    String uri,
+    String owner,
+    String name,
+    Set<String> names,
+    Set<String> members,
+  ) {
+    if (owner.isNotEmpty) names.add(name.startsWith('_') ? '$uri $name' : name);
+    members.add('$uri $owner.$name');
   }
 
   /// Adds the libraries of the program that can see one of [touched].

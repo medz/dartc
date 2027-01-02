@@ -27,6 +27,9 @@ final class _Stored(
 
   /// What stands for the type parameters whose code all types share.
   final Map<String, _StoredReached> reached,
+
+  /// What the classes of the objects and those above them are like.
+  final Map<String, Int64List> looks,
 ) {
   late final ProgramFacts facts;
 }
@@ -42,8 +45,13 @@ typedef _General = ({
 
 extension on LibraryMir {
   /// What this program had, of which [old] has the part that is not new. The
-  /// deferred functions are among [reached].
-  _Stored _store(Set<Declaration> reached, [_Stored? old]) => _Stored(
+  /// deferred functions are among [reached]. What classes are like in the
+  /// libraries that were [touched] since are others.
+  _Stored _store(
+    Set<Declaration> reached, [
+    _Stored? old,
+    Set<String> touched = const {},
+  ]) => _Stored(
     _trees,
     {...?old?.world, ..._worldOf()},
     old?.idle ??
@@ -65,6 +73,7 @@ extension on LibraryMir {
     _madeStored(),
     _shapes,
     _reachedStored(old?.reached ?? const {}),
+    _looks(old?.looks ?? const {}, touched),
   );
 
   /// All that functions which are only made at the end follow from, as names.

@@ -35,6 +35,7 @@ export 'src/native_types.dart';
 part 'src/combinations.dart';
 part 'src/instances.dart';
 part 'src/lanes.dart';
+part 'src/looks.dart';
 part 'src/libraries.dart';
 part 'src/library_ends.dart';
 part 'src/primitives.dart';

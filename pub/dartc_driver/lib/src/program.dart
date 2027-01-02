@@ -73,6 +73,7 @@ _Arguments _argumentsOf(MirFunction main) {
   GeneralTags? general, {
   required bool watches,
   required IsolateLayout? isolates,
+  required bool quickly,
 }) {
   final called = _calledIn(code);
   if (called.contains(_serviceSymbol(registerResource))) {
@@ -88,10 +89,10 @@ _Arguments _argumentsOf(MirFunction main) {
     hasIsolates: isolates != null,
   );
   // The command is public and the first private body has no predecessor
-  // with which it could share an address.
-  final entry = command == null
-      ? null
-      : compile(command).before(code.fragments.first.symbol);
+  // with which it could share an address. A program that can change has to go
+  // where another first body is then.
+  final next = quickly ? '' : code.fragments.first.symbol;
+  final entry = command == null ? null : compile(command).before(next);
   if (entry != null) {
     code.fragments.insert(0, entry);
     called.addAll(entry.relocations.map((r) => r.symbol));
@@ -333,6 +334,7 @@ typedef _Pool = ({
     general,
     watches: watches,
     isolates: isolates,
+    quickly: quickly,
   );
   called.addAll(backed?.references.values ?? const []);
   final start = entry?.symbol ?? symbolOf(main);

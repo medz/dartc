@@ -92,6 +92,11 @@ void main(List<String> arguments) => print('\$arguments \$near');
   _write('near.dart', 'class A {} final near = A() is Object;');
   await watched.says('[a] true');
   await watched.tells('The program ended with 0.');
+  for (final text in ['one', 'two']) {
+    _write('main.dart', 'void main() => print("$text");');
+    await watched.says(text);
+    await watched.tells('The program ended with 0.');
+  }
   if (Platform.isWindows) return;
   expect(await watched.end(), 0);
   expect(Directory('${_work.path}/programs').listSync(), isEmpty);

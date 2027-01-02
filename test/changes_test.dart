@@ -148,6 +148,53 @@ const _steps = <String, Map<String, String>>{
   'no part': {},
 };
 
+/// A program whose library `tests` sees none of the others.
+const _meant = {
+  'kinds': r'''
+mixin Mine { String get own => 'mine'; }
+mixin Yours implements Comparable<Object> { String get own => 'yours'; @override int compareTo(Object o) => 0; }
+class One { Object say() => 'one'; }
+class Two implements Comparable<Two> { int get two => 2; Object say() => two; @override int compareTo(Two o) => 0; }
+typedef Base = One;
+typedef Told = int;
+const start = 1;
+abstract class Above { int give(int a); }
+''',
+  'others': r'''
+export 'kinds.dart' hide Mine;
+mixin Mine implements Comparable<Object> { String get own => 'other'; @override int compareTo(Object o) => 1; }
+''',
+  'values': r'''
+import 'kinds.dart';
+class Alias = Object with Mine;
+class Below extends Base { final first = start; }
+class Given extends Above { @override give(a) => a; }
+class Teller { Told tell(Told a) => a; }
+final all = <Object>[Alias(), Below(), Given(), Teller(), Given().give, Teller().tell];
+''',
+  'tests': r'''
+String test(Object o) => [o is Comparable<Object>, o is Comparable, o is int Function(int), o is num Function(num), o is Object Function(Never)].join(' ');
+Object? tried(Object? Function() f) { try { return f(); } on NoSuchMethodError { return 'none'; } on TypeError { return 'type'; } }
+void tell(List<Object> all) { for (final dynamic o in all) { print([test(o), o.runtimeType, tried(() => o.own), tried(() => o.say()), tried(() => o.first), tried(() => o.give(1)), tried(() => o.give(1.5)), tried(() => o.tell(2)), tried(() => o.tell(2.5))]); } }
+''',
+  'main': r'''
+import 'tests.dart';
+import 'values.dart';
+void main() => tell(all);
+''',
+};
+
+const _meanings = [
+  {'= Object with Mine': '= Object with Yours'},
+  {'Base = One': 'Base = Two'},
+  {'Told = int': 'Told = num'},
+  {'start = 1': 'start = 1.5'},
+  {'start = 1': "start = 's'"},
+  {'int give(int a)': 'num give(num a)'},
+  {"import 'kinds.dart'": "import 'others.dart'"},
+  <String, String>{},
+];
+
 void main() {
   test('each change gives the program that a whole build gives', () async {
     final made = Directory.systemTemp.createTempSync('dartc-changes-');
@@ -188,6 +235,31 @@ void main() {
       if (target == .linuxX64) expect(builds.isAnew, others, reason: step);
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('each change reaches what looks the same but means another', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    Rebuilds fresh() =>
+        Rebuilds(main, libraries, CompileOptions(target: target));
+    final builds = fresh();
+    Future<String> told(Rebuilds builds) async {
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      return '${result.stdout}${result.stderr}${result.exitCode}';
+    }
+
+    for (final changes in [const <String, String>{}, ..._meanings]) {
+      _meant.forEach((name, text) {
+        final now = changes.entries.fold(
+          text,
+          (text, change) => text.replaceAll(change.key, change.value),
+        );
+        File('${made.path}/$name.dart').writeAsStringSync(now);
+      });
+      expect(await told(builds), await told(fresh()), reason: '$changes');
+    }
+  });
 
   test('each change leaves the program its libraries of C', () async {
     final made = Directory.systemTemp.createTempSync('dartc-changes-');
