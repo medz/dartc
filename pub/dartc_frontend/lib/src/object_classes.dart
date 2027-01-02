@@ -73,8 +73,10 @@ final class _Objects(final LibraryMir sources) {
   /// The tag behind [_numbers].
   int get endTag => firstTag + _numbers.length;
 
+  /// Whether nothing is an object of [e] itself. C can have a struct or union
+  /// that is abstract, whose fields and elements are objects.
   static bool _isAbstract(InterfaceElement e) =>
-      e is MixinElement || e is ClassElement && e.isAbstract;
+      e is MixinElement || e is ClassElement && e.isAbstract && !_isCompound(e);
 
   /// [classes] with each before its subclasses, and those before any other.
   static Iterable<InterfaceElement> _inherited(List<InterfaceElement> classes) {
