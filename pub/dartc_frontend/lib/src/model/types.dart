@@ -164,7 +164,10 @@ final class InterfaceType(
   InterfaceType? asInstanceOf(InterfaceElement superclass) {
     if (identical(superclass, element)) return plain;
     if (isDartCoreNull || isDartAsyncFutureOr) return null;
-    final type = model.headers.supertypeOf(plain.id, superclass.classId);
+    final type = model.algebra.classes.supertypeOf(
+      plain.id,
+      superclass.classId,
+    );
     return type == TypeId.none ? null : model.type(type) as InterfaceType;
   }
 

@@ -119,14 +119,14 @@ final class ConstantExpressions(
   bool? _isInstance(ConstantId value, TypeId type) {
     final own = _program.members.erased(_inside(type));
     if (value == .unknown || _types.isOpen(own)) return null;
-    return _program.algebra.subtypes.isSubtype(_values.typeOf(value), own);
+    return _program.runTime.subtypes.isSubtype(_values.typeOf(value), own);
   }
 
   /// The default [value] of the parameter above [parameter], which has it too if
   /// its own type admits that.
   /// [Super parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/super-parameters/feature-specification.md#L85-L88)
   ConstantId inherited(Node parameter, ConstantId value) {
-    final type = _body.type(parameter), subtypes = _program.algebra.subtypes;
+    final type = _body.type(parameter), subtypes = _program.runTime.subtypes;
     // A value of an extension type is the one that it stands for.
     final erased = _program.members.erased(type);
     if (subtypes.isSubtype(_values.typeOf(value), erased)) return value;

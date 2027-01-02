@@ -191,9 +191,13 @@ final class ConstantValues(final Program program) {
     if (_declarations.kind(owner) == .extensionType) return fields.values.first;
     final ordered = fields.keys.toList()
       ..sort((a, b) => a.index.compareTo(b.index));
-    return constants.instance(type, [
-      for (final field in ordered) ...[field.index, fields[field]!.index],
-    ], enumValue);
+    return constants.instance(
+      program.runTime.canonical.normalize(program.members.erased(type)),
+      [
+        for (final field in ordered) ...[field.index, fields[field]!.index],
+      ],
+      enumValue,
+    );
   }
 
   /// Sets the [fields] of a new instance as the constructor [id] of [type]

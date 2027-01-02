@@ -7,6 +7,7 @@ void main() {
   test('values', _testValues);
   test('equal values', _testIdentity);
   test('functions as values', _testFunctions);
+  test('types above with extension types', _testErased);
   test('constructors', _testConstructors);
   test('expressions that are not constant', _testExpressions);
   test('operators that fail', _testOperators);
@@ -100,6 +101,29 @@ void main() {
   const Check(!identical(Box.of, Numbers.of));
   const int Function(int) own = same;
   const Check(identical(own, same<int>));
+}
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L1432-L1449)
+void _testErased() => expectRules('''
+class const Check(bool holds) {
+  this : assert(holds);
+}
+extension type const Meters(double value) {}
+class Of<T> {
+  const Of();
+}
+class OfMeters extends Of<Meters> {
+  const OfMeters();
+}
+class const Holder<T>(final T value);
+const Object any = OfMeters();
+const Of<Meters> known = OfMeters();
+void main() {
+  const Check(any is Of<Meters> && any is Of<double> && any is! Of<int>);
+  const Check(identical(any as Of<Meters>, known));
+  const Holder<Of<Meters>>(OfMeters());
+  const Check(identical(const Of<Meters>(), const Of<double>()));
 }
 ''');
 
