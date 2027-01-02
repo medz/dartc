@@ -47,6 +47,7 @@ Future<void> main() async {
   final p = ReceivePort(); p.sendPort.send([const Square(7), (1, 'm'), {'a': [1]} /*message*/]); print(await p.first);
   final d = <dynamic>[1, 'x', [2] /*dynamic*/]; for (final x in d) { print(x.toString() + '${x.hashCode is int}'); }
   for (final s in shapes) { s[1] = s > const Square(2); print([s + 1, -s, s[3]]); }
+  print(await Stream.fromIterable([1, 2]).map((i) => i * 2).toList());
   print(Old.number); print([Made(4).a, Made(4).got, Made.twice(4).got, Pair2(3).a, Pair2(3).got]);
   /*statements*/
 }
