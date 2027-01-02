@@ -1,0 +1,6 @@
+buffer
+sink
+buffer Ā1,2
+true
+!
+sink!
