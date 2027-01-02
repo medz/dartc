@@ -462,16 +462,14 @@ final class _Partial(
     final fresh = {
       for (final (symbol: _, sort: _, key: _, :type) in sources._forms)
         if (type is InterfaceType &&
-            !sources._known.contains(
-              'form ${type.element.library.uri} ${type.element.name}',
-            ))
+            !sources._known.contains(sources._describedAs(type.element)))
           type.element,
     };
     if (fresh.isEmpty) return;
     for (final key in sources._known) {
       if (!key.startsWith('form ')) continue;
       final [_, uri, name] = key.split(' ');
-      final element = reader._find(uri, name);
+      final element = reader._find(uri, name.split('#').first);
       // That one tells it from now on.
       if (element != null &&
           element.allSupertypes.any((t) => fresh.contains(t.element))) {

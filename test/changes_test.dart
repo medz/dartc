@@ -316,6 +316,71 @@ enum Color { red, green; $isStatic final int zero = 4; final int first = 5; fina
     },
   );
 
+  test('each change of a class reaches what only names it', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    void write(String name, String text) =>
+        File('${made.path}/$name.dart').writeAsStringSync(text);
+    write('main', '''
+import 'values.dart';
+String tell(Object o) {
+  final dynamic d = o;
+  String s = '\${o.runtimeType}:';
+  try { s += '\${d.kept}'; } on NoSuchMethodError { s += '-'; }
+  return '\$s.';
+}
+bool isMarked(Object o) => o is Marked;
+String kindOf(Object f) => '\${f is int Function()} \${f is Object Function([int])}';
+void main() {
+  final pair = Pair();
+  print([pair.a, pair.b]);
+  print([tell(Other()), tell(Held())]);
+  print([kindOf(Maker().id), kindOf(Maker().inner)]);
+  print([isMarked(marked()), isMarked(Held())]);
+}
+''');
+    const first = ['int a = 1;', 'int b = 2;'];
+    const held = 'final (int, int) kept = (3, 4);';
+    const marked = 'class Tagged implements Marked { final tag = 1; }';
+    final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+    for (final (pair, held, id, inner, here, there) in [
+      (first, held, 'int', '', marked, ''),
+      (first.reversed, held, 'int', '', marked, ''),
+      (first, '(int, int) get kept => (3, 4);', 'int', '', marked, ''),
+      (first, held, 'Object', '', marked, ''),
+      (first, held, 'int', 'final more = 1;', marked, ''),
+      (first, held, 'int', '', '', marked),
+      (first, held, 'int', '', marked, ''),
+    ]) {
+      write('marks', '''
+import 'values.dart';
+abstract interface class Marked {}
+$there
+''');
+      write('values', '''
+import 'marks.dart';
+export 'marks.dart';
+class Pair { ${pair.join(' ')} }
+class Other {}
+class Held { $held }
+extension type Id($id it) {}
+class Inner { $inner }
+class Maker { Id id() => Id(1); Inner inner([int a = 1]) => Inner(); }
+$here
+Object marked() => Tagged();
+''');
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      expect('${result.stdout}${result.stderr}'.trim().split('\n'), [
+        '[1, 2]',
+        '[Other:-., Held:(3, 4).]',
+        '[${id == 'int'} false, false true]',
+        '[true, false]',
+      ]);
+    }
+  });
+
   test('each change of memory that C knows reaches all that hold it', () async {
     final made = Directory.systemTemp.createTempSync('dartc-changes-');
     addTearDown(() => made.deleteSync(recursive: true));

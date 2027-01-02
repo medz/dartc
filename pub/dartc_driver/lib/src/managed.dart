@@ -290,7 +290,11 @@ Map<String, Uint8List> _programData(
 ) => {
   if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
   if (heap != null) ...heap._constants(text, frames),
-  unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
+  // The room behind the code has a table of its own.
+  unwindEntries: ?unwinding?.finish(
+    text.symbols,
+    text.symbols[_roomSymbol] ?? text.bytes.length,
+  ),
 };
 
 /// The storage that the [parts] of a program need. An isolate has the state of

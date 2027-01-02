@@ -52,31 +52,38 @@ extension on LibraryMir {
     Set<Declaration> reached, [
     _Stored? old,
     Set<String> touched = const {},
-  ]) => _Stored(
-    _trees,
-    {...?old?.world, ..._worldOf()},
-    old?.idle ??
-        {
-          for (final i in _instances.values)
-            if (i.waits) i.id,
-        },
-    [
-      ...?old?.classes,
-      for (final c in _objects.created)
-        (_TypeWriter(model)..add(c.shape)).words,
-    ],
-    {...?old?.recipes, ..._recipes()},
-    old == null ? _questions(reached) : _joinedQuestions(old),
-    _generalOf(),
-    _targetsStored(old?.targets ?? const {}),
-    _boxesStored(),
-    _showsStored(),
-    _madeStored(),
-    _shapes,
-    _reachedStored(old?.reached ?? const {}),
-    _looks(old?.looks ?? const {}, touched),
-    _layouts,
-  );
+  ]) {
+    final before = old?.targets ?? const <int, _StoredTarget>{};
+    final targets = _targetsStored(before);
+    // A function that is gone can come back.
+    bool isGone(int tag) => !targets.containsKey(tag);
+    final gone = {for (final tag in before.keys.where(isGone)) 'opened $tag'};
+    return _Stored(
+      _trees,
+      {...?old?.world.difference(gone), ..._worldOf()},
+      old?.idle ??
+          {
+            for (final i in _instances.values)
+              if (i.waits) i.id,
+          },
+      [
+        ...?old?.classes,
+        for (final c in _objects.created)
+          (_TypeWriter(model)..add(c.shape)).words,
+      ],
+      {...?old?.recipes, ..._recipes()},
+      old == null ? _questions(reached) : _joinedQuestions(old),
+      _generalOf(),
+      targets,
+      _boxesStored(),
+      _showsStored(),
+      _madeStored(),
+      _shapes,
+      _reachedStored(old?.reached ?? const {}),
+      _looks(old?.looks ?? const {}, touched),
+      _layouts,
+    );
+  }
 
   /// All that functions which are only made at the end follow from, as names.
   Set<String> _worldOf() => {
@@ -91,8 +98,7 @@ extension on LibraryMir {
     for (final s in _generalScalars) 'scalar $s',
     for (final k in _runtimeTypes.keys) 'type $k',
     for (final (symbol: _, sort: _, key: _, :type) in _forms)
-      if (type is InterfaceType)
-        'form ${type.element.library.uri} ${type.element.name}',
+      if (type is InterfaceType) _describedAs(type.element),
     for (final k in _boxes.keys) 'box $k',
     for (final e in entries.keys) 'entry $e',
     for (final id in _constants.made.values) 'made ${id.name}',
@@ -115,6 +121,12 @@ extension on LibraryMir {
     ])
       if (isSo) name,
   };
+
+  /// What tells that the supertypes of [e] are described.
+  String _describedAs(InterfaceElement e) {
+    final name = '${e.library.uri} ${e.name}';
+    return 'form $name${model.versions[name] ?? ''}';
+  }
 
   /// Takes what was so in the last program for what is.
   void _know(_Stored old) {

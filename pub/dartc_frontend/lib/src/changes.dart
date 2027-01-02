@@ -43,15 +43,16 @@ extension on LibraryMir {
       if (before != null && before.length != trees.length) {
         throw NeedsWhole('the parts of $uri');
       }
-      if (before == null) {
-        isSeen = true;
-        touched.add(uri);
-        return;
-      }
+      isSeen |= before == null;
       for (final (i, tree) in trees.indexed) {
-        if (_isSame(tree, before[i])) continue;
+        if (before != null && _isSame(tree, before[i])) continue;
         touched.add(uri);
-        final a = outlineOf(before[i].source), b = outlineOf(tree.source);
+        final a = before == null
+            ? const <String, String>{}
+            : outlineOf(before[i].source);
+        final b = outlineOf(tree.source);
+        // The order of the fields of a class decides where they are.
+        isSeen |= a.keys.join('\n') != b.keys.join('\n');
         for (final key in {...a.keys, ...b.keys}) {
           if (a[key] == b[key]) continue;
           isSeen = true;
@@ -59,6 +60,7 @@ extension on LibraryMir {
         }
       }
     });
+    var others = const <String>{};
     if (isSeen) {
       final layouts = _layouts;
       for (final MapEntry(:key, :value) in old.layouts.entries) {
@@ -66,8 +68,11 @@ extension on LibraryMir {
       }
       _addUsers(touched);
       _noteLooks(old.looks, touched, names, members, classes);
+      others = _newVersions(classes);
+      // A type that names one of them is another by now.
+      if (others.isNotEmpty) _noteLooks(old.looks, touched, names, members, {});
     }
-    return _Changes(touched, names, members, _newVersions(classes));
+    return _Changes(touched, names, members, others);
   }
 
   /// Takes note of what [key] in the library [uri] says: [was] before, [now]
@@ -82,7 +87,8 @@ extension on LibraryMir {
     Set<String> classes,
   ) {
     if (key.endsWith('{') && !key.contains(' ')) {
-      if (was != null) classes.add('$uri ${key.substring(0, key.length - 1)}');
+      // A program before the last one can have had what is new.
+      classes.add('$uri ${key.substring(0, key.length - 1)}');
       return;
     }
     final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
@@ -125,24 +131,39 @@ extension on LibraryMir {
     }
   }
 
-  /// Takes all of [changed] and the classes below them for new ones.
+  /// Takes all of [changed] and the classes whose supertypes name one of them
+  /// for new ones.
   Set<String> _newVersions(Set<String> changed) {
     if (changed.isEmpty) return const {};
     String nameOf(InterfaceElement e) => '${e.library.uri} ${e.name}';
-    final found = {
-      for (final l in libraries.own)
-        for (final e in l.declarations)
-          if (e is InterfaceElement &&
-              (changed.contains(nameOf(e)) ||
-                  e.allSupertypes.any(
-                    (t) => changed.contains(nameOf(t.element)),
-                  )))
-            nameOf(e),
-    };
+    final found = <InterfaceElement>{}, rest = <InterfaceElement>[];
+    for (final l in libraries.own) {
+      for (final e in l.declarations.whereType<InterfaceElement>()) {
+        changed.contains(nameOf(e)) ? found.add(e) : rest.add(e);
+      }
+    }
+    // A type argument can be one that comes later.
+    for (var count = -1; count < found.length;) {
+      count = found.length;
+      rest.removeWhere(
+        (e) => e.allSupertypes.any((t) => _names(t, found)) && found.add(e),
+      );
+    }
     final versions = numbering!._versions;
-    for (final name in found) {
+    for (final name in found.map(nameOf)) {
       versions[name] = '#${int.parse(versions[name]?.substring(1) ?? '0') + 1}';
     }
-    return {...found, ...changed};
+    return {...found.map(nameOf), ...changed};
+  }
+
+  /// Whether [type] has one of [classes] in it.
+  bool _names(DartType type, Set<InterfaceElement> classes) {
+    if (type is InterfaceType && classes.contains(type.element)) return true;
+    var result = false;
+    model.types.mapParts(type.id, (part) {
+      result = result || _names(model.type(part), classes);
+      return part;
+    });
+    return result;
   }
 }
