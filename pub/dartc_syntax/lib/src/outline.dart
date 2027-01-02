@@ -143,7 +143,13 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
   }) {
     final isMade =
         owner.isNotEmpty &&
-        (name == owner || _isNamed(tokens, source, first, at, owner));
+        (name == owner ||
+            const {
+              Token.newWord,
+              Token.factoryWord,
+              Token.thisWord,
+            }.contains(tokens.kind(first)) ||
+            _isNamed(tokens, source, first, at, owner));
     final end = body == null || isMade
         ? tokens.start(at - 1) + 1
         : tokens.start(body);

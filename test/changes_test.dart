@@ -14,6 +14,8 @@ import 'support/compile.dart';
 const _values = r'''
 /*parts*/
 @Deprecated('old') class Old { @Deprecated('old') static const number = 1 /*number*/; }
+class Made { final int a; final got = <int>[]; new(int n) : a = n { /*body*/ got.add(n); } factory twice(int n) { /*body*/ return Made(n * 2); } }
+class Pair2(var int a) { final got = <int>[]; this { /*inner*/ got.add(a); } }
 abstract class Shape implements Comparable<Shape> { const Shape(); num get area; Object operator +(Object o) => 'plus $o'; Object operator -() => 'minus'; Object operator [](int i) => i; void operator []=(int i, Object o) { print('$i is $o'); } bool operator >(Shape o) => area > o.area; @override int compareTo(Shape o) => area.compareTo(o.area); }
 class Square extends Shape { const Square(this.w); final int w; @override num get area => w * w; @override bool operator ==(Object o) => o is Square && o.w == w; @override int get hashCode => w; /*square*/ }
 class Circle extends Shape { const Circle(this.r); final double r; @override num get area => r * 3; }
@@ -45,7 +47,7 @@ Future<void> main() async {
   final p = ReceivePort(); p.sendPort.send([const Square(7), (1, 'm'), {'a': [1]} /*message*/]); print(await p.first);
   final d = <dynamic>[1, 'x', [2] /*dynamic*/]; for (final x in d) { print(x.toString() + '${x.hashCode is int}'); }
   for (final s in shapes) { s[1] = s > const Square(2); print([s + 1, -s, s[3]]); }
-  print(Old.number);
+  print(Old.number); print([Made(4).a, Made(4).got, Made.twice(4).got, Pair2(3).a, Pair2(3).got]);
   /*statements*/
 }
 ''';
@@ -132,6 +134,7 @@ const _steps = <String, Map<String, String>>{
   },
   'all as it was': {},
   'a constant of a class with metadata': {'number': '+ 1'},
+  'the body of constructors': {'body': 'n++;', 'inner': 'a++;'},
   'a class that is in a part then': {
     'declarations':
         r'''class Moved extends Circle { const Moved() : super(1); }''',
