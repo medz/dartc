@@ -1,6 +1,6 @@
 {
-  "why": "dartc run --watch builds a program again in the same process. It keeps the trees of sources, the numbers of classes, constants and tables, and the machine code of each function that did not change. Nothing else in dartc did any of this, and only dartc run --watch uses it. The programs that the gate measures are the same, byte for byte.",
+  "why": "dartc run --watch builds a program again from what the last build had: it finds out what changed, translates only the functions that follow from that, puts their code into the program that is there, and leaves all that it knows to the next process. Nothing else in dartc did any of this, and only dartc run --watch uses it. The programs that the gate measures have the same code.",
   "bytes": {
-    "dartc": 54600
+    "dartc": 267600
   }
 }

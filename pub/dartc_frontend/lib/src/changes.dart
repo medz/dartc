@@ -25,6 +25,13 @@ extension on LibraryMir {
       '${l.uri}': [for (final f in l.file.files) f.tree],
   };
 
+  /// Whether [now] has the source that [before] had, which can have been another
+  /// in between.
+  static bool _isSame(Tree now, Tree before) =>
+      identical(now, before) ||
+      now.source.length == before.source.length &&
+          sameValues(now.source, before.source);
+
   /// What changed since [old].
   _Changes _changesSince(_Stored old) {
     final now = _trees;
@@ -39,7 +46,7 @@ extension on LibraryMir {
         return;
       }
       for (final (i, tree) in trees.indexed) {
-        if (identical(tree, before[i])) continue;
+        if (_isSame(tree, before[i])) continue;
         touched.add(uri);
         final a = outlineOf(before[i].source), b = outlineOf(tree.source);
         for (final key in {...a.keys, ...b.keys}) {
