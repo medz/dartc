@@ -1,3 +1,5 @@
+import 'dart:ffi';
+
 import 'dartc:memory';
 
 /// Each would share its work elsewhere, also as a part of [main].
@@ -15,30 +17,31 @@ int count(int n, int by) {
 
 /// Becomes the same as [_copy].
 @heapless
-int copy(Address to, Address from, int bytes) => _copy(to, from, bytes);
+int copy(Pointer<Int64> to, Pointer<Int64> from, int count) =>
+    _copy(to, from, count);
 
-int _copy(Address to, Address from, int bytes) {
-  to.copyFrom(from, bytes);
-  return bytes;
+int _copy(Pointer<Int64> to, Pointer<Int64> from, int count) {
+  Slice(to, count).copyFrom(Slice(from, count));
+  return count;
 }
 
 @heapless
-int fill(Address to, int count) {
+int fill(Pointer<Int64> to, int count) {
   for (var i = 0; i < count; i++) {
-    (to + i * 8).int64 = i * 7 + (i ^ 5);
+    to[i] = i * 7 + (i ^ 5);
   }
   var sum = 0;
   for (var i = 0; i < count; i++) {
-    sum += (to + i * 8).int64 * 3;
+    sum += to[i] * 3;
   }
   return sum;
 }
 
 void main(List<String> arguments) {
   final n = arguments.length;
-  final from = Address.allocate(8 << 20), to = Address.allocate(8 << 20);
+  final from = memory<Int64>(1 << 20), to = memory<Int64>(1 << 20);
   final sum = fill(from, 1 << 20);
-  final copied = copy(to, from, 8 << 20);
+  final copied = copy(to, from, 1 << 20);
   print([
     copied,
     sum == fill(to, 1 << 20),

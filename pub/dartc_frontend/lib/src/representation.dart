@@ -164,7 +164,7 @@ extension on LibraryMir {
         e.enclosingElement is! ExtensionTypeElement) {
       return _objects.at(type as InterfaceType).kind;
     }
-    if (e is! LocalFunctionElement && _isForeign(e) && _isView(type)) {
+    if (e is! LocalFunctionElement && e.library.takesViews && _isView(type)) {
       return _View(_objects.at(type as InterfaceType));
     }
     final kind = _declared(type);

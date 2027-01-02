@@ -73,7 +73,7 @@ final class _Leaf(final MirFunction body) {
       !loops &&
       body.blocks.every(
         (b) => b.cold
-            ? b.definitions.length <= 4
+            ? b.definitions.where((d) => d.$2 is! NullLiteral).length <= 4
             : b.end is! Catch && _continuesOnce(b.end),
       );
 

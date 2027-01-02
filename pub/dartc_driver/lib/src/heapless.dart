@@ -231,7 +231,15 @@ bool _staysHeapless(
 ) {
   final failing = ofThreads.contains(function.declaration)
       ? const <BlockId>{}
-      : _failing(function.blocks, (_) => false);
+      : _failing(
+          function.blocks,
+          (b) => b.definitions.any(
+            (d) => switch (d.$2) {
+              CallDirect(:final target) => endings.contains(target),
+              _ => false,
+            },
+          ),
+        );
   for (final block in function.blocks) {
     if (failing.contains(block.id)) continue;
     for (final (_, op) in block.definitions) {

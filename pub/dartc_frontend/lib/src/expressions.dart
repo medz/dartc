@@ -5,7 +5,7 @@ part of '../dartc_frontend.dart';
 extension on _Builder {
   _Typed _expression(Node node) {
     final value = _evaluate(node);
-    return _isOfViews && source.kind(node) != .thisExpression
+    return element.library.takesViews && source.kind(node) != .thisExpression
         ? value
         : _outOfView(value);
   }

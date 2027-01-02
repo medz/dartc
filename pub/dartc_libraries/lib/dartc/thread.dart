@@ -2,6 +2,8 @@
 /// version may change it.
 library;
 
+import 'dart:ffi';
+
 import 'package:dartc_libraries/dartc/memory.dart';
 import 'package:dartc_libraries/system/threads.dart' as machine;
 import 'package:dartc_libraries/system/word_waits.dart' as machine;
@@ -16,7 +18,7 @@ import 'package:dartc_libraries/system/word_waits.dart' as machine;
 ///
 /// Both sides have to be in the same program or the same library, not one in
 /// each. Handlers of signals cannot use them.
-extension Waiting on Address {
+extension Waiting on Pointer<Int64> {
   /// Sleeps while the word here is [expected], until another thread calls [wake].
   /// It can also return for no reason, so look at the word again in a loop.
   ///
@@ -26,47 +28,45 @@ extension Waiting on Address {
   ///
   /// To fall asleep and wake takes about ten microseconds or more. Where the other
   /// thread is faster than that, look at the word some thousand times before.
-  void waitInt64(int expected) => machine.waitForWord(value, expected);
+  void wait(int expected) => machine.waitForWord(address, expected);
 
-  /// Wakes [count] threads that sleep in [waitInt64] for the word here, if there
+  /// Wakes [count] threads that sleep in [wait] for the word here, if there
   /// are so many. More may wake, and look again. Change the word before, with
   /// one of the operations for several threads.
   ///
   /// This does not read the word, so its memory may be gone already.
-  void wake([int count = 1]) => machine.wakeWord(value, count);
+  void wake([int count = 1]) => machine.wakeWord(address, count);
 }
 
 /// A lock in a word of memory, which one thread at a time has.
 ///
-/// The word at [place] is a multiple of eight and starts as zero:
+/// The word at [place] starts as zero:
 ///
 /// ```dart
-/// final lock = Mutex(Address.allocate(Mutex.bytes)..fill(Mutex.bytes));
+/// final lock = Mutex(memory<Int64>()..value = 0);
 /// ```
 ///
 /// What a thread wrote before [unlock] is visible to the next one that has the
 /// lock. A thread that locks twice waits forever. The lock does not go to who
 /// has waited longest, and stays as it is if the isolate that has it ends.
 /// Nobody checks that who unlocks had the lock.
-extension type const Mutex(Address place) {
-  static const bytes = 8;
-
+extension type const Mutex(Pointer<Int64> place) {
   // The word is zero if nobody has the lock, one if somebody has it, and two if
   // others may sleep until it is free.
 
   /// Waits until this thread has the lock.
   void lock() {
-    if (place.compareExchangeInt64(0, 1) != 0) _wait();
+    if (place.compareExchange(0, 1) != 0) _wait();
   }
 
   /// Whether this thread has the lock now, which it takes only if nobody has it.
-  bool tryLock() => place.compareExchangeInt64(0, 1) == 0;
+  bool tryLock() => place.compareExchange(0, 1) == 0;
 
   /// Lets another thread have the lock. Its memory may go back right after, even
   /// before this returns.
   void unlock() {
-    if (place.compareExchangeInt64(1, 0) != 1) {
-      place.storeReleaseInt64(0);
+    if (place.compareExchange(1, 0) != 1) {
+      place.storeRelease(0);
       place.wake();
     }
   }
@@ -74,10 +74,10 @@ extension type const Mutex(Address place) {
   void _wait() {
     // Others may sleep too, which this one does not know once it has the lock.
     while (true) {
-      final found = place.compareExchangeInt64(0, 2);
+      final found = place.compareExchange(0, 2);
       if (found == 0) return;
-      if (found == 2 || place.compareExchangeInt64(1, 2) != 0) {
-        place.waitInt64(2);
+      if (found == 2 || place.compareExchange(1, 2) != 0) {
+        place.wait(2);
       }
     }
   }
@@ -87,13 +87,14 @@ extension type const Mutex(Address place) {
 ///
 /// ```dart
 /// void square(int at) {
-///   Address(at).int64 *= Address(at).int64;
+///   final number = Pointer<Int64>.fromAddress(at);
+///   number.value *= number.value;
 /// }
 ///
-/// final number = Address.allocate(8)..int64 = 12;
-/// final thread = Thread.start(square, number.value);
+/// final number = memory<Int64>()..value = 12;
+/// final thread = Thread.start(square, number.address);
 /// thread.join();
-/// print(number.int64); // 144
+/// print(number.value); // 144
 /// ```
 ///
 /// It has no isolate and no heap. So what it runs has to do without objects and
@@ -109,9 +110,9 @@ extension type const Mutex(Address place) {
 ///
 /// A process ends when `main` is done, whatever its threads are at. A library
 /// has to [join] its threads before the program closes it.
-extension type const Thread._(Address _record) {
+extension type const Thread._(int _record) {
   /// No thread.
-  static const zero = Thread._(.zero);
+  static const zero = Thread._(0);
 
   /// Runs [body] with [argument] in a new thread, which sees all that this one
   /// wrote before. Throws an [OutOfMemoryError] if the system has no more.
@@ -123,5 +124,5 @@ extension type const Thread._(Address _record) {
   /// Waits until the thread is done. All that it wrote is visible then. Each
   /// thread needs this once, from any other thread, for it keeps its stack until
   /// then. Meanwhile an isolate takes no messages, and `Isolate.kill` waits.
-  void join() => machine.joinThread(_record.value);
+  void join() => machine.joinThread(_record);
 }

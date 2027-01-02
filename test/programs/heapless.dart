@@ -1,13 +1,14 @@
+import 'dart:ffi';
 import 'dart:math';
 
 import 'dartc:memory';
 
 /// What `@heapless` lets through does what it does elsewhere.
 @heapless
-int hash(Address text, int length) {
+int hash(Slice<Uint8> text) {
   var hash = 7;
-  for (var i = 0; i < length; i++) {
-    hash = (hash ^ (text + i).uint8) * 31;
+  for (var i = 0; i < text.length; i++) {
+    hash = (hash ^ text[i]) * 31;
   }
   return hash;
 }
@@ -33,23 +34,29 @@ int whole(double number) => number.toInt();
 @heapless
 int sure(int n) => half(n)!;
 
+final class Link extends Struct {
+  external Pointer<Link> before;
+  @Int64()
+  external int number;
+}
+
 /// Each piece holds the one before it.
 @heapless
 int chain(int count) {
-  final arena = Arena.tryOpen();
-  if (arena == Arena.zero) return -1;
-  var last = Address.zero;
+  final arena = Arena.open();
+  Pointer<Link> last = nullptr;
   for (var i = 0; i < count; i++) {
-    final next = arena.tryAllocate(16);
-    if (next == Address.zero) return -1;
-    next.int64 = last.value;
-    (next + 8).int64 = i;
+    final next = arena.tryAllocate<Link>();
+    if (next == nullptr) return -1;
+    next.ref
+      ..before = last
+      ..number = i;
     last = next;
   }
   var sum = 0;
-  while (last != Address.zero) {
-    sum += (last + 8).int64;
-    last = Address(last.int64);
+  while (last != nullptr) {
+    sum += last.ref.number;
+    last = last.ref.before;
   }
   arena.close();
   return sum;
@@ -69,13 +76,19 @@ String _error(Object? Function() run) {
 }
 
 void main() {
-  final text = Address.allocate(16)..fill(16, 0x61);
+  final text = Slice(memory<Uint8>(16), 16);
+  for (var i = 0; i < 16; i++) {
+    text[i] = 0x61;
+  }
   final (low, exact) = halves(7);
-  print([hash(text, 16), low, exact, half(8), half(7), fibonacci(15)]);
+  print([hash(text), low, exact, half(8), half(7), fibonacci(15)]);
   print([length(3, 4), chain(10000), (Meters(1.5) + Meters(2)).value]);
   print([remainder(-7, 3), whole(2.9), sure(6)]);
-  print(_error(() => remainder(1, text.uint8 - 0x61)));
+  print(_error(() => remainder(1, text[0] - 0x61)));
   print(_error(() => whole(double.nan)));
   print(_error(() => sure(3)));
-  text.free();
+  print(_error(() => hash(text.range(3, 17))));
+  print(_error(() => text[16]));
+  print(_error(() => text[-1]));
+  memory.free(text.start);
 }

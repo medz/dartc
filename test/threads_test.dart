@@ -42,7 +42,7 @@ const _refused = [
     "3:64: error: 'f' runs in a thread, but writes to memory when",
   ),
   (
-    "void f(int n) { Address(n & ~7).int64 = n; if (n.isOdd) { "
+    "void f(int n) { Pointer<Int64>.fromAddress(n & ~7).value = n; if (n.isOdd) { "
         "final text = n.toString(); f(n + 7); throw text; } }",
     "3:6: error: 'f' runs in a thread, but writes to memory when",
   ),
@@ -155,9 +155,9 @@ void main() {
   test('a thread that fails tells why and ends the process', () async {
     final program = await buildByCommand('test/threads/failures.dart');
     for (final (body, text, place) in const [
-      ('divide', 'IntegerDivisionByZeroException', '_divide (failures.dart:4)'),
-      ('tell', 'nothing here', '_tell (failures.dart:9)'),
-      ('check', 'not ready', '_nested (failures.dart:15)'),
+      ('divide', 'IntegerDivisionByZeroException', '_divide (failures.dart:6)'),
+      ('tell', 'nothing here', '_tell (failures.dart:11)'),
+      ('check', 'not ready', '_nested (failures.dart:17)'),
       ('convert', 'Infinity or NaN toInt', 'double.'),
     ]) {
       final result = await runTestProgram(program, arguments: [body]);
