@@ -49,3 +49,65 @@ extension AtomicInt64 on Pointer<Int64> {
     }
   }
 }
+
+/// As [AtomicInt64], for half a word. Its address is a multiple of four. More than
+/// its low 32 bits are never written.
+extension AtomicInt32 on Pointer<Int32> {
+  int loadAcquire() => machine.loadShared(address, 4).toSigned(32);
+
+  void storeRelease(int number) => machine.storeShared(address, number, 4);
+
+  int compareExchange(int expected, int number) {
+    var word = machine.loadShared(_word);
+    while (true) {
+      final old = (word >> _shift).toSigned(32);
+      if (old != expected.toSigned(32)) return old;
+      final found = _replace(word, number);
+      if (found == word) return old;
+      word = found;
+    }
+  }
+
+  int exchange(int number) => _update(0, 0, number);
+  int fetchAdd(int number) => _update(-1, number, 0);
+  int fetchAnd(int mask) => _update(mask, 0, 0);
+  int fetchOr(int mask) => _update(-1, 0, mask);
+
+  int _update(int kept, int added, int set) {
+    var word = machine.loadShared(_word);
+    while (true) {
+      final old = (word >> _shift).toSigned(32);
+      final found = _replace(word, (old & kept) + added | set);
+      if (found == word) return old;
+      word = found;
+    }
+  }
+
+  // The processor exchanges the whole word. If the other half has changed, that
+  // fails as if this one had.
+  int get _word => address & -8;
+  int get _shift => (address & 4) << 3;
+
+  /// Writes [number] to this half if the word is still [word]. Gives what it was.
+  int _replace(int word, int number) => machine.compareExchange(
+    _word,
+    word,
+    word & ~(0xffffffff << _shift) | (number & 0xffffffff) << _shift,
+  );
+}
+
+/// As [AtomicInt64], for a pointer.
+extension AtomicPointer<T extends NativeType> on Pointer<Pointer<T>> {
+  Pointer<T> loadAcquire() => .fromAddress(cast<Int64>().loadAcquire());
+
+  void storeRelease(Pointer<T> pointer) =>
+      cast<Int64>().storeRelease(pointer.address);
+
+  Pointer<T> compareExchange(Pointer<T> expected, Pointer<T> pointer) =>
+      .fromAddress(
+        cast<Int64>().compareExchange(expected.address, pointer.address),
+      );
+
+  Pointer<T> exchange(Pointer<T> pointer) =>
+      .fromAddress(cast<Int64>().exchange(pointer.address));
+}

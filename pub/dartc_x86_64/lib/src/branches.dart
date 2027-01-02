@@ -217,8 +217,8 @@ extension on _Emitter {
   // The zero test of a difference can branch directly on CMP.
   X64Condition? _branchOnArithmetic(WordOp op) {
     if (op is ReleaseLock32) return _dropLock(op.address);
-    if (op is LoadAcquire32) {
-      a._compareToZero(_access(op.address, 0), byte: false);
+    if (op case AcquireWord(:final address, width: .word32)) {
+      a._compareToZero(_access(address, 0), byte: false);
       return .notEqual;
     }
     if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;

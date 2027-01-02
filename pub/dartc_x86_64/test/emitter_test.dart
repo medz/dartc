@@ -89,8 +89,8 @@ void main() {
     const id = Declaration(library: 'test', name: 'read');
     final f = WordBuilder(id);
     final b = f.block(), busy = f.block(), ready = f.block();
-    b.add(LoadAcquire32(b.add(DataAddress('first'))));
-    final flag = b.add(LoadAcquire32(b.add(DataAddress('second'))));
+    b.add(AcquireWord(b.add(DataAddress('first')), .word32));
+    final flag = b.add(AcquireWord(b.add(DataAddress('second')), .word32));
     b.end = Branch(flag, busy.edge(), ready.edge());
     busy.end = Return(busy.number(1));
     ready.end = Return(ready.number(0));

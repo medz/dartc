@@ -33,18 +33,15 @@ sealed class SpanOp() extends MirOp {
       use(o.count),
     ),
     FillSpan o => FillSpan(use(o.owner), use(o.to), use(o.count), use(o.value)),
-    ReadShared o => ReadShared(use(o.address)),
-    WriteShared o => WriteShared(use(o.address), use(o.value)),
+    ReadShared o => ReadShared(use(o.address), bytes: o.bytes),
+    WriteShared o => WriteShared(use(o.address), use(o.value), bytes: o.bytes),
   };
 
   @override
   Object get form => switch (this) {
-    PayloadOf() ||
-    FinishText() ||
-    CopySpan() ||
-    FillSpan() ||
-    ReadShared() ||
-    WriteShared() => runtimeType,
+    PayloadOf() || FinishText() || CopySpan() || FillSpan() => runtimeType,
+    ReadShared(:final bytes) => (ReadShared, bytes),
+    WriteShared(:final bytes) => (WriteShared, bytes),
     ReadSpan o => (ReadSpan, o.bytes, o.scale, o.signed, o.constant),
     WriteSpan o => (WriteSpan, o.bytes, o.scale),
   };
@@ -119,11 +116,15 @@ final class FillSpan(
   final ValueId value,
 ) extends SpanOp;
 
-/// Reads the word at [address], which eight divides. What another thread wrote
-/// before it stored that word there is visible after this.
-final class ReadShared(final ValueId address) extends SpanOp;
-
-/// Stores the word at [address], which eight divides. Who finds [value] there
-/// with [ReadShared] also finds everything written before it.
-final class WriteShared(final ValueId address, final ValueId value)
+/// Reads the low [bytes] of a word at [address], which that number divides. What
+/// another thread wrote before it stored them there is visible after this.
+final class ReadShared(final ValueId address, {final int bytes = 8})
     extends SpanOp;
+
+/// Stores the low [bytes] of [value] at [address], which that number divides. Who
+/// finds them there with [ReadShared] also finds everything written before.
+final class WriteShared(
+  final ValueId address,
+  final ValueId value, {
+  final int bytes = 8,
+}) extends SpanOp;

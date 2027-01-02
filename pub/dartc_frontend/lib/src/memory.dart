@@ -4,6 +4,8 @@ part of '../dartc_frontend.dart';
 extension on _Builder {
   _Typed? _memoryPrimitive(String name, List<_Typed> args) {
     ValueId word(int i) => _as(args[i], _Value.integer).word;
+    // How many bytes an access has, unless it is a whole word.
+    int bytes(int i) => args.length > i ? _constantOf(word(i))! : 8;
     return switch (name) {
       'allocateMemory' => _integer(
         _define(StaticCall(nativeAllocate, [word(0)])),
@@ -14,8 +16,8 @@ extension on _Builder {
         CopySpan(_null.word, word(0), _null.word, word(1), word(2)),
       ),
       'fillBytes' => _command(FillSpan(_null.word, word(0), word(2), word(1))),
-      'loadShared' => _integer(_define(ReadShared(word(0)))),
-      'storeShared' => _command(WriteShared(word(0), word(1))),
+      'loadShared' => _integer(_define(ReadShared(word(0), bytes: bytes(1)))),
+      'storeShared' => _command(WriteShared(word(0), word(1), bytes: bytes(2))),
       'compareExchange' => _integer(
         _define(
           StaticCall(compareExchange, [for (var i = 0; i < 3; i++) word(i)]),

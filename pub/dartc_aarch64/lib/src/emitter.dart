@@ -325,16 +325,16 @@ final class FunctionEmitter(
   void _operation(ValueId id, WordOp operation) {
     if (!_allocation.needed(id, operation)) return;
     switch (operation) {
-      case ReleaseWord(:final address, :final value):
-        final base = _read(address, _left);
-        _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR
+      case ReleaseWord(:final address, :final value, :final width):
+        final base = _read(address, _left), from = _read(value, _right);
+        _words.add(0x089ffc00 | width.index << 30 | base << 5 | from); // STLR
       case Prefetch(:final address):
         _words.add(0xf9800000 | (_read(address, _left) << 5)); // PRFM PLDL1KEEP
       case RetainReference():
         return;
-      case LoadAcquire32(:final address):
+      case AcquireWord(:final address, :final width):
         final result = _allocation.uses(id) == 0 ? _left : _target(id);
-        _words.add(loadAcquire32(result, _read(address, _left)));
+        _words.add(loadAcquire(width.index, result, _read(address, _left)));
         _write(id, result);
       case SwapIsolate(:final value):
         _swapIsolate(id, value);
@@ -445,8 +445,6 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, 0) + place);
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
-      case AcquireWord(:final address):
-        _words.add(0xc8dffc00 | (_read(address, _left) << 5) | d); // LDAR
       case ThreadPointer():
         _words.add(
           isWindows

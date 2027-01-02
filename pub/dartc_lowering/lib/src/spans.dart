@@ -25,8 +25,15 @@ extension on _Lowering {
     FinishText(:final text) => CopyI64(text),
     ReadSpan() => _readSpan(op),
     WriteSpan() => _writeSpan(op),
-    ReadShared(:final address) => AcquireWord(address),
-    WriteShared(:final address, :final value) => ReleaseWord(address, value),
+    ReadShared(:final address, :final bytes) => AcquireWord(
+      address,
+      _widthOf(bytes),
+    ),
+    WriteShared(:final address, :final value, :final bytes) => ReleaseWord(
+      address,
+      value,
+      _widthOf(bytes),
+    ),
     CopySpan(:final owner, :final sourceOwner)
         when (_bounds.literal(op.count) ?? _inlineBytes + 1) <= _inlineBytes =>
       _copyInline(op, [owner, sourceOwner]),

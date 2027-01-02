@@ -325,18 +325,18 @@ final class _Emitter(
         _compute(_ax, id, op);
         _zero = null;
         return;
-      case ReleaseWord(:final address, :final value):
+      case ReleaseWord(:final address, :final value, :final width):
         // An aligned store is a release on x86-64.
-        return _storeAt(value, .word, Memory(_read(address, _tmp)));
+        return _storeAt(value, width, Memory(_read(address, _tmp)));
       case Prefetch(:final address):
         return a._memory(0x0f18, 1, _access(address, 0), wide: false);
       case RetainReference():
         return;
-      case LoadAcquire32(:final address):
+      case AcquireWord(:final address, :final width):
         // Aligned loads have acquire ordering under x86 TSO.
         final at = alloc.locations[id];
         final result = at != null && at.isRegister ? at.register : _tmp;
-        a.loadWidth(.word32, result, _access(address, 0));
+        a.loadWidth(width, result, _access(address, 0));
         _write(id, result);
         return;
       case SwapIsolate(:final value):
@@ -466,8 +466,6 @@ final class _Emitter(
         a.mov(d, _fp);
       case ThreadPointer():
         a.threadPointer(d);
-      case AcquireWord(:final address):
-        a.load(d, Memory(_read(address, _tmp)));
       case TryLock32() || ReleaseLock32():
         return _onLock(d, op);
       case LoadReference(:final address, :final offset):
