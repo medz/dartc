@@ -91,9 +91,12 @@ extension type const Pages._(Slice<Uint8> bytes) {
               ) >=
               0);
 
-  /// Gives all back, once.
+  /// Gives all back, once. Throws an [ArgumentError] if the system refuses, after
+  /// which the program has them as before. Linux does so at times while there are
+  /// as many pieces as it allows.
   void close() {
-    if (length != 0) system.unmapPages(start.address, length);
+    if (length == 0) return;
+    if (system.unmapPages(start.address, length) < 0) _lacking();
   }
 
   static bool _isLength(int length) => length > 0 && length & size - 1 == 0;

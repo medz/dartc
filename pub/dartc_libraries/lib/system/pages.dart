@@ -30,6 +30,7 @@ int mapPages(int bytes, int access) {
   final room = isArm64 && !isDarwin ? bytes + pageBytes : bytes;
   final from = _map(0, room, access, _private | _anonymous);
   if (room == bytes || from < 0 && from >= _lowestError) return from;
+  // If the kernel refuses to cut, what is around stays, and nobody touches it.
   final at = from + pageBytes - 1 & -pageBytes;
   if (at != from) unmapPages(from, at - from);
   unmapPages(at + bytes, from + pageBytes - at);
