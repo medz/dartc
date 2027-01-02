@@ -23,7 +23,10 @@ void main() {
   for (final (code, place) in [
     ('print(linux.getpid());', '5:21'),
     ('linux.systemCall(linux.Sys.getpid);', '5:15'),
+    ('if (!Platform.isLinux) linux.close(3);', '5:38'),
     ('save();', '6:16'),
+    ('final close = linux.close; close(3);', '5:29'),
+    ('print([3].map(linux.close));', '5:29'),
   ]) {
     test('a program for another system is refused $code', () async {
       final isHeapless = code == 'save();';
@@ -45,20 +48,29 @@ void main() {
   }
 
   test('a program for another system has nothing of what it skips', () async {
-    final source = File('${work.path}/main.dart')
-      ..writeAsStringSync('''
-$_imports
-@heapless
+    final source = File('${work.path}/main.dart');
+    for (final text in [
+      '@heapless void main() { if (Platform.isLinux) linux.close(3); }',
+      '''
+int id() => linux.getpid();
 void main() {
-  if (Platform.isLinux) linux.close(3);
+  print(linux.O_DIRECT + linux.O_CREAT + linux.Sys.read);
+  if (Platform.isLinux && linux.getpid() > 0) print(id());
+  print(Platform.isLinux ? linux.getpid : 0);
+  if (Platform.isLinux) print([3].map(linux.close));
+  if (!Platform.isLinux) return;
+  print(linux.getpid());
 }
-''');
-    for (final system in ['macos-arm64', 'windows-x64', 'linux-arm64']) {
-      final result = await command([
-        ...['build', source.path, '--target=$system'],
-        ...['-o', '${work.path}/out'],
-      ]);
-      expect((result.code, result.errors), (0, ''), reason: system);
+''',
+    ]) {
+      source.writeAsStringSync('$_imports$text');
+      for (final system in ['macos-arm64', 'windows-x64', 'linux-arm64']) {
+        final result = await command([
+          ...['build', source.path, '--target=$system'],
+          ...['-o', '${work.path}/out'],
+        ]);
+        expect((result.code, result.errors), (0, ''), reason: system);
+      }
     }
   });
 
@@ -386,6 +398,13 @@ Future<void> processes() async {
   final pair = memory<Int32>(2);
   print(linux.pipe2(pair, linux.O_CLOEXEC | linux.O_NONBLOCK));
   print(linux.read(pair[0], set.cast(), 1) == -linux.EAGAIN);
+  // More than fits, and more than there is.
+  final much = memory<Uint8>(1 << 21);
+  final part = linux.write(pair[1], much, 1 << 21);
+  print(part > 0 && part < 1 << 21);
+  print(linux.write(pair[1], much, 1) == -linux.EAGAIN);
+  print(linux.read(pair[0], much, 1 << 21) == part);
+  print((linux.write(pair[1], much, 3), linux.read(pair[0], much, 9)));
   print(linux.dup3(pair[0], pair[1], 0) == pair[1]);
   print(linux.ioctl(pair[0], 0x5401, set.address) == -linux.ENOTTY);
   final child = await Process.start('sleep', ['100']);
@@ -395,7 +414,22 @@ Future<void> processes() async {
   print(absent == -linux.ECHILD);
 }
 
+void layouts() {
+  print('layouts');
+  print((
+    sizeOf<linux.Timespec>(),
+    sizeOf<linux.Itimerspec>(),
+    sizeOf<linux.SockaddrIn>(),
+    sizeOf<linux.SockaddrIn6>(),
+    sizeOf<linux.SockaddrUn>(),
+    sizeOf<linux.SignalfdSiginfo>(),
+    sizeOf<linux.StatxTimestamp>(),
+    sizeOf<linux.Statx>(),
+  ));
+}
+
 Future<void> main() async {
+  layouts();
   files();
   events();
   memories();
@@ -405,6 +439,8 @@ Future<void> main() async {
 ''';
 
 const _told = '''
+layouts
+(16, 32, 16, 28, 110, 128, 16, 256)
 kinds
 true
 true
@@ -472,6 +508,10 @@ true
 true
 0
 true
+true
+true
+true
+(3, 3)
 true
 true
 0

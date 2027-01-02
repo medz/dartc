@@ -30,6 +30,9 @@
 /// `-linux.EINTR`. To throw, use `OSError` of `dart:io`:
 /// `if (file < 0) throw OSError('openat', -file)`.
 ///
+/// What [read] and [write] give can be less than they were asked for, and is no
+/// error then. The rest takes another call.
+///
 /// The [manual](https://man7.org/linux/man-pages/dir_section_2.html) has the
 /// functions of C. The section "C library/kernel differences" of a page says
 /// where a call of the kernel is another, as `getpriority` is. The one call here
@@ -37,7 +40,8 @@
 /// a group of processes negated.
 ///
 /// Only programs for Linux can have a call. In one for other systems too, make
-/// it where `Platform.isLinux` is true, and nothing of it is left elsewhere.
+/// it where a condition asks for `Platform.isLinux` itself, and nothing of it is
+/// left elsewhere. Constants and [Sys] are there for every system.
 /// Android ends an app that makes some of the calls.
 ///
 /// Calls without a function here go through [systemCall] and [Sys]. Some are no

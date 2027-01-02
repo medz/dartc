@@ -142,6 +142,7 @@ extension on LibraryMir {
     final function = value.function;
     if (function == null) return null;
     final (:element, :types, :alias) = function;
+    _checkKernel(element);
     return _Routine(element, [for (final t in types) t.normal], alias: alias);
   }
 
