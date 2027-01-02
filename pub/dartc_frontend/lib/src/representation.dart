@@ -66,6 +66,7 @@ extension on LibraryMir {
       return _Functions(const [], type: _plainType(type), nullable: nullable);
     }
     if (_objects.elements.contains(type.element)) {
+      if (_isWholePointer(type)) return _Pointer(type);
       if (_admitsText(type)) return _Value.managed;
       return _objects.declared(type);
     }

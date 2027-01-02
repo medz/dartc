@@ -97,6 +97,7 @@ extension on _Builder {
       .value;
 
   _Typed _readForeign(_Typed object, String name) {
+    if (object.kind is _Pointer) return _integer(object.word);
     final type = sources._boundsOf(object.kind as _Instances).first;
     return _readField(object.word, _foreignField(objects.at(type), name));
   }

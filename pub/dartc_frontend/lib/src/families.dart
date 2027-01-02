@@ -189,6 +189,7 @@ extension on _Builder {
   /// [Getter lookup](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15115-L15137)
   /// [Setter lookup](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15938-L15959)
   _Typed _dynamicSend(_Typed receiver, _Message message, List<_Argument> args) {
+    receiver = _outOfAddress(receiver);
     final kind = receiver.kind;
     if (kind case _Record(nullable: false)) {
       return _recordCall(receiver, message, args) ?? _absentMember();

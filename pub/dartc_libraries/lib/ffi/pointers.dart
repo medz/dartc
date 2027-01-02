@@ -1,16 +1,29 @@
 part of 'ffi.dart';
 
-final Pointer<Never> nullptr = Pointer._(0);
+Pointer<Never> get nullptr => ._(0);
+
+/// Whether two objects are the same pointer or lanes, whose objects the compiler
+/// makes where it needs one.
+// ignore: unused_element
+bool _areSameValue(Object a, Object b) => a is Pointer ? a._isSame(b) : a == b;
+
+/// The address of [object], or 0 for what no pointer is.
+// ignore: unused_element
+int _addressIn(Object? object) => object is Pointer ? object.address : 0;
 
 /// An address of memory that no object of the program owns.
 final class Pointer<T extends NativeType>._(final int address)
-    implements SizedNativeType {
+    implements SizedNativeType, ForeignAddress {
   factory fromAddress(int ptr) => ._(ptr);
 
   external static Pointer<NativeFunction<T>> fromFunction<T extends Function>(
     Function f, [
     Object? exceptionalReturn,
   ]);
+
+  bool _isSame(Object other) =>
+      this == other && other is Pointer<T> && other._has(this);
+  bool _has(Object other) => other is Pointer<T>;
 
   Pointer<U> cast<U extends NativeType>() => ._(address);
 

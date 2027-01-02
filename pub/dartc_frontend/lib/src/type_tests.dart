@@ -13,8 +13,9 @@ extension on _Builder {
   /// [Extension type tests](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
   ValueId _hasType(_Typed value, DartType type) {
     type = scope.resolve(type);
-    final kind = value.kind;
     if (_proves(value, type)) return _literal(1);
+    value = _outOfAddress(value);
+    final kind = value.kind;
     // Null has the type FutureOr<Object?>, whatever the argument was.
     if (!type.isDartAsyncFutureOr) type = _unproven(value.type, type);
     if (type.isOpen) return _hasOpenType(value, type);

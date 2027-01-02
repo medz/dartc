@@ -15,6 +15,7 @@ final class _Storage(final _Kind item, final _Kind held) implements _Kind {
   /// record with both kinds of lanes keeps each field as a general word, or is
   /// one object if it can be null.
   static _Kind? _heldAs(_Kind item) {
+    if (item is _Pointer) return item;
     if (item is! _Record) return _representable(item) ? item : null;
     final fields = [for (final f in item.fields) ?_heldAs(f)];
     if (fields.length != item.fields.length) return null;
