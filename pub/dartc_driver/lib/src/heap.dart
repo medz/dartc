@@ -5,15 +5,16 @@ extension on _Codegen {
   Map<int, HeapLayout> _heapLayouts(Iterable<MirFunction> functions) => {
     for (final body in functions)
       for (final block in body.blocks)
-        for (final (_, op) in block.definitions)
-          for (final shape in op.effects.allocates)
-            shape.tag: _layoutOf(shape, edges),
+        if (block.collects)
+          for (final (_, op) in block.definitions)
+            for (final shape in op.effects.allocates)
+              shape.tag: _layoutOf(shape, edges),
   };
 
   /// The words of the variables that [bodies] use. The traced ones come first,
   /// where the collector finds them.
   _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
-    final words = bodies.expand((body) => body.bindingWords).toSet();
+    final words = {for (final body in bodies) ...body.bindingWords};
     final ordered = [
       ...words.where((w) => w.traced),
       ...words.where((w) => !w.traced),
@@ -53,6 +54,14 @@ HeapCalls _heapCalls(Map<Declaration, MirFunction> bodies) => (
 /// on the heap or call through a closure, and their callers. Adding callers
 /// only grows the set, so the iteration ends.
 Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
+  bool collects((ValueId, MirOp) d) =>
+      d.$2 is! StaticCall && d.$2.effects.collects;
+  assert(
+    bodies.values.every(
+      (body) =>
+          body.blocks.every((b) => b.collects || !b.definitions.any(collects)),
+    ),
+  );
   final callers = <Declaration, List<Declaration>>{};
   for (final MapEntry(key: id, value: body) in bodies.entries) {
     for (final callee in body.callees) {
@@ -61,7 +70,8 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
   }
   final pending = [
     for (final MapEntry(key: id, value: body) in bodies.entries)
-      if (_hasOp(body, (op) => op is! StaticCall && op.effects.collects)) id,
+      for (final b in body.blocks)
+        if (b.collects && b.definitions.any(collects)) id,
   ];
   final found = pending.toSet();
   while (pending.isNotEmpty) {

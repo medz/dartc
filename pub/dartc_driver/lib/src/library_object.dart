@@ -172,7 +172,7 @@ final class _ExportPlan(
     resources = calls(registerResource);
     startsWorkers = calls(startIsolate);
     final roots = abis.keys;
-    reentrant = bodies.values.any((f) => _hasOp(f, (op) => op is ForeignCall));
+    reentrant = bodies.values.any((f) => f.has(.foreign));
     serialized = hasIsolates || bindings || !allReturn || heap;
     final shared = heap ? _collecting(bodies) : const <Declaration>{};
     final rewinds = {

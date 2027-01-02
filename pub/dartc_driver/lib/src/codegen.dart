@@ -448,4 +448,5 @@ final class _Codegen(
 
 /// Inlining can leave the caller as the only reachable user of a tag.
 bool _readsTags(MirFunction body) =>
-    _hasOp(body, (op) => op is ClassTag || op is ValueTag || op is JoinStrings);
+    body.has(.classTag) ||
+    body.has(.allocation) && _hasOp(body, (op) => op is JoinStrings);

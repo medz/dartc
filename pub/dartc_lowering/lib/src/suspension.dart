@@ -26,9 +26,10 @@ final class Suspensions(
     ...started,
     for (final body in bodies)
       for (final block in body.blocks)
-        for (final (_, op) in block.definitions)
-          if (op case Activate(:final target, :final classTag))
-            target: classTag,
+        if (block.has(.activation))
+          for (final (_, op) in block.definitions)
+            if (op case Activate(:final target, :final classTag))
+              target: classTag,
   };
   final _splits = <Declaration, _Split>{};
 
@@ -44,7 +45,9 @@ final class Suspensions(
   /// Writes out each [Activate] in [body] whose target is split.
   MirFunction expand(MirFunction body) {
     bool isKnown(MirOp op) => op is Activate && _splits.containsKey(op.target);
-    if (!body.blocks.any((b) => b.definitions.any((d) => isKnown(d.$2)))) {
+    if (!body.blocks.any(
+      (b) => b.has(.activation) && b.definitions.any((d) => isKnown(d.$2)),
+    )) {
       return body;
     }
     var next = body.valueLimit;

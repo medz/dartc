@@ -153,8 +153,7 @@ final class _Short(final Map<Declaration, MirFunction> _bodies) {
     // What else a list has can make it longer.
     if (_isOfList(id, _any)) return [id];
     final body = _bodies[id]!;
-    return body.dominators.loops.isNotEmpty ||
-            _hasOp(body, (op) => op is Invoke)
+    return body.dominators.loops.isNotEmpty || body.has(.invocation)
         ? [id]
         : body.callees.where(_bodies.containsKey);
   });

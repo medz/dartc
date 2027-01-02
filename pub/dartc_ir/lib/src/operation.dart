@@ -17,19 +17,24 @@ abstract interface class Operation() {
 
 /// A kind of operation that few blocks have. A block keeps which ones are in
 /// it, so a phase that looks for one passes over the others at no cost.
-enum Trait({final bool names = false}) {
+enum Trait({final bool names = false, final bool collects = false}) {
   call(names: true),
-  invocation,
+  invocation(collects: true),
   selection(names: true),
-  activation(names: true),
-  suspension,
+  activation(names: true, collects: true),
+  suspension(collects: true),
 
   /// Names a function in any other way.
   reference(names: true),
   frame,
-  object,
-  chain,
-  bytes,
+  object(collects: true),
+  chain(collects: true),
+  bytes(collects: true),
+
+  /// Allocates in any other way.
+  allocation(collects: true),
+  foreign(collects: true),
+  copy,
   classTag,
   binding,
   uncaught,

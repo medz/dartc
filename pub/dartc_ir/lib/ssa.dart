@@ -371,13 +371,21 @@ final class BasicBlock<O extends Operation>._(
   bool get names => _traits & _naming != 0;
   static const _naming = 1 << 62;
 
+  /// Whether an operation here, other than a call of a function that it names,
+  /// may let the collector run.
+  bool get collects => _traits & _collecting != 0;
+  static const _collecting = 1 << 61;
+
   late final int _traits = _findTraits();
 
   int _findTraits() {
     var traits = 0;
     for (final (_, op) in definitions) {
       if (op.trait case final trait?) {
-        traits |= 1 << trait.index | (trait.names ? _naming : 0);
+        traits |=
+            1 << trait.index |
+            (trait.names ? _naming : 0) |
+            (trait.collects ? _collecting : 0);
       }
     }
     return traits;
@@ -427,28 +435,6 @@ typedef GeneralTags = ({
   int narrow,
   int wide,
 });
-
-/// Each String service is a runtime function. Allocating ones can collect.
-const copyString = Declaration(library: 'dartc:runtime', name: 'copyString');
-const joinStrings = Declaration(library: 'dartc:runtime', name: 'joinStrings');
-
-final stringSignatures = {
-  copyString: CallSignature(references: {0, 2}),
-  joinStrings: CallSignature(returnsReference: true),
-};
-
-/// The functions of `dart:core` that make the text of numbers. Every unit of
-/// it is narrow, and what only looks at it can have it in another form.
-const integerString = Declaration(library: 'dart:core', name: '_intText');
-const floatingString = Declaration(library: 'dart:core', name: '_doubleText');
-
-/// The functions of `dart:core` that give the text of one unit and compare two
-/// texts. What compares such a text can compare the unit.
-const unitText = Declaration(library: 'dart:core', name: '_textOfUnit');
-const textEquals = Declaration(
-  library: 'dart:core',
-  name: '_textEquals<object,object>',
-);
 
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and

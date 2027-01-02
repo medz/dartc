@@ -185,7 +185,8 @@ final class _Changed(
         },
         shapes: [
           for (final block in body.blocks)
-            for (final (_, op) in block.definitions) ...op.effects.allocates,
+            if (block.collects)
+              for (final (_, op) in block.definitions) ...op.effects.allocates,
         ],
         table: TableOp.of(body),
         entersC: code._entersC(body),

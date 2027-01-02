@@ -106,7 +106,13 @@ sealed class MirOp() implements Operation {
     NewInstance() => .object,
     NewChain() => .chain,
     NewByteList() => .bytes,
-    ClassTag() => .classTag,
+    NewArray() ||
+    GrowArray() ||
+    JoinStrings() ||
+    ToGeneral(boxTag: _?) => .allocation,
+    ForeignCall() => .foreign,
+    CopySpan() => .copy,
+    ClassTag() || ValueTag() => .classTag,
     CellOp() when this is ReadBinding || this is WriteBinding => .binding,
     Uncaught() => .uncaught,
     _ => null,
