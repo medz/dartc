@@ -369,7 +369,12 @@ extension on LibraryMir {
 
   /// The questions of [old] and those of what is new.
   Map<String, List<_Question>> _joinedQuestions(_Stored old) {
-    final own = {..._deferred.keys}, result = _questions(own);
+    // Others are asked for, but have the code that they had.
+    final own = {
+      for (final MapEntry(:key, :value) in _deferred.entries)
+        if (value.answers != null) key,
+    };
+    final result = _questions(own);
     old.questions.forEach((name, all) {
       for (final q in all) {
         final left = [
