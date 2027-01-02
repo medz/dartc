@@ -38,7 +38,9 @@ extension on LibraryMir {
       ...e.mixins,
       ...e.interfaces,
     ].map((t) => t?.keyWithin(own));
-    final variables = e.fields.where((f) => !f.isStatic).map(_memberLook(own));
+    final variables = e.fields
+        .where((f) => !f.isStatic || e is EnumElement)
+        .map(_memberLook(own));
     return .fromList([
       _numberOf('$above $variables'),
       for (final look in e.members.map(_memberLook(own))) _numberOf(look),
@@ -47,12 +49,48 @@ extension on LibraryMir {
 
   static String Function(Element) _memberLook(List<TypeParameterElement> own) =>
       (member) => switch (member) {
-        FieldElement(:final name, :final type) =>
-          '$name: ${type.keyWithin(own)}',
+        // What it starts with is up to the constructors, unless it is late.
+        FieldElement(:final name, :final type, :final isLate, :final isFinal) =>
+          '$name:$isLate $isFinal ${isLate && member.hasInitializer} '
+              '${member.isAbstract || member.isExternal} ${type.keyWithin(own)}',
         ExecutableElement(:final name, :final type) =>
           '$name ${type.keyWithin(own)}',
         _ => '',
       };
+
+  /// How C holds the objects of the classes that are views of its memory, by the
+  /// library and name of each. Others can have them in theirs.
+  Map<String, int> get _layouts {
+    final result = <String, int>{}, foreign = this.foreign;
+    if (foreign == null) return result;
+    for (final l in libraries.own) {
+      for (final id in model.declarations.inside(l.file.id)) {
+        if (model.declarations.kind(id) != .classLike) continue;
+        final above = model.headers.superclassOf(ClassId(id.index));
+        if (!const {
+          'Struct',
+          'Union',
+          'AbiSpecificInteger',
+        }.contains(model.headers.foreignName(above))) {
+          continue;
+        }
+        final e = model.elementOf(id) as InterfaceElement;
+        final own = foreign.storage(e.thisType);
+        if (own == null) continue;
+        result[_nameOf(e)] = _numberOf(
+          [
+            '${own.format} ${own.bytes}',
+            for (final f in e.fields)
+              if (!f.isStatic)
+                if (foreign.field(f) case final field?)
+                  '${f.name} ${field.offset} ${field.storage.format} '
+                      '${field.bytes} ${field.dimensions}',
+          ].join(','),
+        );
+      }
+    }
+    return result;
+  }
 
   /// Tells [text] from others, the same in each process.
   static int _numberOf(String text) {

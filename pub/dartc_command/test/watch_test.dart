@@ -3,7 +3,6 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -107,8 +106,6 @@ Future<void> _testNextProcess() async {
 import 'near.dart';
 void main() => print([for (final o in near) '\$o \${o is num}']);
 ''');
-  // Others link all code each time and leave nothing.
-  final leaves = Abi.current() == .linuxX64;
   final kept = Directory('${_work.path}/cache/programs');
   List<String> left() => [
     for (final entry in kept.listSync())
@@ -130,7 +127,7 @@ void main() => print([for (final o in near) '\$o \${o is num}']);
     await watched.says(said);
     await watched.tells('The program ended with 0.');
     // No process has a place that another one uses.
-    if (leaves) expect(left().single, contains('.'));
+    expect(left().single, contains('.'));
     if (i + 1 < steps.length) {
       _write('near.dart', steps[i + 1].$1);
       await watched.says(steps[i + 1].$2);
@@ -138,7 +135,7 @@ void main() => print([for (final o in near) '\$o \${o is num}']);
     }
     if (Platform.isWindows) return;
     expect(await watched.end(), 0);
-    if (leaves) expect(left().single, isNot(contains('.')));
+    expect(left().single, isNot(contains('.')));
   }
 }
 

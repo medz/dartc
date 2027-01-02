@@ -254,13 +254,13 @@ stays right when other bodies change, and it is slower than that of `dartc build
   made again.
 - Classes, constants and tables [keep their numbers](pub/dartc_frontend/lib/src/numbering.dart)
   by their names. A class whose objects look different is a new one.
-- On Linux x64 a program has [room behind its code](pub/dartc_driver/lib/src/linked_base.dart).
+- A program has [room behind its code](pub/dartc_driver/lib/src/linked_base.dart).
   Functions that are not as they were get a place there, and what names them is led
   there. Each program is made anew from the last one that was linked whole, so nothing
-  adds up. Other systems link all code again.
+  adds up.
 - What needs more than that, such as the first isolate of a program, starts again from
   the whole program.
-- There, all that the next build needs lies in the cache of dartc as a
+- All that the next build needs lies in the cache of dartc as a
   [copy of the objects](pub/dartc_libraries/lib/isolate/snapshot.dart). The isolate
   that built the whole program ends and another one reads them, and so does the next
   process that runs the program with `--watch`.

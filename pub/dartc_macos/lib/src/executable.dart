@@ -11,6 +11,7 @@ import 'format/fixups.dart';
 import 'format/image.dart';
 import 'format/layout.dart';
 import 'format/link_tables.dart';
+import 'format/places.dart';
 
 const _base = 0x100000000;
 
@@ -116,6 +117,7 @@ ByteImage linkMacho(
   required String identifier,
   bool namesFunctions = false,
   OverlayOutput? overlays,
+  LinkedOutput? onLinked,
 }) => _link(
   code.forEntry(entry),
   machine,
@@ -123,6 +125,7 @@ ByteImage linkMacho(
   identifier,
   namesFunctions,
   overlays,
+  onLinked,
 );
 
 /// Builds a signed macOS library for [machine] that programs load as [name].
@@ -142,6 +145,7 @@ ByteImage _link(
   String identifier,
   bool namesFunctions, [
   OverlayOutput? overlays,
+  LinkedOutput? onLinked,
 ]) {
   final contents = _Contents(code, machine, kind);
   final layout = contents.layout, symbols = contents.symbols;
@@ -158,6 +162,16 @@ ByteImage _link(
   );
   final base = kind is MachoExecutable ? _base : 0;
   final links = _linkTables(contents, code, base, namesFunctions);
+  onLinked?.call((
+    object: code,
+    addresses: symbols,
+    places: MachoPlaces.of(
+      layout,
+      contents.fixed.firstOrNull,
+      signatureOffset: signatureStart(layout, links),
+      identifier: identifier,
+    ),
+  ));
   return writeMachoImage(
     layout: layout,
     links: links,

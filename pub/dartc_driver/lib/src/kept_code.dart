@@ -192,6 +192,10 @@ final class _Sites._(
   final Uint8List _kinds,
   final Int32List addends,
 
+  /// How far behind a symbol the page is that an instruction of ARM64 takes, if
+  /// it is not that of the symbol.
+  final Map<int, int> pages,
+
   /// The distances in the constants, and from which address each is.
   final _References inConstants,
   final Int64List bases,
@@ -209,6 +213,12 @@ final class _Sites._(
       .of(text.map((r) => (r.offset, r.symbol)), addresses),
       .fromList([for (final r in text) r.kind.index]),
       .fromList([for (final r in text) r.addend]),
+      {
+        for (final Relocation(:offset, :kind) in text)
+          if (kind == .pageOffset12)
+            if (object.text.pageAddend(offset) case final page && != 0)
+              offset: page,
+      },
       .of(differences.map((d) => (d.offset, d.target)), addresses),
       .fromList([for (final d in differences) all[d.base]!]),
       .of([
