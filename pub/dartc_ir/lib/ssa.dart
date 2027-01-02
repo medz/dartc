@@ -371,13 +371,21 @@ final class BasicBlock<O extends Operation>._(
   bool get names => _traits & _naming != 0;
   static const _naming = 1 << 62;
 
+  /// Whether an operation here, other than a call of a function that it names,
+  /// may let the collector run.
+  bool get collects => _traits & _collecting != 0;
+  static const _collecting = 1 << 61;
+
   late final int _traits = _findTraits();
 
   int _findTraits() {
     var traits = 0;
     for (final (_, op) in definitions) {
       if (op.trait case final trait?) {
-        traits |= 1 << trait.index | (trait.names ? _naming : 0);
+        traits |=
+            1 << trait.index |
+            (trait.names ? _naming : 0) |
+            (trait.collects ? _collecting : 0);
       }
     }
     return traits;

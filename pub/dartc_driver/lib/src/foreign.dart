@@ -6,7 +6,8 @@ extension on _Codegen {
   /// operation keeps its own ABI, including any stack arguments.
   void _nativeExits(Map<Declaration, MirFunction> bodies) {
     bodies.updateAll((id, body) {
-      if (!_hasOp(body, (op) => op is ForeignCall && !op.prototype.leaf)) {
+      if (!body.has(.foreign) ||
+          !_hasOp(body, (op) => op is ForeignCall && !op.prototype.leaf)) {
         return body;
       }
       // Successive exits from one activation never overlap. A nested entry

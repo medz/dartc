@@ -154,7 +154,8 @@ Set<int>? _storedParameters(
   MirFunction body,
   Map<Declaration, Set<int>> writes,
 ) {
-  final fresh = {
+  if (body.has(.invocation)) return null;
+  late final fresh = {
     for (final block in body.blocks)
       for (final (id, op) in block.definitions)
         if (op is NewInstance || op.effects.allocates.isNotEmpty) id,
@@ -169,7 +170,7 @@ Set<int>? _storedParameters(
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       final kept = switch (op) {
-        Invoke() || WriteBinding() => false,
+        WriteBinding() => false,
         ForeignCall(:final record) => record == null,
         WriteField(:final receiver, reference: true) ||
         WriteElement(array: final receiver, reference: true) ||
