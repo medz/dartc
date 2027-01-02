@@ -7,7 +7,7 @@ int processorCount() {
   if (isWindows) return _configured(online);
   // One bit for each processor that the program may run on.
   final set = Bytes(1024);
-  final length = systemCall(_Call.processors, 0, set.length, addressOf(set));
+  final length = systemCall(_Call.processors, 0, set.length, addressIn(set));
   var count = 0;
   for (var i = 0; i < length; i += 8) {
     count += oneBits(set.getInt64(i));
@@ -20,7 +20,7 @@ String hostName() {
   if (isWindows) return _windowsHostName();
   if (!isDarwin) return _unameField(1);
   final name = Bytes(256);
-  _gethostname(addressOf(name), name.length);
+  _gethostname(addressIn(name), name.length);
   return _textIn(name, 0);
 }
 
@@ -39,7 +39,7 @@ String systemVersion() {
 /// The kernel gives six texts of 65 bytes each about itself.
 String _unameField(int index) {
   final fields = Bytes(6 * 65);
-  systemCall(_Call.systemName, addressOf(fields));
+  systemCall(_Call.systemName, addressIn(fields));
   return _textIn(fields, index * 65);
 }
 
@@ -47,7 +47,7 @@ String _systemValue(String name) {
   final value = Bytes(256);
   final size = Bytes(8)..set64(0, value.length);
   final encoded = toCString(name);
-  _sysctlbyname(addressOf(encoded), addressOf(value), addressOf(size), 0, 0);
+  _sysctlbyname(addressIn(encoded), addressIn(value), addressIn(size), 0, 0);
   return _textIn(value, 0);
 }
 
@@ -68,9 +68,9 @@ String programPath() {
     return textOf(path, 0, length);
   }
   final size = Bytes(4)..set32(0, 0);
-  _executablePath(0, addressOf(size));
+  _executablePath(0, addressIn(size));
   final path = Bytes(size.getInt32(0));
-  _executablePath(addressOf(path), addressOf(size));
+  _executablePath(addressIn(path), addressIn(size));
   final (resolved, length) = resolvePath(path);
   return textOf(resolved, 0, length);
 }

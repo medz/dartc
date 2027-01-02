@@ -18,6 +18,11 @@ enum _Failure(final String type, final String text, [final String? message]) {
     'Invalid argument(s): Library or symbol not found',
     'Library or symbol not found',
   ),
+  inHeap(
+    'ArgumentError',
+    'Invalid argument(s): The collector can move this',
+    'The collector can move this',
+  ),
 }
 
 final class _Failures(final LibraryMir sources) {

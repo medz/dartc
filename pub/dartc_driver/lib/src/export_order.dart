@@ -67,7 +67,7 @@ LirFunction _publishResult(LirFunction f) {
     BasicBlock(
       check,
       [word],
-      [(gate, DataAddress(_exportMutex)), (busy, LoadAcquire32(gate))],
+      [(gate, DataAddress(_exportMutex)), (busy, AcquireWord(gate, .word32))],
       Branch(busy, Edge(wait), Edge(done)),
     ),
     BasicBlock(done, [], [], Return(word)),

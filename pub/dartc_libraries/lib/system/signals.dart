@@ -15,7 +15,7 @@ void _setSignalHandler(int signal, int handler) {
     _signal(signal, handler);
   } else {
     final action = Bytes(32)..set64(0, handler);
-    systemCall(_Call.setAction, signal, addressOf(action), 0, 8);
+    systemCall(_Call.setAction, signal, addressIn(action), 0, 8);
   }
 }
 
@@ -154,7 +154,7 @@ int _openPosixSignal(int signal) {
   if (file >= 0) {
     store64(entry + _signalFile, file);
     compareExchange(entry + _signalWaiter, 0, waiter);
-    final taken = _takeSignal(list, entry, isDarwin ? 0 : addressOf(action));
+    final taken = _takeSignal(list, entry, isDarwin ? 0 : addressIn(action));
     if (taken < 0) {
       // The system refused, so nobody waits and the signal does what it did.
       compareExchange(entry + _signalWaiter, waiter, 0);
@@ -164,7 +164,7 @@ int _openPosixSignal(int signal) {
     } else if (!isDarwin) {
       // Who started the program may have blocked the signal in every thread.
       // One that already waits arrives now, so this comes last.
-      systemCall(_Call.setMask, 1, addressOf(mask), 0, 8);
+      systemCall(_Call.setMask, 1, addressIn(mask), 0, 8);
     }
   }
   compareExchange(list + _signalLock, waiter, 0);

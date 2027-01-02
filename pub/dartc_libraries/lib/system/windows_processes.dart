@@ -84,15 +84,15 @@ int _startWindowsProcess({
   final result = _called(
     _createProcess(
       0,
-      addressOf(command),
+      addressIn(command),
       0,
       0,
       1,
       isWide | hasList | (isDetached ? withoutConsole : 0),
-      addressOf(variables),
-      directory == null ? 0 : addressOf(place),
+      addressIn(variables),
+      directory == null ? 0 : addressIn(place),
       memory,
-      addressOf(made),
+      addressIn(made),
     ),
   );
   _deleteList(memory + _startSize);
@@ -115,7 +115,7 @@ int _duplicate(int handle, {bool inherits = true}) {
     own,
     handle,
     own,
-    addressOf(made),
+    addressIn(made),
     0,
     inherits ? 1 : 0,
     sameAccess,
@@ -146,7 +146,7 @@ void _fillStart(int memory, List<int> handles) {
     store64(memory + inherited + 8 * i, handle);
   }
   final size = Bytes(8)..set64(0, inherited - list);
-  _makeList(memory + list, 1, 0, addressOf(size));
+  _makeList(memory + list, 1, 0, addressIn(size));
   if (given.isEmpty) return;
   _updateList(
     memory + list,
@@ -163,7 +163,7 @@ int _waitForWindowsProcess(int process) {
   final handle = _children.remove(process)!;
   _waitForObject(handle, _forever);
   final status = Bytes(4);
-  _exitCode(handle, addressOf(status));
+  _exitCode(handle, addressIn(status));
   closeFile(handle);
   return status.getInt32(0);
 }

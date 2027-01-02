@@ -38,5 +38,8 @@ external int compareExchange(int address, int expected, int value);
 /// The word at [address], which eight divides. Who finds the value of a
 /// [compareExchange] or a [storeShared] with this also finds everything written before it. No such
 /// read comes before an earlier [compareExchange] of the same thread.
-external int loadShared(int address);
-external void storeShared(int address, int value);
+///
+/// Both can also have only the low [bytes] of a word, a constant that divides the
+/// address. The others are zero.
+external int loadShared(int address, [int bytes = 8]);
+external void storeShared(int address, int value, [int bytes = 8]);

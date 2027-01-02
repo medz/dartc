@@ -37,7 +37,7 @@ abstract final class _Block() {
   /// A new array that [open] can fill.
   static Object? arrayFor(int block) {
     final count = loadInt64(block + _count);
-    final room = addressOf(Bytes.unset(count + pageBytes));
+    final room = addressIn(Bytes.unset(count + pageBytes));
     final first = _placeAs(room, loadInt64(block + _start));
     final array = first - elementsStart;
     // The array can be anywhere in memory that nothing else refers to.

@@ -112,7 +112,7 @@ void _clearRecord(int file) {
   const refusesRemote = 8;
   const overlapped = 0x40000000;
   final reader = _createNamedPipe(
-    addressOf(path),
+    addressIn(path),
     inbound | isAlone | (givesReader ? 0 : overlapped),
     refusesRemote,
     1,
@@ -123,7 +123,7 @@ void _clearRecord(int file) {
   );
   if (reader == -1) return _failedPipe();
   final writer = _createFile(
-    addressOf(path),
+    addressIn(path),
     _writeAccess | readsAttributes,
     0,
     0,
@@ -189,11 +189,11 @@ int _readRecord(int file, Bytes bytes, int at, int count) {
   }
   final pipe = loadInt64(record + _recordObject);
   final available = Bytes(4);
-  final result = _called(_peekPipe(pipe, 0, 0, 0, addressOf(available), 0));
+  final result = _called(_peekPipe(pipe, 0, 0, 0, addressIn(available), 0));
   if (result < 0) return result == -_brokenPipe ? 0 : result;
   final size = min(count, available.getUint32(0));
   if (size == 0) return -ErrorCode.again;
-  _readFile(pipe, addressOf(bytes) + at, size, 0, record + _operation);
+  _readFile(pipe, addressIn(bytes) + at, size, 0, record + _operation);
   return _finishOperation(record);
 }
 
@@ -205,7 +205,7 @@ int _finishOperation(int record) {
     _overlappedResult(
       loadInt64(record + _recordObject),
       record + _operation,
-      addressOf(done),
+      addressIn(done),
       1,
     ),
   );
@@ -288,7 +288,7 @@ List<bool> _waitForRecords(
     _beginWait(record);
     events.set64(8 * i, loadInt64(record));
   }
-  _waitForObjects(files.length, addressOf(events), 0, _millisecondsOf(most));
+  _waitForObjects(files.length, addressIn(events), 0, _millisecondsOf(most));
   return records.map(_isReady).toList();
 }
 
@@ -399,9 +399,9 @@ final class _PortEvents(final int _most) {
     final count = Bytes(4);
     final result = _takeEvents(
       port,
-      addressOf(_bytes),
+      addressIn(_bytes),
       _most,
-      addressOf(count),
+      addressIn(count),
       _millisecondsOf(nanoseconds),
       0,
     );

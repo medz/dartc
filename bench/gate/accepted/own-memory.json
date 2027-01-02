@@ -1,0 +1,7 @@
+{
+  "why": "dartc:memory gives memory of the frame, of the program and of constants, the address of a field, volatile access, and atomic operations on half words and pointers. No program that the gate measures changes.",
+  "fixes": "the rest of dartc:memory, 4600 bytes of the 30000 granted for the low-level libraries",
+  "bytes": {
+    "dartc": 4600
+  }
+}

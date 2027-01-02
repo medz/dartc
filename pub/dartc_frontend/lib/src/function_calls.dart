@@ -469,6 +469,9 @@ extension on _Builder {
     if (target.isExternal && _isForeign(target)) {
       return _foreignCall(target, given, node);
     }
+    if (target.isExternal && _isOfMemory(target)) {
+      return _memoryOutside(target, given, node);
+    }
     if (target.isExternal && _isOfThreads(target)) {
       return _startThread(target, node);
     }

@@ -37,6 +37,7 @@ void main() {
     for (final mode in [plain, collecting])
       ('throws', LibraryKind.shared, mode, 'throws'),
     for (final kind in LibraryKind.values) ('workers', kind, plain, 'workers'),
+    for (final kind in LibraryKind.values) ('places', kind, plain, 'places'),
     // A table names the constants for the types.
     for (final kind in LibraryKind.values) ('types', kind, plain, 'types'),
     // The process ends as the host decides, at the end of its own stack.

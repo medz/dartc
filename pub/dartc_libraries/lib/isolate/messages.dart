@@ -24,7 +24,7 @@ final class _Parcel(Object? value, {bool isLast = false}) {
     final length = _copier.length, memory = _copier._memory;
     final message = _reserve(mailbox, id, _word, length, memory);
     if (message == 0) {
-      _Transferable.refuse(addressOf(_copier.copies), length);
+      _Transferable.refuse(addressIn(_copier.copies), length);
       freeMemory(memory);
     } else {
       if (memory == 0) {

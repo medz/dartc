@@ -27,11 +27,11 @@ int openFile(Bytes path, int flags, [int mode = 0]) {
   return _own(
     _retried(
       () => isDarwin
-          ? _checked(_open(addressOf(path), all, mode))
+          ? _checked(_open(addressIn(path), all, mode))
           : systemCall(
               _Call.openAt,
               _linuxCurrentDirectory,
-              addressOf(path),
+              addressIn(path),
               all,
               mode,
             ),
@@ -56,19 +56,19 @@ int _release(int file) => isDarwin
 /// Reads up to [count] bytes to [at] in [bytes]. Gives 0 at the end.
 int readFile(int file, Bytes bytes, int at, int count) => _retried(
   () => isDarwin
-      ? _checked(_read(file, addressOf(bytes) + at, count))
+      ? _checked(_read(file, addressIn(bytes) + at, count))
       : isWindows
       ? _readWindowsFile(file, bytes, at, count)
-      : systemCall(_Call.read, file, addressOf(bytes) + at, count),
+      : systemCall(_Call.read, file, addressIn(bytes) + at, count),
 );
 
 /// Writes up to [count] bytes from [at] in [bytes] and gives their number.
 int writeFile(int file, Bytes bytes, int at, int count) => _retried(
   () => isDarwin
-      ? _checked(_write(file, addressOf(bytes) + at, count))
+      ? _checked(_write(file, addressIn(bytes) + at, count))
       : isWindows
       ? _writeWindowsFile(file, bytes, at, count)
-      : systemCall(_Call.write, file, addressOf(bytes) + at, count),
+      : systemCall(_Call.write, file, addressIn(bytes) + at, count),
 );
 
 /// Writes [text] to the standard error stream.
@@ -189,7 +189,7 @@ int lockFile(
       ..set64(16, length);
     command = waits ? 7 : 6;
   }
-  return _retried(() => _control(file, command, addressOf(lock)));
+  return _retried(() => _control(file, command, addressIn(lock)));
 }
 
 /// Makes a pipe and gives the ends for reading and for writing, or an error in
@@ -205,8 +205,8 @@ int lockFile(
 (int, int) _makeSharedPipe() {
   final files = Bytes(8);
   final result = isDarwin
-      ? _checked(_pipe(addressOf(files)))
-      : systemCall(_Call.pipe, addressOf(files), OpenFlags.closeOnExec);
+      ? _checked(_pipe(addressIn(files)))
+      : systemCall(_Call.pipe, addressIn(files), OpenFlags.closeOnExec);
   if (result < 0) return (result, result);
   ignoreBrokenPipes();
   final ends = (files.getInt32(0), files.getInt32(4));
@@ -348,9 +348,9 @@ List<bool> _waitForAny(
     ..set64(8, most % 1000000000);
   systemCall(
     _Call.poll,
-    addressOf(entries),
+    addressIn(entries),
     count,
-    most < 0 ? 0 : addressOf(time),
+    most < 0 ? 0 : addressIn(time),
     0,
   );
   return [for (var i = 0; i < count; i++) entries.getInt16(8 * i + 6) != 0];
@@ -375,14 +375,14 @@ List<bool> _selected(
   final time = Bytes(16)
     ..set64(0, left ~/ 1000000)
     ..set64(8, left % 1000000);
-  final place = addressOf(set);
+  final place = addressIn(set);
   final result = _checked(
     _select(
       end,
       forWriting ? 0 : place,
       forWriting ? place : 0,
       0,
-      most < 0 ? 0 : addressOf(time),
+      most < 0 ? 0 : addressIn(time),
     ),
   );
   // An error leaves the bits. That of a signal makes no file ready, any other

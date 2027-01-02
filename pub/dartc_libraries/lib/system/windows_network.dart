@@ -125,7 +125,7 @@ List<InterfaceEntry> _windowsInterfaces() {
   final size = Bytes(4)..set32(0, 1 << 14);
   while (true) {
     final memory = allocateMemory(size.getUint32(0));
-    final error = _adapterAddresses(0, onlyUnicast, 0, memory, addressOf(size));
+    final error = _adapterAddresses(0, onlyUnicast, 0, memory, addressIn(size));
     final entries = error == 0
         ? _readAdapters(memory)
         : const <InterfaceEntry>[];

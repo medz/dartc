@@ -79,13 +79,13 @@ int makeData(Uint8List data) => dataCreate(0, startOf(data), data.length);
 Uint8List readData(int data) => bytesAt(dataAddress(data), dataLength(data));
 
 int makeString(String text) =>
-    stringCreate(0, addressOf(toCString(text)), _utf8);
+    stringCreate(0, addressIn(toCString(text)), _utf8);
 
 String readString(int string) {
   final bytes = Bytes(4096);
-  return stringRead(string, addressOf(bytes), bytes.length, _utf8) == 0
+  return stringRead(string, addressIn(bytes), bytes.length, _utf8) == 0
       ? ''
-      : textAt(addressOf(bytes));
+      : textAt(addressIn(bytes));
 }
 
 Bytes pointers(List<int> values) {
@@ -104,7 +104,7 @@ int makeArray(List<int> values) {
   final calls = _calls('kCFTypeArrayCallBacks');
   final array = arrayCreate(
     0,
-    addressOf(pointers(values)),
+    addressIn(pointers(values)),
     values.length,
     calls,
   );
@@ -123,8 +123,8 @@ int makeDictionary(Map<int, int> entries) {
   final all = pointers([...entries.keys, ...entries.values]);
   return dictionaryCreate(
     0,
-    addressOf(all),
-    addressOf(all) + 8 * entries.length,
+    addressIn(all),
+    addressIn(all) + 8 * entries.length,
     entries.length,
     keyCalls,
     valueCalls,

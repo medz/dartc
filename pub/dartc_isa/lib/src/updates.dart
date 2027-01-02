@@ -44,10 +44,10 @@ Map<ValueId, int> directBases(
       final access = switch (op) {
         // LDAR needs an exact register address. An x64 acquire can
         // absorb a RIP-relative displacement in the same instruction.
-        LoadAcquire32(:final address) when acquireDisplacement => (
+        AcquireWord(:final address, :final width) when acquireDisplacement => (
           address,
           0,
-          AccessWidth.word32,
+          width,
         ),
         LoadWord(:final address, :final offset, :final width) => (
           address,

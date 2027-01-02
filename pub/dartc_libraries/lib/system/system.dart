@@ -59,6 +59,6 @@ void sleep(int nanoseconds) {
     ..set64(0, nanoseconds ~/ 1000000000)
     ..set64(8, nanoseconds % 1000000000);
   isDarwin
-      ? _nanosleep(addressOf(time), 0)
-      : systemCall(_Call.nanosleep, addressOf(time), 0);
+      ? _nanosleep(addressIn(time), 0)
+      : systemCall(_Call.nanosleep, addressIn(time), 0);
 }

@@ -32,7 +32,7 @@ int _openPlace(Bytes path, int access, {bool followsLinks = true}) {
 int _openHandle(Bytes name, int access, int disposition, int flags) {
   const sharing = 7;
   final file = _createFile(
-    addressOf(name),
+    addressIn(name),
     access,
     sharing,
     0,
@@ -83,23 +83,23 @@ int _readWindowsFile(int file, Bytes bytes, int at, int count) {
   if (_isRecord(file)) return _readRecord(file, bytes, at, count);
   if (_isSocket(file)) {
     return _asked(
-      _receive(_socketOf(file), addressOf(bytes) + at, count, 0, 0, 0),
+      _receive(_socketOf(file), addressIn(bytes) + at, count, 0, 0, 0),
     );
   }
   if (file == 0 && _input != 0) {
-    return _readInput(_input, addressOf(bytes) + at, count);
+    return _readInput(_input, addressIn(bytes) + at, count);
   }
   final handle = _handleOf(file);
   final done = Bytes(4);
-  if (file == 0 && _consoleMode(handle, addressOf(done)) != 0) {
+  if (file == 0 && _consoleMode(handle, addressIn(done)) != 0) {
     return _readTyped(handle, bytes, at, count);
   }
   final result = _called(
     _readFile(
       handle,
-      addressOf(bytes) + at,
+      addressIn(bytes) + at,
       min(count, _mostAtOnce),
-      addressOf(done),
+      addressIn(done),
       0,
     ),
   );
@@ -114,17 +114,17 @@ int _writeWindowsFile(int file, Bytes bytes, int at, int count) {
   if (_isRecord(file)) return _writeRecord(file, bytes, at, count);
   if (_isSocket(file)) {
     return _asked(
-      _send(_socketOf(file), addressOf(bytes) + at, count, 0, 0, 0),
+      _send(_socketOf(file), addressIn(bytes) + at, count, 0, 0, 0),
     );
   }
-  if (file < 3) return _writeBytes(file, addressOf(bytes) + at, count);
+  if (file < 3) return _writeBytes(file, addressIn(bytes) + at, count);
   final done = Bytes(4);
   final result = _called(
     _writeFile(
       file,
-      addressOf(bytes) + at,
+      addressIn(bytes) + at,
       min(count, _mostAtOnce),
-      addressOf(done),
+      addressIn(done),
       0,
     ),
   );
@@ -141,7 +141,7 @@ int _readTyped(int console, Bytes bytes, int at, int count) {
     final text = Bytes(2 * most);
     final done = Bytes(4);
     final result = _called(
-      _readConsole(console, addressOf(text), most, addressOf(done), 0),
+      _readConsole(console, addressIn(text), most, addressIn(done), 0),
     );
     if (result < 0) return result;
     final length = done.getUint32(0);
@@ -159,7 +159,7 @@ int _readTyped(int console, Bytes bytes, int at, int count) {
 int _seekWindowsFile(int file, int offset, SeekFrom from) {
   final place = Bytes(8);
   final result = _called(
-    _setFilePointer(_handleOf(file), offset, addressOf(place), from.index),
+    _setFilePointer(_handleOf(file), offset, addressIn(place), from.index),
   );
   return result < 0 ? result : place.getInt64(0);
 }
@@ -167,7 +167,7 @@ int _seekWindowsFile(int file, int offset, SeekFrom from) {
 int _truncateWindowsFile(int file, int length) {
   const endOfFile = 6;
   final end = Bytes(8)..set64(0, length);
-  return _setFileInformation(file, endOfFile, addressOf(end), 8) == 0
+  return _setFileInformation(file, endOfFile, addressIn(end), 8) == 0
       ? -_failureCode()
       : 0;
 }
@@ -187,14 +187,14 @@ int _lockWindowsFile(
   final size = length == 0 ? 0x7fffffffffffffff - start : length;
   final (low, high) = (size & 0xffffffff, size >> 32);
   final result = kind == .none
-      ? _unlockFile(file, 0, low, high, addressOf(place))
+      ? _unlockFile(file, 0, low, high, addressIn(place))
       : _lockFile(
           file,
           (waits ? 0 : failsAtOnce) | (kind == .exclusive ? isExclusive : 0),
           0,
           low,
           high,
-          addressOf(place),
+          addressIn(place),
         );
   if (result != 0) return 0;
   final code = _failureCode();
@@ -240,13 +240,13 @@ Bytes? _windowsStatus(int file) {
   }
   // A `BY_HANDLE_FILE_INFORMATION`.
   final facts = Bytes(52);
-  if (_fileFacts(file, addressOf(facts)) == 0) return null;
+  if (_fileFacts(file, addressIn(facts)) == 0) return null;
   final attributes = facts.getUint32(0);
   var type = attributes & isDirectory != 0 ? 0x4000 : 0x8000;
   if (attributes & isLink != 0) {
     const byTag = 9;
     final tag = Bytes(8);
-    _fileInformation(file, byTag, addressOf(tag), 8);
+    _fileInformation(file, byTag, addressIn(tag), 8);
     type = switch (tag.getUint32(4)) {
       0xa000000c || 0xa0000003 => 0xa000,
       0x80000023 => 0xc000,
@@ -286,8 +286,8 @@ int _setWindowsTimes(Bytes path, int? accessed, int? modified) {
     _setFileTime(
       file,
       0,
-      accessed == null ? 0 : addressOf(times),
-      modified == null ? 0 : addressOf(times) + 8,
+      accessed == null ? 0 : addressIn(times),
+      modified == null ? 0 : addressIn(times) + 8,
     ),
   );
   closeFile(file);

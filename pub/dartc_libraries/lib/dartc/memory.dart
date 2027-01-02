@@ -13,7 +13,9 @@ import 'package:dartc_libraries/primitives.dart' as machine;
 
 part 'memory/allocators.dart';
 part 'memory/atomics.dart';
+part 'memory/places.dart';
 part 'memory/slices.dart';
+part 'memory/volatile.dart';
 
 /// Has the compiler make sure that a function does without the heap where it does
 /// not fail: neither it nor what it calls makes or uses an object, reads or

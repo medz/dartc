@@ -87,7 +87,7 @@ final class _Copier(final Object? _root, final bool _isLast) extends Copies {
     }
     // Nothing throws any more, after which this isolate could go on.
     for (final block in _blocks) {
-      _Block.fill(addressOf(_copies) + block);
+      _Block.fill(addressIn(_copies) + block);
     }
     // The objects had to live until here.
     wordOf(object);
@@ -254,7 +254,7 @@ final class _Copier(final Object? _root, final bool _isLast) extends Copies {
     _places
       ..set64(at, address)
       ..set64(at + 8, place + 1);
-    _Block.make(addressOf(_copies) + objectsStart + place, address);
+    _Block.make(addressIn(_copies) + objectsStart + place, address);
     _blocks.add(place + objectsStart);
     notes.add(place + isBlock);
     return place;
@@ -262,7 +262,7 @@ final class _Copier(final Object? _root, final bool _isLast) extends Copies {
 
   int _addBytes(int address, int length) {
     final at = _reserve(elementsStart + length);
-    final tag = loadUint32(addressOf(bytesSample) - elementsStart);
+    final tag = loadUint32(addressIn(bytesSample) - elementsStart);
     _copies
       ..set64(at, tag | loadUint32(layouts + 4 * tag) << 32)
       ..set64(at + wordBytes, 0)
@@ -347,7 +347,7 @@ Object? restore(int address, int length, int root) {
   final others = _prepare(objects, notes, end);
   if (root < 0) return constantAt(~(root >> 3));
   final memory = Bytes.unset(size);
-  final start = addressOf(memory) - elementsStart;
+  final start = addressIn(memory) - elementsStart;
   Bytes.at(start, size).copy(0, Bytes.at(objects, size), 0, size);
   for (var at = loadInt64(address + chainStart); at != 0;) {
     final word = loadInt64(start + at);

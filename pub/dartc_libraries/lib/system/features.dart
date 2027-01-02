@@ -98,7 +98,7 @@ bool _enter(int file, Bytes header, int place) {
       ..set64(0, 0)
       ..set64(8, start)
       ..set64(16, header.getInt32(_fileBytes) - start);
-    if (_fcntl(file, addSignatures, addressOf(signature)) != 0) return false;
+    if (_fcntl(file, addSignatures, addressIn(signature)) != 0) return false;
   }
   return _tryMap(
         place,

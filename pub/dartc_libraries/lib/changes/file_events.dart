@@ -66,7 +66,7 @@ final class _EventStream(
     _stream = _create(
       0,
       _callback,
-      addressOf(context),
+      addressIn(context),
       paths,
       sinceNow,
       0.01,

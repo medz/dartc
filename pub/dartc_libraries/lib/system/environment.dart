@@ -63,10 +63,10 @@ String? readCurrentDirectory() {
     final bytes = Bytes(size);
     final int result;
     if (isDarwin) {
-      final found = _getcwd(addressOf(bytes), size);
+      final found = _getcwd(addressIn(bytes), size);
       result = found == 0 ? _checked(-1) : 0;
     } else {
-      result = systemCall(_Call.getCurrentDirectory, addressOf(bytes), size);
+      result = systemCall(_Call.getCurrentDirectory, addressIn(bytes), size);
     }
     if (result == -ErrorCode.outOfRange) continue;
     if (result < 0) return null;

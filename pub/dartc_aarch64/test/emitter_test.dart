@@ -399,8 +399,8 @@ void _acquire() {
     LirFunction(Declaration(library: 'test', name: 'read'), [
       BasicBlock(const BlockId(0), [], [
         (v(0), DataAddress('state')),
-        (v(1), LoadAcquire32(v(0))),
-        (v(2), LoadAcquire32(v(0))),
+        (v(1), AcquireWord(v(0), .word32)),
+        (v(2), AcquireWord(v(0), .word32)),
       ], Return(v(2))),
     ]),
   );

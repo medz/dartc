@@ -76,7 +76,6 @@ sealed class WordOp() implements Operation {
       left,
       right,
     ],
-    LoadAcquire32(:final address) ||
     TryLock32(:final address) ||
     ReleaseLock32(:final address) ||
     AcquireWord(:final address) ||
@@ -108,14 +107,8 @@ sealed class WordOp() implements Operation {
     ReleaseWord() => const Effects(writes: MemoryKind.values, result: .none),
     // Another processor may have written since the last access, or the words
     // are others.
-    AcquireWord() ||
-    LoadAcquire32() ||
-    TryLock32() ||
-    ReleaseLock32() ||
-    SwapIsolate() => const Effects(
-      reads: MemoryKind.values,
-      writes: MemoryKind.values,
-    ),
+    AcquireWord() || TryLock32() || ReleaseLock32() || SwapIsolate() =>
+      const Effects(reads: MemoryKind.values, writes: MemoryKind.values),
     Prefetch() || RetainReference() => const Effects(result: .none),
     CallOp(collects: true) => const Effects.call(),
     CallOp() => const Effects.call(collects: false),
@@ -315,22 +308,27 @@ final class ThreadPointer() extends ComputeOp;
 /// gives the one before.
 final class SwapIsolate(final ValueId value) extends WordOp;
 
-/// Read a naturally aligned native word with acquire ordering.
-final class AcquireWord(final ValueId address) extends WordOp;
+/// Reads [width] at an [address] that this divides, zero extended, with acquire
+/// ordering. Even a read whose value is discarded orders the memory operations
+/// that follow.
+final class AcquireWord(
+  final ValueId address, [
+  final AccessWidth width = .word,
+]) extends WordOp;
 
-/// Publish a naturally aligned native word with release ordering.
-final class ReleaseWord(final ValueId address, final ValueId value)
-    extends WordOp;
+/// Writes [width] of [value] at an [address] that this divides, with release
+/// ordering.
+final class ReleaseWord(
+  final ValueId address,
+  final ValueId value, [
+  final AccessWidth width = .word,
+]) extends WordOp;
 
 final class LoadWord(
   final ValueId address,
   final AccessWidth width, [
   final int offset = 0,
 ]) extends WordOp;
-
-/// An aligned atomic 32-bit read, zero extended. Even a read whose value
-/// is discarded orders subsequent memory operations after the acquire.
-final class LoadAcquire32(final ValueId address) extends WordOp;
 
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])

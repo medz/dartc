@@ -1,8 +1,8 @@
 part of 'system.dart';
 
 int _deviceControl(int file, int request, Bytes argument) => isDarwin
-    ? _checked(_ioctl(file, request, addressOf(argument)))
-    : systemCall(_Call.deviceControl, file, request, addressOf(argument));
+    ? _checked(_ioctl(file, request, addressIn(argument)))
+    : systemCall(_Call.deviceControl, file, request, addressIn(argument));
 
 /// The columns and lines of the terminal [file], or an error in both.
 (int, int) terminalSize(int file) {

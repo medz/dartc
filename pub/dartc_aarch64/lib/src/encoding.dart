@@ -174,7 +174,8 @@ int callRegister(int n) => 0xd63f0000 | n << 5;
 int jumpRegister(int n) => 0xd61f0000 | n << 5;
 int pageAddress(int d) => 0x90000000 | d;
 
-int loadAcquire32(int t, int n) => 0x88dffc00 | n << 5 | t;
+int loadAcquire(int size, int t, int n) =>
+    0x08dffc00 | size << 30 | n << 5 | t; // LDAR
 
 int loadSized(int d, int n, int bytes, int scaled) =>
     storeSized(d, n, bytes, scaled) | 1 << 22;

@@ -7,7 +7,7 @@ int _called(int result) => result != 0 ? result : -_failureCode();
 /// The outcome of [call] with the path of C at the start of [path].
 int _calledFor(Bytes path, int Function(int name) call) {
   final name = _widePath(path);
-  return _called(call(addressOf(name)));
+  return _called(call(addressIn(name)));
 }
 
 int _failureCode() => switch (_lastError()) {
@@ -20,9 +20,9 @@ const _utf8Page = 65001;
 
 /// The text of C at the start of [text] in UTF-16, with a zero at the end.
 Bytes _wide(Bytes text) {
-  final count = _multiByteToWide(_utf8Page, 0, addressOf(text), -1, 0, 0);
+  final count = _multiByteToWide(_utf8Page, 0, addressIn(text), -1, 0, 0);
   final wide = Bytes(2 * count);
-  _multiByteToWide(_utf8Page, 0, addressOf(text), -1, addressOf(wide), count);
+  _multiByteToWide(_utf8Page, 0, addressIn(text), -1, addressIn(wide), count);
   return wide;
 }
 
@@ -30,9 +30,9 @@ Bytes _wide(Bytes text) {
 Bytes _narrow(Bytes wide, int start, int count, [int page = _utf8Page]) {
   if (count == 0) return Bytes(0);
   int convert(int to, int size) =>
-      _wideToMultiByte(page, 0, addressOf(wide) + start, count, to, size, 0, 0);
+      _wideToMultiByte(page, 0, addressIn(wide) + start, count, to, size, 0, 0);
   final bytes = Bytes(convert(0, 0));
-  convert(addressOf(bytes), bytes.length);
+  convert(addressIn(bytes), bytes.length);
   return bytes;
 }
 
@@ -65,7 +65,7 @@ String _wideTextAt(int address) {
   var size = 260;
   while (true) {
     final text = Bytes(2 * size);
-    final length = _called(ask(addressOf(text), size));
+    final length = _called(ask(addressIn(text), size));
     if (length < size) return (text, length);
     size = length + 1;
   }
@@ -78,7 +78,7 @@ Bytes _widePath(Bytes path) {
   final wide = _wide(path);
   if (wide.length <= 2 * longest) return wide;
   final (full, length) = _askText(
-    (place, size) => _fullPath(addressOf(wide), size, place, 0),
+    (place, size) => _fullPath(addressIn(wide), size, place, 0),
   );
   const separator = 0x5c;
   final isShared =
@@ -96,7 +96,7 @@ Bytes _widePath(Bytes path) {
 String absoluteWindowsPath(String path) {
   final wide = _wide(toCString(path));
   final (full, length) = _askText(
-    (place, size) => _fullPath(addressOf(wide), size, place, 0),
+    (place, size) => _fullPath(addressIn(wide), size, place, 0),
   );
   return _wideText(full, 0, length);
 }
@@ -110,7 +110,7 @@ String _windowsMessage(int code) {
     0,
     code,
     0,
-    addressOf(text),
+    addressIn(text),
     512,
     0,
   );
@@ -140,9 +140,9 @@ String decodeFromPage(Bytes bytes, int start, int count) {
   final units = _multiByteToWide(
     _activePage,
     0,
-    addressOf(bytes) + start,
+    addressIn(bytes) + start,
     count,
-    addressOf(wide),
+    addressIn(wide),
     count,
   );
   return _wideText(wide, 0, units);

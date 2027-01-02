@@ -163,6 +163,12 @@ extension type const _Reasons(Source source) {
     return switch (source.meant(callee)) {
       final ExecutableElement e when e.isExternal && _isOfThreads(e) =>
         '${_memberName(e)} with a function that is generic or that only a run tells',
+      final ExecutableElement e when e.isExternal && _isOfMemory(e) =>
+        '${e.name} ${switch (e.name) {
+          'stack' => 'in a function that can suspend, or with a count that is no small constant',
+          'text' => 'of what is no constant',
+          _ => 'with what is no field or element of this type',
+        }}',
       final ExecutableElement e when e is! PropertyAccessorElement => _use(
         e,
         'calling',

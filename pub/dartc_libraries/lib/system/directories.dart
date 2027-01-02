@@ -5,18 +5,18 @@ part of 'system.dart';
 int removeFile(Bytes path) => isWindows
     ? _removeWindowsFile(path)
     : isDarwin
-    ? _checked(_unlink(addressOf(path)))
-    : systemCall(_Call.unlinkAt, _linuxCurrentDirectory, addressOf(path));
+    ? _checked(_unlink(addressIn(path)))
+    : systemCall(_Call.unlinkAt, _linuxCurrentDirectory, addressIn(path));
 
 int removeDirectory(Bytes path) {
   if (isWindows) return _calledFor(path, _removeDirectory);
   const forDirectory = 0x200;
   return isDarwin
-      ? _checked(_rmdir(addressOf(path)))
+      ? _checked(_rmdir(addressIn(path)))
       : systemCall(
           _Call.unlinkAt,
           _linuxCurrentDirectory,
-          addressOf(path),
+          addressIn(path),
           forDirectory,
         );
 }
@@ -25,42 +25,42 @@ int removeDirectory(Bytes path) {
 int makeDirectory(Bytes path, [int mode = 0x1ff]) => isWindows
     ? _calledFor(path, (name) => _createDirectory(name, 0))
     : isDarwin
-    ? _checked(_mkdir(addressOf(path), mode))
+    ? _checked(_mkdir(addressIn(path), mode))
     : systemCall(
         _Call.makeDirectoryAt,
         _linuxCurrentDirectory,
-        addressOf(path),
+        addressIn(path),
         mode,
       );
 
 int renameFile(Bytes from, Bytes to) => isWindows
     ? _renameWindowsFile(from, to)
     : isDarwin
-    ? _checked(_rename(addressOf(from), addressOf(to)))
+    ? _checked(_rename(addressIn(from), addressIn(to)))
     : systemCall(
         _Call.renameAt,
         _linuxCurrentDirectory,
-        addressOf(from),
+        addressIn(from),
         _linuxCurrentDirectory,
-        addressOf(to),
+        addressIn(to),
       );
 
 int makeLink(Bytes path, Bytes target) => isWindows
     ? _makeWindowsLink(path, target)
     : isDarwin
-    ? _checked(_symlink(addressOf(target), addressOf(path)))
+    ? _checked(_symlink(addressIn(target), addressIn(path)))
     : systemCall(
         _Call.symbolicLinkAt,
-        addressOf(target),
+        addressIn(target),
         _linuxCurrentDirectory,
-        addressOf(path),
+        addressIn(path),
       );
 
 int changeDirectory(Bytes path) => isWindows
     ? _calledFor(path, _setCurrentDirectory)
     : isDarwin
-    ? _checked(_chdir(addressOf(path)))
-    : systemCall(_Call.changeDirectory, addressOf(path));
+    ? _checked(_chdir(addressIn(path)))
+    : systemCall(_Call.changeDirectory, addressIn(path));
 
 /// The target of the link at [path] and how many bytes it has, or an error.
 (Bytes, int) readLink(Bytes path) {
@@ -68,12 +68,12 @@ int changeDirectory(Bytes path) => isWindows
   for (var size = 256; ; size *= 2) {
     final target = Bytes(size);
     final length = isDarwin
-        ? _checked(_readlink(addressOf(path), addressOf(target), size))
+        ? _checked(_readlink(addressIn(path), addressIn(target), size))
         : systemCall(
             _Call.readLinkAt,
             _linuxCurrentDirectory,
-            addressOf(path),
-            addressOf(target),
+            addressIn(path),
+            addressIn(target),
             size,
           );
     if (length < size) return (target, length);
@@ -87,7 +87,7 @@ int changeDirectory(Bytes path) => isWindows
   if (isDarwin) {
     // PATH_MAX of macOS.
     final result = Bytes(1024);
-    if (_realpath(addressOf(path), addressOf(result)) == 0) {
+    if (_realpath(addressIn(path), addressIn(result)) == 0) {
       return (result, _checked(-1));
     }
     var length = 0;
@@ -128,7 +128,7 @@ final class _UnixReader._(
   static (DirectoryReader?, int) open(Bytes path) {
     final int directory;
     if (isDarwin) {
-      directory = _opendir(addressOf(path));
+      directory = _opendir(addressIn(path));
       if (directory == 0) return (null, _checked(-1));
     } else {
       directory = openFile(path, OpenFlags.directory);
@@ -161,7 +161,7 @@ final class _UnixReader._(
           _end = systemCall(
             _Call.readDirectory,
             _directory,
-            addressOf(_buffer),
+            addressIn(_buffer),
             _buffer.length,
           );
           if (_end <= 0) {

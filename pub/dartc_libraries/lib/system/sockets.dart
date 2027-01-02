@@ -126,17 +126,17 @@ int connectSocket(int socket, SocketAddress address) {
   if (isWindows) return _connectWindows(socket, address);
   final bytes = address._encode();
   return isDarwin
-      ? _checked(_connect(socket, addressOf(bytes), address._size))
-      : systemCall(_Call.connect, socket, addressOf(bytes), address._size);
+      ? _checked(_connect(socket, addressIn(bytes), address._size))
+      : systemCall(_Call.connect, socket, addressIn(bytes), address._size);
 }
 
 int bindSocket(int socket, SocketAddress address) {
   final bytes = address._encode();
   return isDarwin
-      ? _checked(_bind(socket, addressOf(bytes), address._size))
+      ? _checked(_bind(socket, addressIn(bytes), address._size))
       : isWindows
-      ? _asked(_bindSocket(_socketOf(socket), addressOf(bytes), address._size))
-      : systemCall(_Call.bind, socket, addressOf(bytes), address._size);
+      ? _asked(_bindSocket(_socketOf(socket), addressIn(bytes), address._size))
+      : systemCall(_Call.bind, socket, addressIn(bytes), address._size);
 }
 
 int listenSocket(int socket, int backlog) => isDarwin
@@ -193,7 +193,7 @@ bool isConnectOver(int socket) => isWindows
 SocketAddress? _addressOf(int Function(int address, int size) ask) {
   const most = SocketAddress._most;
   final bytes = Bytes(most + 4)..set32(most, most);
-  final place = addressOf(bytes);
+  final place = addressIn(bytes);
   if (ask(place, place + most) < 0) return null;
   return SocketAddress._decode(bytes, 0, bytes.getInt32(most));
 }
@@ -253,14 +253,14 @@ int setSocketOption(
   int at,
   int size,
 ) => isDarwin
-    ? _checked(_setsockopt(socket, level, option, addressOf(value) + at, size))
+    ? _checked(_setsockopt(socket, level, option, addressIn(value) + at, size))
     : isWindows
     ? _asked(
         _setOption(
           _socketOf(socket),
           level,
           option,
-          addressOf(value) + at,
+          addressIn(value) + at,
           size,
         ),
       )
@@ -269,7 +269,7 @@ int setSocketOption(
         socket,
         level,
         option,
-        addressOf(value) + at,
+        addressIn(value) + at,
         size,
       );
 
@@ -282,7 +282,7 @@ int getSocketOption(int socket, int level, int option, Bytes value) {
   final bytes = Bytes(length + 4)
     ..copy(0, value, 0, length)
     ..set32(length, length);
-  final place = addressOf(bytes);
+  final place = addressIn(bytes);
   final result = isDarwin
       ? _checked(_getsockopt(socket, level, option, place, place + length))
       : isWindows
@@ -323,10 +323,10 @@ int availableBytes(int socket) {
   final request = _isBsd ? 0x4004667f : 0x541b;
   final count = Bytes(4);
   final result = isDarwin
-      ? _checked(_ioctl(socket, request, addressOf(count)))
+      ? _checked(_ioctl(socket, request, addressIn(count)))
       : isWindows
-      ? _asked(_setSocketMode(_socketOf(socket), request, addressOf(count)))
-      : systemCall(_Call.deviceControl, socket, request, addressOf(count));
+      ? _asked(_setSocketMode(_socketOf(socket), request, addressIn(count)))
+      : systemCall(_Call.deviceControl, socket, request, addressIn(count));
   return result < 0 ? 0 : count.getInt32(0);
 }
 
@@ -341,13 +341,13 @@ int peekSocket(int socket) {
   final byte = Bytes(1);
   return _retried(
     () => isDarwin
-        ? _checked(_recvfrom(socket, addressOf(byte), 1, _peek, 0, 0))
+        ? _checked(_recvfrom(socket, addressIn(byte), 1, _peek, 0, 0))
         : isWindows
-        ? _asked(_receive(_socketOf(socket), addressOf(byte), 1, _peek, 0, 0))
+        ? _asked(_receive(_socketOf(socket), addressIn(byte), 1, _peek, 0, 0))
         : systemCall(
             _Call.receiveFrom,
             socket,
-            addressOf(byte),
+            addressIn(byte),
             1,
             _peek,
             0,
@@ -364,7 +364,7 @@ int writeSocket(int socket, Bytes bytes, int at, int count) =>
         () => systemCall(
           _Call.sendTo,
           socket,
-          addressOf(bytes) + at,
+          addressIn(bytes) + at,
           count,
           _noSignal,
           0,
@@ -386,10 +386,10 @@ int sendDatagram(
         ? _checked(
             _sendto(
               socket,
-              addressOf(bytes) + at,
+              addressIn(bytes) + at,
               count,
               0,
-              addressOf(target),
+              addressIn(target),
               address._size,
             ),
           )
@@ -397,20 +397,20 @@ int sendDatagram(
         ? _asked(
             _send(
               _socketOf(socket),
-              addressOf(bytes) + at,
+              addressIn(bytes) + at,
               count,
               0,
-              addressOf(target),
+              addressIn(target),
               address._size,
             ),
           )
         : systemCall(
             _Call.sendTo,
             socket,
-            addressOf(bytes) + at,
+            addressIn(bytes) + at,
             count,
             _noSignal,
-            addressOf(target),
+            addressIn(target),
             address._size,
           ),
   );
@@ -426,7 +426,7 @@ int sendDatagram(
           ? _checked(
               _recvfrom(
                 socket,
-                addressOf(bytes),
+                addressIn(bytes),
                 bytes.length,
                 0,
                 address,
@@ -438,7 +438,7 @@ int sendDatagram(
           : systemCall(
               _Call.receiveFrom,
               socket,
-              addressOf(bytes),
+              addressIn(bytes),
               bytes.length,
               0,
               address,

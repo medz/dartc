@@ -29,13 +29,13 @@ String _windowsHostName() {
   const ofNetwork = 1;
   final size = Bytes(4)..set32(0, 256);
   final name = Bytes(512);
-  _computerName(ofNetwork, addressOf(name), addressOf(size));
+  _computerName(ofNetwork, addressIn(name), addressIn(size));
   return _wideText(name, 0);
 }
 
 String _windowsVersion() {
   final version = Bytes(276)..set32(0, 276);
-  _version(addressOf(version));
+  _version(addressIn(version));
   final [major, minor, build] = [
     for (final at in const [4, 8, 12]) version.getUint32(at),
   ];
@@ -64,7 +64,7 @@ const _thisProcess = -1;
 (int, int) _windowsMemory() {
   // A `PROCESS_MEMORY_COUNTERS` with the peak and then the size of now.
   final counters = Bytes(72)..set32(0, 72);
-  _memoryInfo(_thisProcess, addressOf(counters), counters.length);
+  _memoryInfo(_thisProcess, addressIn(counters), counters.length);
   return (counters.getInt64(16), counters.getInt64(8));
 }
 
@@ -75,7 +75,7 @@ void _sleepOnWindows(int nanoseconds) {
   final timer = _createTimer(0, 0, isFine, everyRight);
   // Negative for a time from now on.
   final due = Bytes(8)..set64(0, -((nanoseconds + 99) ~/ 100));
-  _setTimer(timer, addressOf(due), 0, 0, 0, 0);
+  _setTimer(timer, addressIn(due), 0, 0, 0, 0);
   _waitForObject(timer, 0xffffffff);
   _closeHandle(timer);
 }
@@ -85,7 +85,7 @@ final class _WindowsZone() implements TimeZone {
   /// A `DYNAMIC_TIME_ZONE_INFORMATION`.
   late final _zone = () {
     final zone = Bytes(432);
-    _dynamicTimeZone(addressOf(zone));
+    _dynamicTimeZone(addressIn(zone));
     return zone;
   }();
 
@@ -100,13 +100,13 @@ final class _WindowsZone() implements TimeZone {
     final inRange = time.clamp(-_ticksBefore1970 ~/ _ticksPerSecond, _last);
     final ticks = inRange * _ticksPerSecond + _ticksBefore1970;
     final (zone, times) = (_zone, _times..set64(0, ticks));
-    _fileToSystemTime(addressOf(times), addressOf(times) + 8);
+    _fileToSystemTime(addressIn(times), addressIn(times) + 8);
     _localSystemTime(
-      addressOf(zone),
-      addressOf(times) + 8,
-      addressOf(times) + 24,
+      addressIn(zone),
+      addressIn(times) + 8,
+      addressIn(times) + 24,
     );
-    _systemToFileTime(addressOf(times) + 24, addressOf(times));
+    _systemToFileTime(addressIn(times) + 24, addressIn(times));
     return (_times.getInt64(0) - ticks) ~/ _ticksPerSecond;
   }
 
@@ -116,7 +116,7 @@ final class _WindowsZone() implements TimeZone {
     // A `TIME_ZONE_INFORMATION` has minutes to add to the local time, and for
     // each half of the year a name, when it starts and more minutes.
     final (zone, rules) = (_zone, Bytes(172));
-    _timeZoneForYear(_times.getUint16(24), addressOf(zone), addressOf(rules));
+    _timeZoneForYear(_times.getUint16(24), addressIn(zone), addressIn(rules));
     final standard = -60 * (rules.getInt32(0) + rules.getInt32(84));
     return _wideText(rules, offset == standard ? 4 : 88);
   }
@@ -125,14 +125,14 @@ final class _WindowsZone() implements TimeZone {
 /// The mode of the console [file], or an error.
 int _readConsoleMode(int file) {
   final mode = Bytes(4);
-  final result = _called(_consoleMode(_handleOf(file), addressOf(mode)));
+  final result = _called(_consoleMode(_handleOf(file), addressIn(mode)));
   return result < 0 ? result : mode.getUint32(0);
 }
 
 (int, int) _windowSize(int file) {
   // The first and last column and line of the window follow five numbers.
   final information = Bytes(22);
-  final result = _called(_consoleInfo(_handleOf(file), addressOf(information)));
+  final result = _called(_consoleInfo(_handleOf(file), addressIn(information)));
   if (result < 0) return (result, result);
   int length(int first, int last) =>
       information.getInt16(last) - information.getInt16(first) + 1;

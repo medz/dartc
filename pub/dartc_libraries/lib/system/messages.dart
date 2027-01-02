@@ -40,7 +40,7 @@ final class _Message(final int _controlLength, final int _dataLength) {
 
   /// The address of the header, whose pointers are only good for the next call.
   int prepare() {
-    final place = addressOf(bytes);
+    final place = addressIn(bytes);
     bytes
       ..set64(16, place + _headerSize)
       ..set32(24, 1)

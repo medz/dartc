@@ -12,7 +12,7 @@ int _asked(int result) => result == -1 ? -_lastError() : result;
 /// The outcome of the start of Winsock, which each isolate needs once.
 final int _winsock = () {
   const version = 0x202;
-  return -_startWinsock(version, addressOf(Bytes(408)));
+  return -_startWinsock(version, addressIn(Bytes(408)));
 }();
 
 int _openWindowsSocket(AddressFamily family, SocketKind kind) {
@@ -26,11 +26,11 @@ int _openWindowsSocket(AddressFamily family, SocketKind kind) {
     _controlSocket(
       _socketOf(file),
       tellsRefusals,
-      addressOf(Bytes(4)),
+      addressIn(Bytes(4)),
       4,
       0,
       0,
-      addressOf(Bytes(4)),
+      addressIn(Bytes(4)),
       0,
       0,
     );
@@ -45,14 +45,14 @@ const _socketFlags = 0x81;
 int _adoptSocket(int socket) {
   if (socket == -1) return -_lastError();
   const waitsNever = 0x8004667e;
-  _setSocketMode(socket, waitsNever, addressOf(Bytes(4)..set32(0, 1)));
+  _setSocketMode(socket, waitsNever, addressIn(Bytes(4)..set32(0, 1)));
   return socket | _socketMark;
 }
 
 int _connectWindows(int file, SocketAddress address) {
   final bytes = address._encode();
   final result = _asked(
-    _connectSocket(_socketOf(file), addressOf(bytes), address._size),
+    _connectSocket(_socketOf(file), addressIn(bytes), address._size),
   );
   return result == -ErrorCode.again ? -ErrorCode.inProgress : result;
 }
@@ -64,12 +64,12 @@ int _duplicateWindows(int file) {
     _describeSocket(
       _socketOf(file),
       _currentProcessId(),
-      addressOf(description),
+      addressIn(description),
     ),
   );
   if (result != 0) return -_lastError();
   return _adoptSocket(
-    _newSocket(-1, -1, -1, addressOf(description), 0, _socketFlags),
+    _newSocket(-1, -1, -1, addressIn(description), 0, _socketFlags),
   );
 }
 
@@ -78,7 +78,7 @@ int _receivedFrom(int file, Bytes bytes, int flags, int address, int size) {
   final result = _asked(
     _receive(
       _socketOf(file),
-      addressOf(bytes),
+      addressIn(bytes),
       bytes.length,
       flags,
       address,
@@ -98,7 +98,7 @@ bool _pollSocket(int file, {required bool forWriting, required int most}) {
     ..set16(8, forWriting ? output : input);
   // The longest wait of this call has 31 bits.
   final left = most < 0 ? -1 : min(_millisecondsOf(most), 0x7fffffff);
-  return _pollSockets(addressOf(entry), 1, left) > 0;
+  return _pollSockets(addressIn(entry), 1, left) > 0;
 }
 
 // A port tells the number of a socket there, which stays until the socket is
@@ -141,7 +141,7 @@ bool _watchSocket(
     )
     ..set8(18, isWatched ? starts : pauses)
     ..set8(19, lasting | byLevel);
-  final result = _registerSockets(port, 1, addressOf(registration), 0, 0, 0, 0);
+  final result = _registerSockets(port, 1, addressIn(registration), 0, 0, 0, 0);
   return result == 0 && registration.getUint32(20) == 0;
 }
 

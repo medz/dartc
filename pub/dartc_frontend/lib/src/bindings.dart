@@ -88,6 +88,9 @@ extension on _Builder {
     if (sources._flagOf(get) case final known?) return _flag(known);
     if (_isPrimitive(get)) return _primitive(get.name, const []);
     if (_isNative(get)) return _externalVariable(get);
+    if (get.isExternal) {
+      if (_staticMemory(get) case final memory?) return memory;
+    }
     return switch (_startsBound(get)) {
       final variable? => _load(variable),
       null => _staticCall(_Routine(get, const []), []),
