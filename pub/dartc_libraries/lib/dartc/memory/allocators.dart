@@ -18,7 +18,11 @@ final class const _Memory() implements Allocator {
   Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) =>
       _given(_take(byteCount, alignment));
 
-  /// Memory for [count] values, or [nullptr] if there is not so much.
+  /// Memory for [count] values. Throws an [ArgumentError] if there is not so much.
+  Pointer<T> call<T extends SizedNativeType>([int count = 1]) =>
+      _given(machine.allocateMemory(_bytesOf<T>(count)));
+
+  /// Like [call], but gives [nullptr] instead of throwing.
   Pointer<T> tryAllocate<T extends SizedNativeType>([int count = 1]) =>
       .fromAddress(machine.allocateMemory(_bytesOf<T>(count)));
 

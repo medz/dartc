@@ -138,10 +138,8 @@ void _pieces() {
     memory.free(at);
   }
   memory.free(nullptr);
-  for (final count in [-1, 1 << 47, 1 << 62, 1 << 63]) {
+  for (final count in [-1, 1 << 47, 1 << 60, 1 << 62, 1 << 63]) {
     assert(memory.tryAllocate<Int32>(count) == nullptr);
-  }
-  for (final count in [-1, 1 << 60]) {
     assert(_throws<ArgumentError>(() => memory<Int32>(count)));
   }
   assert(_throws<ArgumentError>(() => memory.allocate(8, alignment: 32)));
