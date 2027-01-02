@@ -183,6 +183,8 @@ extension on _Lowering {
     switch (op) {
       case ForeignSlot(:final symbol):
         return DataAddress(symbol);
+      case TextBytes(:final text):
+        return DataAddress(literal!((text: text, cString: true)));
       case ForeignRead(:final base, :final offset, :final storage):
         if (storage.format == .aggregate) return _view(base, offset);
         final load = LoadWord(base, _width(storage.bytes), offset);

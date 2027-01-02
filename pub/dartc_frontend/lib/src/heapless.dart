@@ -69,6 +69,9 @@ extension on LibraryMir {
   };
 }
 
+/// Whether the library of memory declares [element].
+bool _isOfMemory(Element element) => '${element.library.uri}' == _memoryLibrary;
+
 /// Whether the library of threads declares [element].
 bool _isOfThreads(Element element) =>
     '${element.library.uri}' == 'dartc:thread';

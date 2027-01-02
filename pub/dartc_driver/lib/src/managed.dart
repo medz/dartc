@@ -326,6 +326,9 @@ Map<String, int> _programStorage(
     ).storage.entries)
       if (names(symbol)) symbol: bytes,
     ...transferStorage(parts.first.relocations),
+    for (final part in parts)
+      for (final Relocation(:symbol) in part.relocations)
+        symbol: ?staticBytes(symbol),
   };
 }
 

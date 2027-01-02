@@ -3,6 +3,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:convert' show utf8;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 

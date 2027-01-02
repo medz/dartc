@@ -80,6 +80,7 @@ final class StandardLibraries(
     'dartc/memory.dart',
     'dartc/memory/allocators.dart',
     'dartc/memory/atomics.dart',
+    'dartc/memory/places.dart',
     'dartc/memory/slices.dart',
     'dartc/thread.dart',
     'system/threads.dart',
