@@ -21,6 +21,7 @@ part 'src/helpers.dart';
 part 'src/image.dart';
 part 'src/imports.dart';
 part 'src/loading.dart';
+part 'src/places.dart';
 part 'src/platform.dart';
 part 'src/providers.dart';
 
@@ -33,6 +34,7 @@ ByteImage linkPe(
   required String entry,
   bool namesFunctions = false,
   OverlayOutput? overlays,
+  LinkedOutput? onLinked,
 }) {
   final image = _PeImage(
     code.forEntry(entry),
@@ -42,6 +44,11 @@ ByteImage linkPe(
   );
   final file = image.build();
   overlays?.call(image.code, image.code.linkedOverlays(image._addresses));
+  onLinked?.call((
+    object: image.code,
+    addresses: image._addresses,
+    places: _Places.of(image),
+  ));
   return file;
 }
 

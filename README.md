@@ -169,11 +169,10 @@ With `dartc run --watch`, a program runs again each time that its source changes
 dartc run --watch bin/server.dart
 ```
 
-dartc stays there and compiles only what changed. On Linux x64 that takes less than a
-second for most programs, and what it needs for that stays in its cache, so the next
-`dartc run --watch` starts from there too. On other systems it links the whole
-program again, which takes longer. The program is slower than one that `dartc build`
-makes.
+dartc stays there and compiles only what changed. That takes less than a second for
+most programs, and what it needs for that stays in its cache, so the next
+`dartc run --watch` starts from there too. The program is slower than one that
+`dartc build` makes.
 The old program ends once the new one is ready. Where the source has an error, dartc
 tells it and the old one goes on. All state of a program is lost when it ends.
 

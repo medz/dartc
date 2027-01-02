@@ -13,12 +13,13 @@ int _pages(int length, MachoMachine machine) =>
 
 int _identifierBytes(String identifier) => utf8.encode(identifier).length + 1;
 
+/// Where a signature for [identifier] has the hash of the first page.
+int signatureHashes(String identifier) =>
+    _superBlobBytes + _directoryBytes + _identifierBytes(identifier);
+
 /// The size of the signature of [length] file bytes.
 int codeSignatureSize(int length, String identifier, MachoMachine machine) =>
-    _superBlobBytes +
-    _directoryBytes +
-    _identifierBytes(identifier) +
-    _pages(length, machine) * _hashBytes;
+    signatureHashes(identifier) + _pages(length, machine) * _hashBytes;
 
 /// Hash pages as they pass through, then emit the ad-hoc signature.
 ///
@@ -33,7 +34,7 @@ Iterable<Uint8List> signedSections(
 }) sync* {
   final MachoMachine(:pageBits, :pageBytes) = machine;
   final size = codeSignatureSize(file.length, identifier, machine);
-  final hashes = _directoryBytes + _identifierBytes(identifier);
+  final hashes = signatureHashes(identifier) - _superBlobBytes;
   final out = ByteWriter(.big)
     // A container with one entry, the code directory.
     ..u32(0xfade0cc0)

@@ -38,7 +38,9 @@ extension on LibraryMir {
       ...e.mixins,
       ...e.interfaces,
     ].map((t) => t?.keyWithin(own));
-    final variables = e.fields.where((f) => !f.isStatic).map(_memberLook(own));
+    final variables = e.fields
+        .where((f) => !f.isStatic || e is EnumElement)
+        .map(_memberLook(own));
     return .fromList([
       _numberOf('$above $variables'),
       for (final look in e.members.map(_memberLook(own))) _numberOf(look),
@@ -47,8 +49,10 @@ extension on LibraryMir {
 
   static String Function(Element) _memberLook(List<TypeParameterElement> own) =>
       (member) => switch (member) {
-        FieldElement(:final name, :final type) =>
-          '$name: ${type.keyWithin(own)}',
+        // What it starts with is up to the constructors, unless it is late.
+        FieldElement(:final name, :final type, :final isLate, :final isFinal) =>
+          '$name:$isLate $isFinal ${isLate && member.hasInitializer} '
+              '${member.isAbstract || member.isExternal} ${type.keyWithin(own)}',
         ExecutableElement(:final name, :final type) =>
           '$name ${type.keyWithin(own)}',
         _ => '',

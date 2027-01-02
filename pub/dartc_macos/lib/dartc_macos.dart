@@ -55,6 +55,7 @@ final class MacosPlatform(
     identifier: identifier,
     namesFunctions: namesFunctions,
     overlays: overlays,
+    onLinked: onLinked,
   );
 
   @override
