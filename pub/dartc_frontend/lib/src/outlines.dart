@@ -174,9 +174,7 @@ extension LibraryMirStored on LibraryMir {
       ('readsNames', _readsNames),
       ('testsTypes', _testsTypes),
       ('makesTypes', _makesTypes),
-      ('namesGeneric', _namesGenericFunctions),
-      ('namesFutureOr', _namesFutureOr),
-      ('asksRecords', _asksRecords),
+      ..._flags,
       ('redirectsPrint', _redirectsPrint),
       ('general', _general != null),
       ('imports', _imports.isNotEmpty),
@@ -346,7 +344,10 @@ extension LibraryMirStored on LibraryMir {
         _waiting.clear();
         again.addAll(
           later.where(
-            (id) => _instances.containsKey(id) || _deferred.containsKey(id),
+            (id) =>
+                _instances.containsKey(id) ||
+                _deferred.containsKey(id) ||
+                _tableBodies.containsKey(id),
           ),
         );
         if (again.isEmpty) {
@@ -584,6 +585,9 @@ extension LibraryMirStored on LibraryMir {
     'type',
     'form',
     'made',
+    'namesGeneric',
+    'namesFutureOr',
+    'asksRecords',
   };
 
   /// Throws [NeedsWhole] if a type that is new is one of a type before it, which

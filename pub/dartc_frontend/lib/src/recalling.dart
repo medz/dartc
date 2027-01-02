@@ -32,6 +32,9 @@ enum _About() {
   /// What messages do with the objects of each class.
   shapes,
 
+  /// Whether some code does what the name tells.
+  flag,
+
   /// What [LibraryMirStored._know] takes from the last program.
   known,
 }
@@ -240,6 +243,11 @@ final class _Recall(
       _counts[name] = (now, now.types.length);
       result.addAll(old.reached[name]?.readers ?? const []);
     }
+    for (final (name, isSo) in sources._flags) {
+      if (isSo && !sources._known.contains(name) && _flagged.add(name)) {
+        take('${_About.flag.name} $name');
+      }
+    }
     final shapes = sources._shapes.length;
     if (shapes != _shapeCount) {
       _shapeCount = shapes;
@@ -248,7 +256,7 @@ final class _Recall(
     return result;
   }
 
-  final _shown = <String>{};
+  final _shown = <String>{}, _flagged = <String>{};
   late Set<Declaration> _made = {for (final (id, _) in old.made) id};
   late int _shapeCount = old.shapes.length;
 }
@@ -341,7 +349,7 @@ extension on LibraryMir {
     (.classes || .ownClasses, InterfaceType(:final element)) =>
       '${element.library.uri} ${element.name}',
     (.classes || .ownClasses, _) => '',
-    (.boxes, final String shape) => '${about.name} $shape',
+    (.boxes || .flag, final String of) => '${about.name} $of',
     _ => about.name,
   };
 

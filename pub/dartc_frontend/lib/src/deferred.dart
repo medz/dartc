@@ -185,9 +185,25 @@ extension on LibraryMir {
 
   bool get _describesTypes => _ask(() => [_makesTypes]).single;
 
-  bool get _hasGenericFunctions => _ask(() => [_namesGenericFunctions]).single;
+  /// What code can start to do without a change to all others.
+  List<(String, bool)> get _flags => [
+    ('namesGeneric', _namesGenericFunctions),
+    ('namesFutureOr', _namesFutureOr),
+    ('asksRecords', _asksRecords),
+  ];
 
-  bool get _hasFutureOr => _ask(() => [_namesFutureOr]).single;
+  bool _isSo(String flag) => _ask(
+    () => [
+      for (final (name, isSo) in _flags)
+        if (name == flag) isSo,
+    ],
+    .flag,
+    flag,
+  ).single;
+
+  bool get _hasGenericFunctions => _isSo('namesGeneric');
+
+  bool get _hasFutureOr => _isSo('namesFutureOr');
 
   /// The functions among [reached] that calls have widened since, so
   /// that they are built again.

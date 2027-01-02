@@ -497,7 +497,7 @@ extension on LibraryMir {
           name: types[kind.positional + i],
       });
 
-  bool get _needsRecordTypes => _ask(() => [_asksRecords]).single;
+  bool get _needsRecordTypes => _isSo('asksRecords');
 
   /// What the types of all records with the shape of [kind] have in common.
   _Word _formOf(_Record kind) {

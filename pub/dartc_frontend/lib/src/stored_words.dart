@@ -250,9 +250,10 @@ final class _TypeReader(final LibraryMir sources) {
         }
         final tags = all(number), words = _words, at = _at;
         final targets = [
-          for (final tag in tags)
-            sources._storedTarget(tag) ?? (throw NeedsWhole('no function')),
+          // No value is one that is gone.
+          for (final tag in tags) ?sources._storedTarget(tag),
         ];
+        if (targets.isEmpty && tags.isNotEmpty) throw NeedsWhole('no function');
         _words = words;
         _at = at;
         return _Functions(targets, nullable: nullable);
