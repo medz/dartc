@@ -2,17 +2,19 @@
   "bytes": {
     "class_types": {
       "start": 31400,
-      "lowest": 15568
+      "lowest": 15568,
+      "loan": 48,
+      "owed": 48
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 1777152
+      "lowest": 1774903
     },
     "dartc": {
       "start": 6049652,
       "lowest": 4677380,
-      "loan": 413834,
-      "owed": 413834
+      "loan": 800002,
+      "owed": 800002
     },
     "hello": {
       "start": 1344,
@@ -20,15 +22,25 @@
     },
     "kept": {
       "start": 4488,
-      "lowest": 4376
+      "lowest": 4376,
+      "loan": 80,
+      "owed": 80
     },
     "lists": {
       "start": 1888,
-      "lowest": 1888
+      "lowest": 1888,
+      "loan": 64,
+      "owed": 64
     },
     "medium": {
       "start": 59336,
-      "lowest": 47184
+      "lowest": 47184,
+      "loan": 120,
+      "owed": 120
+    },
+    "pointers": {
+      "start": 22448,
+      "lowest": 22448
     },
     "record_list": {
       "start": 21792,
@@ -40,30 +52,42 @@
     },
     "record_set": {
       "start": 22080,
-      "lowest": 19696
+      "lowest": 19696,
+      "loan": 48,
+      "owed": 48
     },
     "record_sum": {
       "start": 24400,
-      "lowest": 21136
+      "lowest": 21136,
+      "loan": 64,
+      "owed": 64
     },
     "sieve": {
       "start": 2448,
-      "lowest": 2448
+      "lowest": 2448,
+      "loan": 64,
+      "owed": 64
     },
     "sum": {
       "start": 24400,
-      "lowest": 21136
+      "lowest": 21136,
+      "loan": 64,
+      "owed": 64
     },
     "trees": {
       "start": 4680,
-      "lowest": 4568
+      "lowest": 4568,
+      "loan": 96,
+      "owed": 96
     }
   },
   "counted": [
     "advise-to-build.json",
     "arena.json",
     "call-objects-as-functions.json",
+    "canceled-stream-value.json",
     "cases-of-dynamic.json",
+    "casts-and-extension-names.json",
     "collection-without-heap.json",
     "collections-without-heap.json",
     "compiler-library.json",
@@ -71,6 +95,7 @@
     "constant-constructors.json",
     "contravariant-reads.json",
     "covariant-reads.json",
+    "crash-dump.json",
     "create-from-templates.json",
     "create.json",
     "dartc-libraries.json",
@@ -79,6 +104,7 @@
     "dynamic-spreads.json",
     "ended-main-isolate.json",
     "equal-instantiations.json",
+    "extension-types-above.json",
     "functions-in-patterns.json",
     "generic-combinations.json",
     "handles-of-any-type.json",
@@ -97,27 +123,40 @@
     "last-calls.json",
     "late-initializer-locals.json",
     "locks.json",
+    "memory-on-pointers.json",
     "memory.json",
     "mixin-applications-as-mixins.json",
     "names-of-annotations.json",
     "names-of-late-objects.json",
     "native-accessors.json",
     "nearer-sines.json",
+    "no-runtime.json",
+    "no-silent-libc.json",
     "objects-in-generic-code.json",
     "operators-of-extension-types.json",
+    "own-memory.json",
     "package-runs-dartc.json",
     "packages-without-version.json",
     "packages.json",
     "parts-with-imports.json",
+    "pointer-lists.json",
     "pub-get.json",
+    "save-debugging-info.json",
     "shared-ipv6-servers.json",
     "skip-reads-no-skipped-element.json",
+    "static-libraries-windows.json",
+    "static-libraries.json",
+    "stream-futures-in-zones.json",
     "thread-failures.json",
     "threads.json",
     "tls-for-android.json",
     "tls-servers-for-android.json",
     "trace-lines.json",
     "unquoted-imports.json",
+    "unrelated-same-name-members.json",
+    "watch-changed-classes.json",
+    "watch-on-all-systems.json",
+    "watch.json",
     "zones-of-listeners.json"
   ]
 }
