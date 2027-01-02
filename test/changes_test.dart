@@ -100,6 +100,10 @@ const _steps = <String, Map<String, String>>{
     'functions': r'''Stream<int> gen(int n) async* { for (var i = 0; i < n; i++) { yield i; } } Future<T> later<T>(T v) async { await null; return v; }''',
     'statements': r'''print(await gen(4).map((i) => i * 2).toList()); print(await later(const Square(2))); print((await Future.wait([later(1), later(2)])).length);''',
   },
+  'a variable that starts with a number': {
+    'declarations': 'var count = 41; double half = -.5;',
+    'statements': r"count++; half++; print('$count $half');",
+  },
   'types as values': {
     'statements': r'''print([int, String, Shape, Box<int>, Box<Shape>, List<Color>, (int,), dynamic]); print(Box<int>(1).type == int); print(<Type, int>{Shape: 1, Color: 2}[Color]); print(Box<Shape Function(int)>((i) => Square(i)).type);''',
   },

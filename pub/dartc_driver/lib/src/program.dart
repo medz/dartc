@@ -320,7 +320,12 @@ typedef _Pool = ({
   final (:fragments, :imports) = code;
   final first = fragments.first;
   final private = {for (final f in fragments) f.symbol};
-  final (backed, initial) = bindings.commandData(target, mode, isolates);
+  final (backed, initial) = bindings.commandData(
+    target,
+    mode,
+    isolates,
+    isPlain: quickly,
+  );
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,

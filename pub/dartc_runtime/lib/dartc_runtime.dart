@@ -24,6 +24,7 @@ export 'src/isolate_words.dart'
         libraryHosts,
         signalStackBytes,
         stackGuardBytes,
+        templateStart,
         workersLeaving;
 
 part 'src/access.dart';

@@ -85,9 +85,6 @@ final class _LinkedBase(
         surroundings != this.surroundings) {
       throw _NeedsLink('surroundings');
     }
-    for (final (i, word) in bindings._words.indexed) {
-      if (word != _words[i]) throw _NeedsLink('variables');
-    }
     final pool = code._pool;
     final data = [
       for (final symbol in reserved)
@@ -117,8 +114,26 @@ final class _LinkedBase(
       _layoutsWith(_before.keys, kept, edges),
     );
     final result = Uint8List.fromList(_file);
+    _initialize(ByteData.sublistView(result), bindings);
     _place(result, module);
     return result;
+  }
+
+  /// Gives the variables what they start with.
+  void _initialize(ByteData words, _Bindings bindings) {
+    final addresses = _sites.addresses;
+    final start = surroundings.isolates
+        ? addresses[isolateTemplate]! + templateStart
+        : addresses[bindingData];
+    for (final (i, word) in bindings._words.indexed) {
+      if (word == _words[i]) continue;
+      if (start == null ||
+          word.reference != null ||
+          _words[i].reference != null ||
+          !_places.setNumber(words, start + 8 * i, word.bits)) {
+        throw _NeedsLink('variables');
+      }
+    }
   }
 
   /// The functions of a program with the code [kept] that are not as here, in

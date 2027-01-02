@@ -107,6 +107,16 @@ final class _Places({
   required final Int64List _entries,
 }) implements LinkedPlaces {
   @override
+  bool setNumber(ByteData words, int address, int number) {
+    for (final (address: first, :offset, :bytes) in [objects, data]) {
+      if (address < first || address + 8 > first + bytes) continue;
+      words.setInt64(address - first + offset, number, .little);
+      return true;
+    }
+    return false;
+  }
+
+  @override
   void setAddress(ByteData words, int address, int target) {
     if (_relative != null) {
       final place = address < data.address ? objects : data;
@@ -159,8 +169,8 @@ final class _Places({
 extension on _ElfImage {
   _Places get _linkedPlaces {
     LinkedPlace place(String part) {
-      final ElfPart(:address, :offset) = layout[part];
-      return (address: address, offset: offset);
+      final ElfPart(:address, :offset, :end) = layout[part];
+      return (address: address, offset: offset, bytes: end - offset);
     }
 
     final filled = <(int, int)>[];

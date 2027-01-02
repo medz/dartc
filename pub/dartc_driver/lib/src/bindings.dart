@@ -156,14 +156,16 @@ final class _Bindings(
   // A closed command can instead write its constants once, before Dart
   // runs. Allow two instructions for the address and at most four moves
   // and one store per word. All offsets then fit an unsigned STR offset.
-  // Each isolate copies what it starts with.
+  // Each isolate copies what it starts with. What [isPlain] has the words in the
+  // file even if all are zero, for a later program to change them.
   (DataFragment?, _Bindings?) commandData(
     Target target,
     _Arguments mode,
-    IsolateLayout? isolates,
-  ) {
-    if (isolates != null) return (template(isolates), null);
-    if (_areZero) return (null, null);
+    IsolateLayout? isolates, {
+    bool isPlain = false,
+  }) {
+    if (isolates != null) return (template(isolates, isPlain: isPlain), null);
+    if (_areZero && !isPlain) return (null, null);
     if (mode != .direct &&
         target.kernel == .darwin &&
         4 * (2 + 5 * offsets.length) < platformOf(target).pageBytes) {
@@ -178,8 +180,8 @@ final class _Bindings(
   }
 
   /// What each isolate starts with, after the numbers of [isolates].
-  DataFragment template(IsolateLayout isolates) {
-    final first = _areZero ? null : storage();
+  DataFragment template(IsolateLayout isolates, {bool isPlain = false}) {
+    final first = _areZero && !isPlain ? null : storage();
     final numbers = isolates.template(first?.bytes.length ?? 0);
     final start = numbers.lengthInBytes;
     return DataFragment(

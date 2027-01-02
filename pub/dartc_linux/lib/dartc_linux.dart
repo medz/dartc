@@ -59,7 +59,7 @@ final class _ElfImage(
   final bool namesFunctions = false,
   final int threadBytes = 0,
 
-  /// Whether the file has each address as the loader knows it.
+  /// Whether the file has all variables and each address as the loader knows it.
   final bool isPlain = false,
 }) {
   final names = ElfNames();
@@ -78,6 +78,7 @@ final class _ElfImage(
   /// loader the file has them.
   late final backedBytes = () {
     final bytes = data.bytes.length;
+    if (isPlain) return bytes;
     const overhead = ElfHeaders.sectionBytes + 8;
     if (bytes < 16 + overhead) return bytes;
     final end = code.initializedBytes(inPlace: _standalone);

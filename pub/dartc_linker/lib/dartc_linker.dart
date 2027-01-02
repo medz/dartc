@@ -161,8 +161,9 @@ extension ImageSections on NativeObject {
   }
 }
 
-/// Where the sections of a linked image are in memory and in the file.
-typedef LinkedPlace = ({int address, int offset});
+/// Where a section of a linked image is in memory and in the file, and how many
+/// bytes of it the file has.
+typedef LinkedPlace = ({int address, int offset, int bytes});
 
 /// What a tool needs to change parts of an image that is linked.
 abstract interface class LinkedPlaces() {
@@ -174,6 +175,10 @@ abstract interface class LinkedPlaces() {
   /// Notes in [words], the file, which words hold addresses among the [bytes]
   /// at [start]: those at the addresses [wanted], and none else.
   void markAddresses(ByteData words, int start, int bytes, Set<int> wanted);
+
+  /// Has the word at [address] hold [number], which is no address. False if it
+  /// is not in the file.
+  bool setNumber(ByteData words, int address, int number);
 
   /// Has the word at [address], which holds one, hold [target].
   void setAddress(ByteData words, int address, int target);
