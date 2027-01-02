@@ -1,0 +1,8 @@
+{
+  "why": "dartc:memory works with the pointers of dart:ffi and has slices, and the values that a call leaves out no longer count where code that fails decides whether a function is small. So reads that check their index move into loops more often.",
+  "fixes": "the second part of the low-level libraries, 1400 bytes of the 30000 granted for them",
+  "bytes": {
+    "dart_style": 320,
+    "dartc": 1400
+  }
+}

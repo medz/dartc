@@ -135,9 +135,7 @@ Pointer<Int32> last(Pointer<Pointer<Int32>> lists, int count) {
 }
 
 void main() {
-  final memory = Address.allocate(64);
-  final lists = Pointer<Pointer<Int32>>.fromAddress(memory.value);
-  final numbers = Pointer<Int32>.fromAddress(memory.value + 32);
+  final lists = memory<Pointer<Int32>>(3), numbers = memory<Int32>(4);
   numbers[0] = 5;
   numbers[2] = 7;
   lists[0] = numbers;
@@ -145,7 +143,8 @@ void main() {
   lists[2] = numbers + 2;
   final result = last(lists, 3);
   print('\${result == numbers + 3} \${result.value}');
-  memory.free();
+  memory.free(lists);
+  memory.free(numbers);
 }
 ''');
     await expectRuns(await buildByCommand(source.path), output: 'true 3\n');
@@ -222,15 +221,13 @@ int look(Pointer<Node> nodes, int i) =>
     nodes[i].links[1].address;
 
 void main() {
-  final memory = Address.allocate(3 * sizeOf<Node>())
-    ..fill(3 * sizeOf<Node>());
-  final nodes = Pointer<Node>.fromAddress(memory.value);
+  final nodes = memory<Node>(3)..clear(3);
   push(nodes, nodes + 1, 3);
   push(nodes + 1, nodes + 2, 4);
   nodes[2].next = nullptr;
   print([sum(nodes), look(nodes, 1) - (nodes + 2).address]);
   print(nodes.ref.either.whole);
-  memory.free();
+  memory.free(nodes);
 }
 ''');
     await expectRuns(
@@ -255,8 +252,7 @@ int depth(int n) => n < 2 ? 1 : 1 + depth(n ~/ 2) + depth(n - 2);
 
 @heapless
 void main() {
-  final memory = Address.allocate(64);
-  final numbers = Pointer<Int64>.fromAddress(memory.value);
+  final numbers = memory<Int64>(8);
   numbers[1] = depth(20);
   numbers[0] = share(numbers, 2);
   numbers[2] = 0;
@@ -306,7 +302,7 @@ void main() {
     );
     await observe(
       program,
-      '[8388608, true, 5663956184590455808, -6922028968652605952]\n',
+      '[1048576, true, 5663956184590455808, -6922028968652605952]\n',
       serial: true,
     );
   });

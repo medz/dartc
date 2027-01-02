@@ -14,21 +14,21 @@ external double _parse(int text, int end);
 
 /// The text has 400 digits, which are more than a double takes.
 void _call(int at) {
-  final text = Address(at);
+  final text = Pointer<Int8>.fromAddress(at);
   for (var i = 0; i < 400; i++) {
-    (text + i).int8 = 0x39;
+    text[i] = 0x39;
   }
-  (text + 400).int8 = 0;
+  text[400] = 0;
   final large = _parse(at, 0);
-  (text + 2).int8 = 0;
-  text.float64 = large.isInfinite ? _parse(at, 0) : 0;
+  text[2] = 0;
+  text.cast<Double>().value = large.isInfinite ? _parse(at, 0) : 0;
 }
 
 double _started() {
-  final text = Address.allocate(408);
-  Thread.start(_call, text.value).join();
-  final value = text.float64;
-  text.free();
+  final text = memory<Double>(51);
+  Thread.start(_call, text.address).join();
+  final value = text.value;
+  memory.free(text);
   return value;
 }
 

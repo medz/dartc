@@ -78,6 +78,9 @@ final class StandardLibraries(
   /// The libraries that no release has yet, and what only they use.
   static const unreleased = {
     'dartc/memory.dart',
+    'dartc/memory/allocators.dart',
+    'dartc/memory/atomics.dart',
+    'dartc/memory/slices.dart',
     'dartc/thread.dart',
     'system/threads.dart',
     'system/word_waits.dart',
@@ -108,7 +111,10 @@ final class StandardLibraries(
     }
     final top = path.substring(0, slash), rest = path.substring(slash + 1);
     if (top == 'dartc') {
-      return Uri.parse('dartc:${rest.replaceFirst('.dart', '')}');
+      final isPart = rest.contains('/');
+      return Uri.parse(
+        'dartc:${isPart ? rest : rest.replaceFirst('.dart', '')}',
+      );
     }
     // Those with a line are what the others share.
     final name = public.contains(top) ? 'dart:$top' : 'dartc:_$top';
@@ -126,7 +132,9 @@ final class StandardLibraries(
       if (!public.contains(library)) return null;
       top = library;
     } else if (uri.isScheme('dartc')) {
-      if (_own.contains(library) && rest.isEmpty) return 'dartc/$library.dart';
+      if (_own.contains(library)) {
+        return 'dartc/$library${rest.isEmpty ? '.dart' : '/${rest.join('/')}'}';
+      }
       if (!library.startsWith('_')) return null;
       top = library.substring(1);
     } else {

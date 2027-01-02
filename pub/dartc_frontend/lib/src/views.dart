@@ -29,10 +29,6 @@ bool _isView(DartType type) =>
         : _isCompound(type.element));
 
 extension on _Builder {
-  /// Whether this builds code of `dart:ffi`, which keeps no view, so no object
-  /// of one has to be made for it.
-  bool get _isOfViews => _isForeign(element);
-
   _Typed _view(
     _Class cls,
     DartType? type,

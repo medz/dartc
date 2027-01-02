@@ -1,3 +1,4 @@
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -6,14 +7,14 @@ import 'dartc:thread';
 
 /// Waits until the word at [at] is no more zero.
 void _spin(int at) {
-  while (Address(at).loadAcquireInt64() == 0) {}
+  while (Pointer<Int64>.fromAddress(at).loadAcquire() == 0) {}
 }
 
 /// Does the same with calls that lead back to it, far more than can end.
-void _branch(int at) => _wait(Address(at), 60);
+void _branch(int at) => _wait(Pointer<Int64>.fromAddress(at), 60);
 
-void _wait(Address word, int depth) {
-  if (depth == 0 || word.loadAcquireInt64() != 0) return;
+void _wait(Pointer<Int64> word, int depth) {
+  if (depth == 0 || word.loadAcquire() != 0) return;
   _wait(word, depth - 1);
   _wait(word, depth - 1);
 }
@@ -43,16 +44,16 @@ void _enter((void Function(int), int, SendPort) start) {
 /// A function that isolates and threads run ends with the isolate that is to
 /// end, and goes on in the thread.
 Future<void> main() async {
-  final word = Address.allocate(8)..fill(8);
+  final word = memory<Int64>()..clear();
   final threads = [
-    Thread.start(_spin, word.value),
-    Thread.start(_branch, word.value),
+    Thread.start(_spin, word.address),
+    Thread.start(_branch, word.address),
   ];
-  await _ends(_spin, word.value);
-  await _ends(_branch, word.value);
-  word.storeReleaseInt64(1);
+  await _ends(_spin, word.address);
+  await _ends(_branch, word.address);
+  word.storeRelease(1);
   for (final thread in threads) {
     thread.join();
   }
-  word.free();
+  memory.free(word);
 }

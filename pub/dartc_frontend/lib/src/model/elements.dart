@@ -28,6 +28,10 @@ final class LibraryElement(super.model, final Library file) extends Element {
   bool get isInSdk =>
       file.isSystem && (uri.isScheme('dart') || uri.isScheme('dartc'));
   late final bool isForeign = '$uri' == 'dart:ffi';
+
+  /// Whether the code here keeps no struct, union or array that it gets, so that
+  /// these need no object for it.
+  late final bool takesViews = isForeign || '$uri' == 'dartc:memory';
   late final bool isPrimitive =
       '$uri' == 'package:dartc_libraries/primitives.dart';
   late final bool isDartCore = identical(file, model.program.libraries.core);

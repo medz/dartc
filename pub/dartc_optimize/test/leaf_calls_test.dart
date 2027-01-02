@@ -78,7 +78,8 @@ bool _staysCall(List<(ValueId, MirOp)> definitions, {bool repeated = false}) {
       .any((op) => op is StaticCall && op.target == callee.declaration);
 }
 
-/// Reads an element of a list and computes [more] values from it.
+/// Reads an element of a list and computes [more] values from it. The error if
+/// there is none has arguments that are left out.
 MirFunction _read({int more = 0}) => MirFunction(_id('read'), [
   BasicBlock(
     _b(0),
@@ -90,7 +91,8 @@ MirFunction _read({int more = 0}) => MirFunction(_id('read'), [
     _b(1),
     [],
     [
-      (_v(4), StaticCall(_id('bad'), [_v(1)])),
+      for (var i = 50; i < 56; i++) (_v(i), NullLiteral()),
+      (_v(4), StaticCall(_id('bad'), [_v(1), _v(50)])),
     ],
     Return(_v(4)),
     cold: true,
