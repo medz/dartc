@@ -15,6 +15,7 @@ import 'lookup.dart';
 import 'members.dart';
 import 'promotable.dart';
 import 'rewriting.dart';
+import 'run_time.dart';
 import 'scopes.dart';
 import 'type_texts.dart';
 import 'types.dart';
@@ -58,6 +59,10 @@ final class Program(
   late final annotations = Annotations(this);
 
   Algebra get algebra => headers.algebra;
+
+  /// What can be asked about types when the program runs. Those that are asked
+  /// about have no extension types in them.
+  late final runTime = Algebra(types, RunTimeHierarchy(headers, members));
 
   final _coreClasses = <String, ClassId>{};
 

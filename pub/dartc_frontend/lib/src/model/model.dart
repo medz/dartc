@@ -14,7 +14,7 @@ final class Model(final Program program) {
   Declarations get declarations => program.declarations;
   Headers get headers => program.headers;
   Members get members => program.members;
-  Algebra get algebra => program.algebra;
+  Algebra get algebra => program.runTime;
 
   String text(NameId name) => program.names.text(name);
 
@@ -197,7 +197,7 @@ final class Model(final Program program) {
   ) as FunctionType;
 
   bool isSubtypeOf(DartType a, DartType b) =>
-      algebra.subtypes.isSubtype(a.id, b.id);
+      algebra.subtypes.isSubtype(a.erased.id, b.erased.id);
 
   /// Whether null is a value of [type].
   bool isNullable(DartType type) => algebra.subtypes.isNullable(type.id);

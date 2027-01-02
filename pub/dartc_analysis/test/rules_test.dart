@@ -16,6 +16,10 @@ class Square extends Shape {}
 enum Color { red, green }
 enum Of<T> { number<int>(), text<String>(), fraction<double>() }
 extension type Id(Shape shape) {}
+sealed class Above<T> {}
+class OfId extends Above<Id> {}
+class OfShape extends Above<Shape> {}
+class OfText extends Above<String> {}
 ''';
 
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
@@ -37,6 +41,13 @@ int part(Shape shape) =>
       Square() => 2,
     };
 int erased(Id id) => switch (id) { Circle() => 1, Square() => 2 };
+int above(Above<Id> of) => switch (of) { OfId() => 1, OfShape() => 2 };
+int aboveAll(Above<Id> of) =>
+    switch (of) { OfShape() => 2 }; //! cases do not cover all values
+sealed class Base<T> {}
+class Bounded<T extends Id> extends Base<Id> {}
+int bounded(Base<Id> of) => switch (of) { Bounded<Id>() => 1 };
+int boundedByAll(Base<Id> of) => switch (of) { Bounded() => 1 };
 void statement(Color color) {
   switch (color) { //! cases do not cover all values
     case .red:

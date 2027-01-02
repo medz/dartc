@@ -249,12 +249,7 @@ extension ConstantNames on ConstantExpressions {
     // What is wrong in the constructor itself is told there.
     if (id != .none) _values.bodyOf(id);
     try {
-      return _values.create(
-        _program.algebra.canonical.normalize(_inside(type)),
-        id,
-        arguments,
-        enumValue: enumValue,
-      );
+      return _values.create(_inside(type), id, arguments, enumValue: enumValue);
     } on ProgramFailure catch (failure) {
       _fail(node, failure.message);
     }
