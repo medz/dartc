@@ -83,7 +83,7 @@ final class _ClassesWithin._(
   this : super((c) => c.tag);
 
   /// The same classes by the types whose code their objects run.
-  late final own = _ClassesWithin._(_under, hasOwnShape);
+  late final own = _ClassesWithin._({}, hasOwnShape);
 
   void add(_Class c) {
     final one = _Alike<_Class>(c.shape)..members.add(c);
@@ -92,6 +92,10 @@ final class _ClassesWithin._(
       for (final t in c.type.allSupertypes) t.element,
     }) {
       (_under[e] ??= []).add(one);
+    }
+    // An object of a class that only implements another never runs its code.
+    for (final e in {for (final l in c.layers) l.type.element}) {
+      (own._under[e] ??= []).add(one);
     }
   }
 
