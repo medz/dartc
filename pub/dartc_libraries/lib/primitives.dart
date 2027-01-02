@@ -588,4 +588,6 @@ abstract interface class ForeignObject() {}
 
 /// An address. The compiler makes an object of one only for what takes any, so
 /// that several can be the same.
-abstract interface class ForeignAddress() implements ForeignObject {}
+abstract interface class ForeignAddress() implements ForeignObject {
+  int get address;
+}
