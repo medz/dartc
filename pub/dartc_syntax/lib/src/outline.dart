@@ -89,7 +89,9 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
           break scan;
         case .openBrace when isClass && owner.isEmpty:
           final close = tokens.closing(at), own = name ?? '';
-          result['$own{'] = text(tokens.start(start), tokens.start(at));
+          final header = text(tokens.start(start), tokens.start(at));
+          // Several extensions can have no name.
+          result['$own{'] = '${result['$own{'] ?? ''}$header';
           members(at + 1, close, own.isEmpty ? '$first' : own);
           at = close + 1;
           name = null;
@@ -116,7 +118,7 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
         case .openParen:
           name ??= _wordBefore(tokens, source, at, first);
           at = after(at);
-        case .identifier when isClass && name == null:
+        case .identifier when isClass && name == null && !_isTypeWord(at):
           name = text(tokens.start(at), tokens.end(at));
           at++;
         default:
@@ -129,6 +131,18 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
     }
     return at;
   }
+
+  /// Whether the token [at] tells that an extension is a type.
+  bool _isTypeWord(int at) =>
+      tokens.kind(at - 1) == .extensionWord &&
+      text(tokens.start(at), tokens.end(at)) == 'type' &&
+      (tokens.kind(at + 1) == .constWord ||
+          tokens.kind(at + 1).isName &&
+              const {
+                Token.openParen,
+                Token.less,
+                Token.period,
+              }.contains(tokens.kind(at + 2)));
 
   /// Takes note of the declaration [name] from [start] up to the token [at]. It
   /// has metadata before [first].

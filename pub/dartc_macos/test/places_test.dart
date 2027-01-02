@@ -79,12 +79,13 @@ void main() {
         // The first page has what tells one program from another.
         final wanted = link(_program(chosen));
         final own = places.text.offset;
-        final hash = image.length - (image.length ~/ machine.pageBytes) * 32;
+        var directory = image.length - 8;
+        while (words.getUint32(directory) != 0xfade0c02) {
+          directory -= 4;
+        }
+        final hash = directory + words.getUint32(directory + 16);
         expect(image.length, wanted.length);
-        for (final (start, end) in [
-          (own, hash - 32),
-          (hash + 32, image.length),
-        ]) {
+        for (final (start, end) in [(own, hash), (hash + 32, image.length)]) {
           expect(
             Uint8List.sublistView(image, start, end),
             Uint8List.sublistView(wanted, start, end),

@@ -22,7 +22,7 @@ class Square extends Shape { const Square(this.w); final int w; @override num ge
 class Circle extends Shape { const Circle(this.r); final double r; @override num get area => r * 3; }
 mixin Named { String get name => 'n'; }
 class Box<T> { Box(this.v); T v; bool fits(Object? o) => o is T; Box<List<T>> up() => Box([v]); Type get type => T; }
-enum Color { red, green; Color get next => values[(index + 1) % values.length]; }
+enum Color { red, green; /*static*/ final int first = 5; final int second = 6; Color get next => values[(index + 1) % values.length]; }
 extension type Id(int i) { int get twice => i * 2; }
 /*declarations*/
 bool isA<T>(Object? o) => o is T;
@@ -50,7 +50,7 @@ Future<void> main() async {
   for (final s in shapes) { s[1] = s > const Square(2); print([s + 1, -s, s[3]]); }
   print(await Stream.fromIterable([1, 2]).map((i) => i * 2).toList());
   print([for (final Object? o in [Wide(), Sized()]) if (o case Sized s) [s.label, s.width, s.twice, (o as dynamic).label]]);
-  print(Old.number); print([Made(4).a, Made(4).got, Made.twice(4).got, Pair2(3).a, Pair2(3).got]);
+  print([Color.green.second, Color.green.next]); print(Old.number); print([Made(4).a, Made(4).got, Made.twice(4).got, Pair2(3).a, Pair2(3).got]);
   /*statements*/
 }
 ''';
@@ -98,6 +98,7 @@ const _steps = <String, Map<String, String>>{
     'square': r'''String get more => 'm$w'; final int extra = 4;''',
     'statements': r'''print(const Square(3).extra);''',
   },
+  'a field of an enum that is static then': {'static': 'static'},
   'keys': {
     'declarations': r'''class K { const K(this.i); final int i; @override int get hashCode => i % 3; @override bool operator ==(Object o) => o is K && o.i == i; @override String toString() => 'K$i'; }''',
     'statements': r'''print({for (var i = 0; i < 9; i++) K(i ~/ 2): i}); print(<Object, int>{1: 1, const K(1): 2, 'a': 3}[K(1)]);''',
@@ -265,6 +266,165 @@ void main() {
         File('${made.path}/$name.dart').writeAsStringSync(now);
       });
       expect(await told(builds), await told(fresh()), reason: '$changes');
+    }
+  });
+
+  test(
+    'each change of fields reaches code that sees no more than them',
+    () async {
+      final made = Directory.systemTemp.createTempSync('dartc-changes-');
+      addTearDown(() => made.deleteSync(recursive: true));
+      final main = '${made.path}/main.dart',
+          program = '${made.path}/program.exe';
+      void write(String name, String text) =>
+          File('${made.path}/$name.dart').writeAsStringSync(text);
+      write('between', '''
+import 'values.dart';
+Many many() => Many();
+Color color() => Color.values.last;
+''');
+      write('main', '''
+import 'between.dart';
+void main() => print([
+  many().say.tell(), many().last, many().list.length, color().first, color().last,
+]);
+''');
+      final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+      for (final (type, say, list, isStatic, wanted) in [
+        ('int', 'One()', '[1]', '', '[one, 7, 1, 5, 6]'),
+        ('int', 'Two()', '[1]', '', '[two, 7, 1, 5, 6]'),
+        ('int', 'Two()', 'List.filled(3, 0)', '', '[two, 7, 3, 5, 6]'),
+        ('(int, int)', 'One()', '[1, 2]', 'static', '[one, 7, 2, 5, 6]'),
+        ('int', 'One()', '[1]', '', '[one, 7, 1, 5, 6]'),
+      ]) {
+        write('values', '''
+abstract class Said { String tell(); }
+class One implements Said { @override String tell() => 'one'; }
+class Two implements Said { final a = 'two'; @override String tell() => a; }
+class Many {
+  final Said say = $say;
+  final List<int> list = $list;
+  ${[for (var i = 0; i < 9; i++) 'late ${i == 4 ? type : 'int'} variable$i;'].join(' ')}
+  final int last = 7;
+}
+enum Color { red, green; $isStatic final int zero = 4; final int first = 5; final int last = 6; }
+''');
+        await writeExecutable((await builds.build()).stream, program);
+        final result = (await runTestProgram(program))!;
+        expect(result.exitCode, 0);
+        expect('${result.stdout}${result.stderr}'.trim(), wanted);
+      }
+    },
+  );
+
+  test('each change of a class reaches what only names it', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    void write(String name, String text) =>
+        File('${made.path}/$name.dart').writeAsStringSync(text);
+    write('main', '''
+import 'values.dart';
+String tell(Object o) {
+  final dynamic d = o;
+  String s = '\${o.runtimeType}:';
+  try { s += '\${d.kept}'; } on NoSuchMethodError { s += '-'; }
+  return '\$s.';
+}
+bool isMarked(Object o) => o is Marked;
+String kindOf(Object f) => '\${f is int Function()} \${f is Object Function([int])}';
+void main() {
+  final pair = Pair();
+  print([pair.a, pair.b]);
+  print([tell(Other()), tell(Held())]);
+  print([kindOf(Maker().id), kindOf(Maker().inner)]);
+  print([isMarked(marked()), isMarked(Held())]);
+}
+''');
+    const first = ['int a = 1;', 'int b = 2;'];
+    const held = 'final (int, int) kept = (3, 4);';
+    const marked = 'class Tagged implements Marked { final tag = 1; }';
+    final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+    for (final (pair, held, id, inner, here, there) in [
+      (first, held, 'int', '', marked, ''),
+      (first.reversed, held, 'int', '', marked, ''),
+      (first, '(int, int) get kept => (3, 4);', 'int', '', marked, ''),
+      (first, held, 'Object', '', marked, ''),
+      (first, held, 'int', 'final more = 1;', marked, ''),
+      (first, held, 'int', '', '', marked),
+      (first, held, 'int', '', marked, ''),
+    ]) {
+      write('marks', '''
+import 'values.dart';
+abstract interface class Marked {}
+$there
+''');
+      write('values', '''
+import 'marks.dart';
+export 'marks.dart';
+class Pair { ${pair.join(' ')} }
+class Other extends Box<T Function<T>(T)> {}
+class Box<T> {}
+class Held { $held }
+extension type Id($id it) {}
+class Inner { $inner }
+class Maker { Id id() => Id(1); Inner inner([int a = 1]) => Inner(); }
+$here
+Object marked() => Tagged();
+''');
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      expect(result.exitCode, 0);
+      expect('${result.stdout}${result.stderr}'.trim().split('\n'), [
+        '[1, 2]',
+        '[Other:-., Held:(3, 4).]',
+        '[${id == 'int'} false, false true]',
+        '[true, false]',
+      ]);
+    }
+  });
+
+  test('each change of an annotation is noticed', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    File(main).writeAsStringSync('''
+import 'dart:isolate';
+import 'values.dart';
+void main() {
+  final port = ReceivePort();
+  String sent = 'sent';
+  try { port.sendPort.send(Held()); } on ArgumentError { sent = 'kept'; }
+  port.close();
+  print([tell(1), convert(65), sent]);
+}
+''');
+    final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+    const print = 'print(a);';
+    const unsendable = "@pragma('vm:isolate-unsendable')";
+    for (final (heapless, body, symbol, held, wanted) in [
+      ('', print, 'abs', '', '1\n[1, 65, sent]'),
+      ('@heapless', print, 'abs', '', null),
+      ('', print, 'abs', '', '1\n[1, 65, sent]'),
+      ('@heapless', '', 'tolower', unsendable, '[1, 97, kept]'),
+      ('@heapless', print, 'abs', '', null),
+      ('', print, 'abs', '', '1\n[1, 65, sent]'),
+    ]) {
+      File('${made.path}/values.dart').writeAsStringSync('''
+import 'dart:ffi';
+import 'dartc:memory';
+$heapless int tell(int a) { $body return a; }
+@Native<Int Function(Int)>(symbol: '$symbol') external int convert(int a);
+$held class Held {}
+''');
+      if (wanted == null) {
+        await expectLater(builds.build, throwsA(isA<CompileFailure>()));
+        continue;
+      }
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      expect(result.exitCode, 0);
+      expect('${result.stdout}${result.stderr}'.trim(), wanted);
     }
   });
 

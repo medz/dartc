@@ -175,8 +175,7 @@ final class _Partial(
     isLoaded = true;
     List<InterfaceType> found(List<List<String>> all) => [
       for (final words in all)
-        if (reader.find(words, except: changes.classes) case final type?)
-          type as InterfaceType,
+        if (reader.find(words) case final type?) type as InterfaceType,
     ];
     final objects = sources._objects;
     for (final type in found(old.classes)) {
@@ -368,7 +367,7 @@ final class _Partial(
       for (final q
           in old.questions['${e.library.uri} ${e.name}'] ??
               const <_Question>[]) {
-        final type = reader.find(q.type!, except: changes.classes);
+        final type = reader.find(q.type!);
         if (type is! InterfaceType) continue;
         if (q.about == .ownClasses
             ? hasOwnShape(shape, type)
@@ -421,7 +420,12 @@ final class _Partial(
       ..translated = made.length
       ..isWhole = false;
     return MirProgram(
-      sources._joined(old.facts, sources._facts(own, const {}), bodies),
+      sources._joined(
+        old.facts,
+        sources._facts(own, const {}),
+        bodies,
+        changes.touched,
+      ),
       numbering._settled,
       [...bodies.values],
     );
@@ -462,9 +466,7 @@ final class _Partial(
     final fresh = {
       for (final (symbol: _, sort: _, key: _, :type) in sources._forms)
         if (type is InterfaceType &&
-            !sources._known.contains(
-              'form ${type.element.library.uri} ${type.element.name}',
-            ))
+            !sources._known.contains(sources._describedAs(type.element)))
           type.element,
     };
     if (fresh.isEmpty) return;

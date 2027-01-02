@@ -297,7 +297,7 @@ extension on LibraryMir {
     if (_forms.isEmpty) return;
     final known = <InterfaceElement>{};
     bool isKnown(InterfaceElement e) =>
-        known.contains(e) || _known.contains('form ${e.library.uri} ${e.name}');
+        known.contains(e) || _known.contains(_describedAs(e));
     final waiting = <InterfaceElement, List<InterfaceType>>{};
     // The type arguments of supertypes can add forms.
     for (var i = 0; i < _forms.length; i++) {

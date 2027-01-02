@@ -8,6 +8,13 @@ void main() {
   test('a gap before a loop takes what fits, or padding', _gaps);
   test('frame maps count from an anchor that keeps its place', _anchored);
 
+  test('an address that ARM64 code cannot reach is an error of the image', () {
+    final words = ByteData(4)..setUint32(0, 0x94000000, .little);
+    final isImageError = throwsA(isA<ImageError>());
+    expect(() => bindArm64Branch(words, 0, 1 << 27, 'far'), isImageError);
+    expect(() => arm64PageField(0, 1 << 32, 'far'), isImageError);
+  });
+
   test('only adjacent direct tail transfers can fall through', () {
     for (final arm in [true, false]) {
       Fragment body(bool link, [int delta = 0]) {

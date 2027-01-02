@@ -26,6 +26,10 @@ extension on LibraryMir {
         take(type.element);
       }
     }
+    // Their values are what they stand for, which can be others of them.
+    for (final l in libraries.own) {
+      l.declarations.whereType<ExtensionTypeElement>().forEach(take);
+    }
     return result;
   }
 
@@ -37,12 +41,12 @@ extension on LibraryMir {
       e.supertype,
       ...e.mixins,
       ...e.interfaces,
-    ].map((t) => t?.keyWithin(own));
+    ].map((t) => t?.erased.keyWithin(own));
     final variables = e.fields
         .where((f) => !f.isStatic || e is EnumElement)
         .map(_memberLook(own));
     return .fromList([
-      _numberOf('$above $variables'),
+      _numberOf([...above, ...variables].join(',')),
       for (final look in e.members.map(_memberLook(own))) _numberOf(look),
     ]);
   }
@@ -51,10 +55,10 @@ extension on LibraryMir {
       (member) => switch (member) {
         // What it starts with is up to the constructors, unless it is late.
         FieldElement(:final name, :final type, :final isLate, :final isFinal) =>
-          '$name:$isLate $isFinal ${isLate && member.hasInitializer} '
-              '${member.isAbstract || member.isExternal} ${type.keyWithin(own)}',
+          '$name:${member.isStatic} $isLate $isFinal ${isLate && member.hasInitializer} '
+              '${member.isAbstract || member.isExternal} ${type.erased.keyWithin(own)}',
         ExecutableElement(:final name, :final type) =>
-          '$name ${type.keyWithin(own)}',
+          '$name ${type.erased.keyWithin(own)}',
         _ => '',
       };
 

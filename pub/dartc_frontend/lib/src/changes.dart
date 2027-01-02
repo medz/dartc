@@ -11,9 +11,6 @@ final class _Changes(
 
   /// All declarations that do, each with its library and class.
   final Set<String> members,
-
-  /// The classes whose objects are others now, each with its library.
-  final Set<String> classes,
 );
 
 /// Tells that only the whole program answers what a function asks, and [why].
@@ -43,15 +40,16 @@ extension on LibraryMir {
       if (before != null && before.length != trees.length) {
         throw NeedsWhole('the parts of $uri');
       }
-      if (before == null) {
-        isSeen = true;
-        touched.add(uri);
-        return;
-      }
+      isSeen |= before == null;
       for (final (i, tree) in trees.indexed) {
-        if (_isSame(tree, before[i])) continue;
+        if (before != null && _isSame(tree, before[i])) continue;
         touched.add(uri);
-        final a = outlineOf(before[i].source), b = outlineOf(tree.source);
+        final a = before == null
+            ? const <String, String>{}
+            : outlineOf(before[i].source);
+        final b = outlineOf(tree.source);
+        // The order of the fields of a class decides where they are.
+        isSeen |= a.keys.join('\n') != b.keys.join('\n');
         for (final key in {...a.keys, ...b.keys}) {
           if (a[key] == b[key]) continue;
           isSeen = true;
@@ -66,8 +64,13 @@ extension on LibraryMir {
       }
       _addUsers(touched);
       _noteLooks(old.looks, touched, names, members, classes);
+      if (classes.isNotEmpty) {
+        _renewVersions(classes);
+        // A type that names one of them is another by now.
+        _noteLooks(old.looks, touched, names, members, {});
+      }
     }
-    return _Changes(touched, names, members, _newVersions(classes));
+    return _Changes(touched, names, members);
   }
 
   /// Takes note of what [key] in the library [uri] says: [was] before, [now]
@@ -82,7 +85,8 @@ extension on LibraryMir {
     Set<String> classes,
   ) {
     if (key.endsWith('{') && !key.contains(' ')) {
-      if (was != null) classes.add('$uri ${key.substring(0, key.length - 1)}');
+      // A program before the last one can have had what is new.
+      classes.add('$uri ${key.substring(0, key.length - 1)}');
       return;
     }
     final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
@@ -125,24 +129,44 @@ extension on LibraryMir {
     }
   }
 
-  /// Takes all of [changed] and the classes below them for new ones.
-  Set<String> _newVersions(Set<String> changed) {
-    if (changed.isEmpty) return const {};
+  /// Takes all of [changed] and the classes whose supertypes name one of them
+  /// for new ones.
+  void _renewVersions(Set<String> changed) {
     String nameOf(InterfaceElement e) => '${e.library.uri} ${e.name}';
-    final found = {
-      for (final l in libraries.own)
-        for (final e in l.declarations)
-          if (e is InterfaceElement &&
-              (changed.contains(nameOf(e)) ||
-                  e.allSupertypes.any(
-                    (t) => changed.contains(nameOf(t.element)),
-                  )))
-            nameOf(e),
-    };
+    final found = <ClassId>{}, rest = <InterfaceElement>[];
     final versions = numbering!._versions;
-    for (final name in found) {
-      versions[name] = '#${int.parse(versions[name]?.substring(1) ?? '0') + 1}';
+    bool renew(InterfaceElement e) {
+      final name = nameOf(e), last = versions[name]?.substring(1) ?? '0';
+      versions[name] = '#${int.parse(last) + 1}';
+      return found.add(e.classId);
     }
-    return {...found, ...changed};
+
+    for (final l in libraries.own) {
+      for (final e in l.declarations.whereType<InterfaceElement>()) {
+        changed.contains(nameOf(e)) ? renew(e) : rest.add(e);
+      }
+    }
+    // A type argument can be one that comes later.
+    for (var count = -1; count < found.length;) {
+      count = found.length;
+      rest.removeWhere(
+        (e) => e.allSupertypes.any((t) => _names(t.id, found)) && renew(e),
+      );
+    }
+  }
+
+  /// Whether [type] has one of [classes] in it.
+  bool _names(TypeId type, Set<ClassId> classes) {
+    final types = model.types;
+    if (types.kind(type) == .interface &&
+        classes.contains(types.classOf(type))) {
+      return true;
+    }
+    var result = false;
+    types.mapParts(type, (part) {
+      result = result || _names(part, classes);
+      return part;
+    });
+    return result;
   }
 }

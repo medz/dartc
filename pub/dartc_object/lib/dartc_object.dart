@@ -523,7 +523,7 @@ void _clearLows(ByteData words, List<Relocation> refs) {
 /// Writes the signed word displacement of an AArch64 B or BL instruction.
 void bindArm64Branch(ByteData words, int at, int target, String symbol) {
   if (!tryBindArm64Branch(words, at, target)) {
-    throw RangeError(
+    throw ImageError(
       'Cannot encode an ARM64 branch to $symbol at byte displacement ${target - at}.',
     );
   }
@@ -542,7 +542,7 @@ bool tryBindArm64Branch(ByteData words, int at, int target) {
 int arm64PageField(int at, int target, String symbol) {
   final pages = (target >> 12) - (at >> 12);
   if (pages.bitLength >= 21) {
-    throw RangeError('ADRP to $symbol is out of range.');
+    throw ImageError('ADRP to $symbol is out of range.');
   }
   final field = pages & 0x1fffff;
   return (field & 3) << 29 | (field >> 2) << 5;

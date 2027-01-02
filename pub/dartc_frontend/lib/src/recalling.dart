@@ -78,8 +78,7 @@ final class _Recall(
   final _boxes = <String, (String made, String values)>{};
   final _seen = <int>{};
 
-  bool _isGone(List<String>? words) =>
-      words != null && !reader.declares(words, except: changes.classes);
+  bool _isGone(List<String>? words) => words != null && !reader.declares(words);
 
   /// Opens the functions that had a type which fits [type].
   void functions(DartType type) {
@@ -87,10 +86,7 @@ final class _Recall(
     final fits = instancesOf(type);
     for (final key in _byType.keys.toList()) {
       if (key.isNotEmpty) {
-        final own = _types[key] ??= reader.find(
-          key.split('\n'),
-          except: changes.classes,
-        );
+        final own = _types[key] ??= reader.find(key.split('\n'));
         if (own == null || !fits(own)) continue;
       }
       _byType.remove(key)!.forEach(target);
@@ -142,7 +138,7 @@ final class _Recall(
   _Reached reached(String name) {
     final found = _Reached();
     for (final words in old.reached[name]?.types ?? const <List<String>>[]) {
-      if (reader.find(words, except: changes.classes) case final type?) {
+      if (reader.find(words) case final type?) {
         found.types.add(type);
       }
     }
@@ -204,10 +200,7 @@ final class _Recall(
       for (final q
           in old.questions[_About.functions.name] ?? const <_Question>[]) {
         final words = q.type!;
-        final type = _types[words.join('\n')] ??= reader.find(
-          words,
-          except: changes.classes,
-        );
+        final type = _types[words.join('\n')] ??= reader.find(words);
         if (type != null && instancesOf(type)(t.type)) {
           result.addAll(q.functions);
         }

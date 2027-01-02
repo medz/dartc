@@ -155,7 +155,7 @@ final class _TypeWriter(final Model model) {
         words.addAll([
           'class$sort',
           '${element.library.uri}',
-          element.name,
+          element.versionedName,
           '${typeArguments.length}',
         ]);
         typeArguments.forEach(add);
@@ -301,17 +301,13 @@ final class _TypeReader(final LibraryMir sources) {
     return isNullable ? type.orNull : type;
   }
 
-  /// The type that [words] tell, or null if it has a class that is gone or one of
-  /// [except].
-  DartType? find(List<String> words, {required Set<String> except}) {
-    return declares(words, except: except) ? read(words) : null;
-  }
+  /// The type that [words] tell, or null if it has a class that is gone.
+  DartType? find(List<String> words) => declares(words) ? read(words) : null;
 
-  /// Whether the program has all classes in [words] but for those in [except].
-  bool declares(List<String> words, {required Set<String> except}) {
+  /// Whether the program has all classes in [words] as they were then.
+  bool declares(List<String> words) {
     for (var i = 0; i + 2 < words.length; i++) {
       if (words[i] != 'class' && words[i] != 'class?') continue;
-      if (except.contains('${words[i + 1]} ${words[i + 2]}')) return false;
       if (!_declares(words[i + 1], words[i + 2])) return false;
     }
     return true;
@@ -322,7 +318,7 @@ final class _TypeReader(final LibraryMir sources) {
   InterfaceElement? _find(String uri, String name) =>
       _classes[(uri, name)] ??= [
         for (final e in _libraries[uri]?.declarations ?? const <Element>[])
-          if (e is InterfaceElement && e.name == name) e,
+          if (e is InterfaceElement && e.versionedName == name) e,
       ].firstOrNull;
 
   InterfaceElement _classOf(String uri, String name) =>
