@@ -14,10 +14,14 @@ const _lineBits = 32;
 ///
 /// [layouts] gets the fields that the collector follows, by class tag.
 /// [keepsLines] is whether a trace can ask where a body stopped.
+/// [passedLane] selects how the resumed value is passed into the resumer
+/// function (`pointer` by default, or `word` / `floating`; can be overridden
+/// per body in [split]).
 final class Suspensions(
   Iterable<MirFunction> bodies,
   final Map<int, InstanceEdges> layouts, {
   required final bool keepsLines,
+  final Lane passedLane = .pointer,
 }) {
   final Map<Declaration, int> _tags = {
     for (final body in bodies)
@@ -28,11 +32,33 @@ final class Suspensions(
   };
   final _splits = <Declaration, _Split>{};
 
+  /// The activation class tag assigned to [target], if any.
+  int? tagOf(Declaration target) => _tags[target];
+
+  /// Layout metadata for [target] once it has been [split], if any.
+  ActivationLayout? activationOf(Declaration target) =>
+      switch (_splits[target]) {
+        final split? => _describeActivation(target, split),
+        null => null,
+      };
+
+  /// Layout metadata for every activation that has been [split].
+  Map<Declaration, ActivationLayout> get activations => {
+    for (final MapEntry(:key, :value) in _splits.entries)
+      key: _describeActivation(key, value),
+  };
+
   /// What [body] is, which nothing may change any more, once it is split.
-  MirFunction split(MirFunction body) {
+  /// [passedLane] overrides the default configured on this instance.
+  MirFunction split(MirFunction body, {Lane? passedLane}) {
     final tag = _tags[body.declaration];
     if (tag == null || _splits.containsKey(body.declaration)) return body;
-    final split = _splits[body.declaration] = _Split(body, tag, keepsLines);
+    final split = _splits[body.declaration] = _Split(
+      body,
+      tag,
+      keepsLines,
+      passedLane: passedLane ?? this.passedLane,
+    );
     layouts[tag] = (strong: split.references, weak: null);
     return split.resumed;
   }
@@ -74,10 +100,11 @@ typedef _Resumption = ({
 final class _Split(
   final MirFunction body,
   final int classTag,
-  final bool keepsLines,
-) {
+  final bool keepsLines, {
+  required final Lane passedLane,
+}) {
   late final _ops = body.operations;
-  late final _references = body.references;
+  late final _references = _referencesOf(body, passedLane: passedLane);
   late final _lanes = body.lanes;
   late var _nextValue = body.valueLimit;
   late var _nextBlock = body.blockLimit;
@@ -336,7 +363,8 @@ final class _Resumer(final _Split split) {
       body.declaration,
       _ordered([..._entry(), for (final b in split._blocks) _renamed(b)]),
       signature: CallSignature(
-        references: const {0, 1},
+        references: {0, if (split.passedLane.traced) 1},
+        doubles: {if (split.passedLane == .floating) 1},
         returnsDouble: signature.returnsDouble,
         returnsReference: signature.returnsReference,
         resultLanes: signature.resultLanes,

@@ -37,6 +37,7 @@ part 'src/retained.dart';
 part 'src/sinking.dart';
 part 'src/spaces.dart';
 part 'src/spans.dart';
+part 'src/activation_layout.dart';
 part 'src/suspension.dart';
 part 'src/tag_branches.dart';
 part 'src/text.dart';
