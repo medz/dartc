@@ -35,6 +35,15 @@ final class _Chain(final int _place) {
     return fits == 0 ? -1 : fits;
   }();
 
+  /// How many line offsets are in [_fits].
+  late final _choices = () {
+    var count = 0;
+    for (var rest = _fits; rest != 0; rest &= rest - 1) {
+      count++;
+    }
+    return count;
+  }();
+
   /// The fewest bytes to skip from [at] to keep every loop within a line.
   int skipFrom(int at) => _skip(_fits, at);
 
@@ -67,8 +76,8 @@ List<_Chain> _chains(Iterable<Fragment> functions) {
 /// [anchor], so everything up to it keeps its place. A function that
 /// [shares] the bytes of one placed before it adds none.
 ///
-/// Orders are worked out until one needs no padding, or the text takes the
-/// one that needs the least. Each places a function as soon as its loops fit.
+/// Orders are worked out until one needs no padding, or hardly any in both ways
+/// below, or the text takes the one that needs the least. Each places a function as soon as its loops fit.
 /// Every other one keeps functions without loops or call maps, apart from the
 /// first, back to fill a gap before a loop. Code between two call maps lengthens
 /// the frame table, so the functions without any go behind the others.
@@ -94,7 +103,8 @@ void _placeLoops(
     final next = _Plan(shares, text.length, order >> 1, most)
       ..arrange(chains, anchor, fill: order & 1 != 0);
     if (!next._fails) plan = next;
-    if (plan!.padding == 0) break;
+    final least = plan!.padding;
+    if (least == 0 || order.isOdd && least < chains.length) break;
   }
   for (final (i, chain) in plan!.chains.indexed) {
     // Nothing runs between functions. INT3 stops anything that would.
@@ -225,12 +235,14 @@ final class _Plan(
   /// The first of those behind [chain].
   static _Chain? _after(_Chain chain) => chain._next?.._last = chain._last;
 
-  /// Lower for what goes first here. Of the functions that skip the same,
-  /// each variant prefers others. The remainder of a prime spreads them, and
-  /// the first one goes first among equals.
-  int _rank(_Chain chain) =>
-      chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67 << 32 |
-      chain._place;
+  /// Lower for what goes first here. Of the functions that skip the same, that
+  /// is one that fits in the fewest places. Each further variant prefers others,
+  /// as the remainder of a prime spreads them. The first one goes first among
+  /// equals.
+  int _rank(_Chain chain) {
+    final among = _variant == 0 ? chain._choices : chain._fits * _variant % 67;
+    return chain.skipFrom(_at) * 2 * codeLine + among << 32 | chain._place;
+  }
 
   /// The first filler that ends nearest to where a waiting function fits, if
   /// that takes fewer bytes than [skip] from there. It leaves [_ending].
