@@ -1,0 +1,7 @@
+{
+  "why": "The supertypes of a class have no extension types in them at run time, so that type tests, casts, the choice of shared code, constants and switches see what the objects are. The programs that the gate measures are the same.",
+  "fixes": "#1154",
+  "bytes": {
+    "dartc": 1700
+  }
+}

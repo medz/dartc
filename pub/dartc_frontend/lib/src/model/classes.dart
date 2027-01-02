@@ -60,8 +60,9 @@ sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
   late final InterfaceType? supertype = _supertype();
   InterfaceType? _supertype() => _typeOr(model.headers.superclassOf(classId));
 
-  InterfaceType? _typeOr(TypeId type) =>
-      type == TypeId.none ? null : model.type(type) as InterfaceType;
+  InterfaceType? _typeOr(TypeId type) => type == TypeId.none
+      ? null
+      : model.type(model.members.erasedInside(type)) as InterfaceType;
 
   late final List<InterfaceType> mixins = _all(
     model.headers.appliedTo(classId),
@@ -74,7 +75,7 @@ sealed class InterfaceElement(super.model, super.id) extends InstanceElement {
   );
 
   List<InterfaceType> _all(List<TypeId> types) => [
-    for (final type in types) model.type(type) as InterfaceType,
+    for (final type in types) _typeOr(type)!,
   ];
 
   /// Whether this class itself has no instances.

@@ -224,9 +224,12 @@ final class Members(
       case .bound:
         return type;
       default:
-        return _types.mapParts(type, erased);
+        return erasedInside(type);
     }
   }
+
+  /// [type] with what each of its parts is when the program runs.
+  TypeId erasedInside(TypeId type) => _types.mapParts(type, erased);
 
   /// The constructor [name] of a class, or none.
   DeclarationId constructorOf(ClassId type, NameId name, Library from) =>

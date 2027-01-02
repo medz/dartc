@@ -17,8 +17,8 @@ final class const _Rest(final List<Space> first, final _Rest? next);
 /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
 final class Exhaustiveness(final Program _program, final SourceFile _file) {
   Types get _types => _program.types;
-  Subtypes get _subtypes => _program.algebra.subtypes;
-  Closures get _closures => _program.algebra.closures;
+  Subtypes get _subtypes => _program.runTime.subtypes;
+  Closures get _closures => _program.runTime.closures;
   Declarations get _declarations => _program.declarations;
 
   /// Whether each value of [type] is in one of the [cases].
@@ -122,7 +122,7 @@ final class Exhaustiveness(final Program _program, final SourceFile _file) {
 
   TypeId _elementOf(TypeId type) {
     final list = _types.kind(type) == .interface
-        ? _program.headers.supertypeOf(type, _program.headers.list)
+        ? _program.runTime.classes.supertypeOf(type, _program.headers.list)
         : TypeId.none;
     return list == TypeId.none
         ? _program.headers.objectOrNull
@@ -344,15 +344,18 @@ final class Sealed(final Program _program) {
     final (_, count) = headers.variablesOf(id);
     if (count == 0) {
       final own = headers.thisType(id);
-      return _program.algebra.subtypes.isSubtype(own, widest) ? own : null;
+      return _program.runTime.subtypes.isSubtype(own, widest) ? own : null;
     }
     final (first, variables) = _program.renewed(id);
     final open = headers.typeOf(id, variables);
     if (!_matches(first, count, open, widest)) return null;
-    final constraints = Constraints(_program.algebra, first, count)
+    final constraints = Constraints(_program.runTime, first, count)
       ..match(open, type);
     final solved = constraints.solve(List.filled(count, TypeId.unknown));
-    final above = headers.supertypeOf(open, _types.classOf(type));
+    final above = _program.runTime.classes.supertypeOf(
+      open,
+      _types.classOf(type),
+    );
     final defaults = headers.defaultsOf(id);
     final arguments = [
       for (final (index, variable) in variables.indexed)
@@ -362,7 +365,7 @@ final class Sealed(final Program _program) {
   }
 
   bool _matches(VariableId first, int count, TypeId open, TypeId widest) =>
-      Constraints(_program.algebra, first, count).match(open, widest);
+      Constraints(_program.runTime, first, count).match(open, widest);
 
   /// Whether [variable] is only where a type below the wanted one makes the
   /// whole type one below, too.
