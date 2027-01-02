@@ -45,6 +45,9 @@ final class TestFile._(
 
   /// The expression of its `@Timeout`.
   final String? timeout,
+
+  /// The expression of its `@Tags`.
+  final String? tags,
 }) {
   /// Reads what is at the top of the file at [path].
   factory(String path) {
@@ -59,7 +62,7 @@ final class TestFile._(
     final directives = tree.leftPlace(unit);
     if (tree.count(directives) == 0) return TestFile._(path);
     final first = tree.itemNode(directives, 0), all = tree.annotations(first);
-    String? skipped, timeout;
+    String? skipped, timeout, tags;
     for (var i = 0; i < tree.count(all); i++) {
       final end = i + 1 < tree.count(all) ? tree.itemNode(all, i + 1) : first;
       final text = utf8.decode(
@@ -71,6 +74,8 @@ final class TestFile._(
       switch (match[1]) {
         case 'Timeout':
           timeout = 'Timeout${match[2]}';
+        case 'Tags':
+          tags = 'Tags${match[2]}';
         case 'Skip':
           skipped ??= said ?? 'skipped';
         default:
@@ -79,7 +84,7 @@ final class TestFile._(
           }
       }
     }
-    return TestFile._(path, skipped: skipped, timeout: timeout);
+    return TestFile._(path, skipped: skipped, timeout: timeout, tags: tags);
   }
 
   /// The directory of the package that has it, where its tests run: the nearest
@@ -94,7 +99,7 @@ final class TestFile._(
   /// An annotation of `package:test`, with or without the prefix of an import.
   /// The `@` of one without arguments is at the end of what is in front of it.
   static final _annotation = RegExp(
-    r'^@?\s*(?:\w+\s*\.\s*)?(TestOn|Skip|Timeout)\b(.*?)[@\s]*$',
+    r'^@?\s*(?:\w+\s*\.\s*)?(TestOn|Skip|Timeout|Tags)\b(.*?)[@\s]*$',
     dotAll: true,
   );
 

@@ -6,6 +6,7 @@ import 'support/citations.dart';
 import 'support/dependencies.dart';
 import 'support/library_names.dart';
 import 'support/number_records.dart';
+import 'support/official.dart';
 import 'support/syntax.dart';
 
 /// The files of this repository matching [patterns].
@@ -109,10 +110,7 @@ void main() {
   });
 
   test('the analyzer has nothing to report', () {
-    final result = Process.runSync(Platform.resolvedExecutable, [
-      'analyze',
-      '--fatal-infos',
-    ]);
+    final result = Process.runSync(officialDart, ['analyze', '--fatal-infos']);
     expect(result.exitCode, 0, reason: result.stdout as String);
   });
 

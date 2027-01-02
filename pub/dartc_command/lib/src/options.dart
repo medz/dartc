@@ -28,6 +28,9 @@ final class CommandOptions._({
   /// that [Command.test] runs.
   required final List<String> arguments,
 
+  /// What [Command.test] tells `package:test` about which tests run and how.
+  required final List<String> choice,
+
   /// The most files whose tests run at once, if that is given.
   required final int? concurrency,
 
@@ -99,6 +102,17 @@ final class CommandOptions._({
         .test => sources,
         _ => sources.skip(1).toList(),
       },
+      choice: [
+        for (final option in const [
+          Option.testName,
+          Option.plainName,
+          Option.tags,
+          Option.excludeTags,
+          Option.preset,
+          Option.timeout,
+        ])
+          for (final value in given.all(option)) '${option.name}=$value',
+      ],
       concurrency: _numberOf(given, .concurrency),
       kind: kind,
       header: given.last(.header),

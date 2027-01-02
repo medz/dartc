@@ -333,7 +333,7 @@ Future<void> _tests() async {
     '{"message":"The tests need package:test. Run \\"dartc add -d test\\"."}\n',
   ));
   offerTest();
-  await dartc(['add', '-d', 'test', 'test_core']);
+  await dartc(['add', '-d', 'test', 'test_core', 'test_api']);
   final (code, output, _) = await dartc(['test']);
   expect(code, 0);
   expect(output, contains('one/test/a_test.dart: one\n'));

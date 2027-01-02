@@ -228,9 +228,24 @@ In the root of a workspace, `dartc test` runs the tests of all its packages. The
 become one program, which takes much less time than one for each. The tests of a
 file run in the directory of its package.
 
-It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
-only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
-no filters by name or tag.
+Options choose among the tests, and mean what they do for `package:test`, which
+reads them:
+
+```sh
+dartc test -n "^parser"        # names that match, or -N for a plain text
+dartc test -t quick -x slow    # tags
+dartc test -P nightly          # a preset of dart_test.yaml
+dartc test --timeout 4x
+```
+
+It heeds `@TestOn`, `@Skip`, `@Timeout` and `@Tags` at the top of a file, and the
+`dart_test.yaml` of the package that has the file: `tags`, `presets`, `include`,
+`on_os`, `on_platform`, `test_on`, `skip`, `timeout`, `retry`, `add_tags`, `names`,
+`include_tags`, `exclude_tags` and what else is about single tests. It has no
+effect on which files there are and how they run, so `paths`, `filename`,
+`concurrency`, `platforms`, `compilers`, `define_platforms`, `override_platforms`,
+`reporter` and `file_reporters` do nothing. `@OnPlatform` and `@Retry` at the top
+of a file do nothing either.
 
 `dartc format` formats all files of a project, or those that are named, and writes
 the same text as `dart format`:

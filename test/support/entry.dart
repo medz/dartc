@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import '../../pub/dartc_packages/test/support/server.dart';
+import 'fake_test_package.dart';
+import 'official.dart';
 
 final builtDartc = Platform.environment['DARTC'];
 
@@ -15,7 +17,7 @@ final builtDartc = Platform.environment['DARTC'];
 final _command = switch (builtDartc) {
   final built? => [built],
   null => [
-    Platform.resolvedExecutable,
+    officialDart,
     File('pub/dartc_command/bin/dartc.dart').absolute.path,
   ],
 };
@@ -93,27 +95,14 @@ Future<void> startServer() async {
 
 /// Offers a `package:test` that runs `main` and nothing else.
 void offerTest() {
-  server
-    ..add(
-      'test',
+  for (final MapEntry(key: name, value: files) in fakeTest.entries) {
+    server.add(
+      name,
       '1.0.0',
       archive: archiveOf({
-        'pubspec.yaml': 'name: test\nversion: 1.0.0\n$environment',
-        'lib/test.dart': '''
-class Timeout {}
-void group(String name, void Function() body, {Timeout? timeout}) => body();
-''',
-      }),
-    )
-    ..add(
-      'test_core',
-      '1.0.0',
-      archive: archiveOf({
-        'pubspec.yaml': 'name: test_core\nversion: 1.0.0\n$environment',
-        'lib/src/direct_run.dart': '''
-Future<bool> directRunTests(Future<void> Function() run) =>
-    run().then((_) => true);
-''',
+        'pubspec.yaml': 'name: $name\nversion: 1.0.0\n$environment',
+        for (final MapEntry(:key, :value) in files.entries) 'lib/$key': value,
       }),
     );
+  }
 }

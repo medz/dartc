@@ -181,6 +181,48 @@ enum Option(
         'By default, the work and the free processors decide.',
     value: 'number',
   ),
+  testName(
+    '--name',
+    [.test],
+    'Run the tests whose names contain this regular expression.\n'
+        'Of several, all have to match.',
+    value: 'pattern',
+    short: '-n',
+  ),
+  plainName(
+    '--plain-name',
+    [.test],
+    'The same with a text in place of an expression.',
+    value: 'text',
+    short: '-N',
+  ),
+  tags(
+    '--tags',
+    [.test],
+    'Run the tests with these tags, such as "slow && !web".',
+    value: 'tags',
+    short: '-t',
+  ),
+  excludeTags(
+    '--exclude-tags',
+    [.test],
+    'Do not run the tests with these tags.',
+    value: 'tags',
+    short: '-x',
+  ),
+  preset(
+    '--preset',
+    [.test],
+    'Use this preset of dart_test.yaml.',
+    value: 'name',
+    short: '-P',
+  ),
+  timeout(
+    '--timeout',
+    [.test],
+    'How long a test may take, as 15s, 4x or none.',
+    value: 'time',
+  ),
   concurrency(
     '--concurrency',
     [.test],

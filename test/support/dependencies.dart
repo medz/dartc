@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'official.dart';
 import 'syntax.dart';
 
 /// Public libraries each compiler package can use. A trailing slash names a
@@ -247,11 +248,7 @@ List<String> dependencyViolations(Iterable<String> paths) {
 }
 
 Iterable<String> _manifestViolations() sync* {
-  final pub = Process.runSync(Platform.resolvedExecutable, [
-    'pub',
-    'deps',
-    '--json',
-  ]);
+  final pub = Process.runSync(officialDart, ['pub', 'deps', '--json']);
   if (pub.exitCode != 0) {
     yield 'Cannot read workspace dependencies: ${pub.stderr}';
     return;
