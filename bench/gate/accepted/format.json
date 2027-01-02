@@ -1,0 +1,7 @@
+{
+  "why": "dartc format gets the formatter, compiles it once and runs it, so only the command and its help are in dartc. The maintainer granted the commands of 0.10.0 that come after the first 100000 bytes another 50000, of which this is the first. The programs that the gate measures are the same.",
+  "fixes": "#1171, 1260 bytes of the 50000 granted for the commands of 0.10.0",
+  "bytes": {
+    "dartc": 1260
+  }
+}

@@ -232,6 +232,19 @@ It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
 no filters by name or tag.
 
+`dartc format` formats all files of a project, or those that are named, and writes
+the same text as `dart format`:
+
+```sh
+dartc format
+dartc format lib bin/app.dart
+dartc format --check           # change nothing, and fail if a file would change
+```
+
+The first time, dartc gets `dart_style` from pub.dev and compiles it, which takes
+some seconds. The page width is that of `analysis_options.yaml`. Each version of
+dartc has one version of `dart_style`, whatever the project depends on.
+
 `dartc init hello` starts a project with a program, a library and a test. In a
 directory that has code already, `dartc init` only adds what makes it a project.
 `dartc create` starts one from a template:
@@ -554,6 +567,7 @@ dartc build [source.dart] [-o <output>] [options]
 dartc run [options] [source.dart or package] [arguments]
 dartc test [options] [files or directories]
 dartc check [source.dart] [options]
+dartc format [--check] [files or directories]
 dartc symbolize <file>
 dartc init [directory]
 dartc create [options] <template> [directory]
@@ -573,9 +587,9 @@ in `bin/`. `test` compiles the tests below
 `test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
 for each file and checks assertions. `check` reports the errors of a program or
 a library and its packages, or of all files of a project, and takes `--define` and
-`--diagnostics`. `init` starts a project, and `create` starts one from a template.
-`install` gets the packages that a project depends on, `add` and `remove` change which,
-and `update` goes to newer versions of all or of those that are named. A package
+`--diagnostics`. `format` formats the files of a project, or those that are named.
+`init` starts a project, and `create` starts one from a template. `install` gets
+the packages that a project depends on, `add` and `remove` change which, and `update` goes to newer versions of all or of those that are named. A package
 to add is a name, with versions behind an `@` or without, a directory, or the
 address of a Git repository, with a branch, tag or commit behind a `#` or without.
 `dartc <command> --help` lists the options of each, and `dartc --version` shows

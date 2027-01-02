@@ -18,6 +18,7 @@ import 'build.dart';
 import 'create.dart';
 import 'entry.dart';
 import 'files.dart';
+import 'format.dart';
 import 'init.dart';
 import 'kept.dart';
 import 'names.dart';
@@ -78,10 +79,11 @@ Future<int> runCommand(
       output.writeln(usageOf(given.command));
       return 0;
     }
-    final isCreated = given.command == .create;
-    if (isCreated ? templateProgram(given) : null case final program?) {
-      given = Arguments(['run', program, ...given.sources.skip(1)]);
-    }
+    given = switch (given.command) {
+      .format => formatter(given),
+      .create => templateProgram(given) ?? given,
+      _ => given,
+    };
     if (given.command.isForPackages) {
       await (switch (given.command) {
         .init => initProject,
@@ -173,7 +175,8 @@ Future<int> _do(
       }
       if (times != null) errors.write(times.finish());
       return 0;
-    case .symbolize ||
+    case .format ||
+        .symbolize ||
         .init ||
         .create ||
         .install ||

@@ -34,7 +34,8 @@ bool wasFetched(String name, [String? versions]) {
 
 /// Gets the package [name] with what it needs into a directory of its own, and
 /// gives that. It has the latest of its [versions], by default of all, as of
-/// the last day, or a former one if no server answers.
+/// the last day, or a former one if no server answers. What came with a single
+/// version stays.
 ///
 /// Throws [UsageError] if there is no such package, and then tells which of the
 /// project are [near].
@@ -50,6 +51,8 @@ Future<String> fetch(String name, String? versions, List<String> near) async {
       pubspec.existsSync() &&
       pubspec.readAsStringSync() == text &&
       isConfigured(place);
+  final isOne = versions?.contains(RegExp(r'^\d\S*$')) ?? false;
+  if (isThere && isOne) return place;
   if (isThere && asked.existsSync()) {
     final age = DateTime.now().difference(asked.lastModifiedSync());
     if (age < const Duration(days: 1)) return place;

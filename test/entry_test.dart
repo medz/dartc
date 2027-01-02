@@ -7,6 +7,7 @@ library;
 
 import 'dart:io';
 
+import 'package:dartc_command/src/format.dart';
 import 'package:test/test.dart';
 
 import '../pub/dartc_packages/test/support/server.dart';
@@ -17,6 +18,7 @@ void main() {
     setUp(startServer);
     test('runs what a package of the project offers', _installed);
     test('runs a package that the project does not have', _fetched);
+    test('formats with one version of the formatter', _formatted);
     test('does not take a slip for a package', _mistaken);
     test('says how to build what it built before', _builtBefore);
     test('works on a project without the name of a file', _project);
@@ -105,6 +107,37 @@ Future<void> _fetched() async {
   await other.close();
   last.setLastModifiedSync(before);
   expect(await dartc(['tool'], directory: 'none'), latest);
+}
+
+Future<void> _formatted() async {
+  expect(
+    File('pubspec.lock').readAsStringSync(),
+    matches('dart_style:\n(    .*\n)+    version: "$formatterVersion"\n'),
+    reason: 'dartc formats as the other tools of this repository do.',
+  );
+  offer('dart_style', formatterVersion, ['format']);
+  offer('dart_style', '99.0.0', ['format']);
+  write('app/pubspec.yaml', '$app\ndependencies: {dart_style: any}\n');
+  await dartc(['install']);
+  const name = 'format $formatterVersion';
+  expect(await dartc(['format']), (0, '$name [.]\n', ''));
+  final asked = server.asked.length;
+  final last = File(
+    '${work.path}/cache/packages/dart_style%40$formatterVersion/asked',
+  );
+  last.setLastModifiedSync(DateTime.now().subtract(const Duration(days: 2)));
+  expect(await dartc(['format', 'a.dart', '--check', 'lib']), (
+    0,
+    '$name [--output=none, --set-exit-if-changed, a.dart, lib]\n',
+    '',
+  ));
+  expect(server.asked, hasLength(asked), reason: 'Its version stays.');
+  // From below, it is the same project.
+  write('app/bin/app.dart', '');
+  write('none/a.dart', '');
+  final (_, below, _) = await dartc(['format'], directory: 'app/bin');
+  expect(below, endsWith('/app]\n'));
+  expect(await dartc(['format'], directory: 'none'), (0, '$name [.]\n', ''));
 }
 
 Future<void> _mistaken() async {
