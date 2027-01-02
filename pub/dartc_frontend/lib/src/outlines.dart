@@ -290,7 +290,7 @@ extension LibraryMirStored on LibraryMir {
       );
       _generalInstances = _generalInstances.union(was);
       // New code can have made more of them by now.
-      general = {..._objects.all(was).where(loaded.contains)};
+      general = {...classes, ..._objects.all(was).where(loaded.contains)};
       recall.others();
     }
 
