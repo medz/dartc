@@ -242,7 +242,8 @@ void main() {
       final others = step == 'that part' || step == 'no part';
       if (target == .linuxX64) expect(builds.isAnew, others, reason: step);
     }
-  }, timeout: const Timeout(Duration(minutes: 3)));
+    // Alone this takes half a minute, next to other suites six times that.
+  }, timeout: const Timeout.factor(4));
 
   test('each change reaches what looks the same but means another', () async {
     final made = Directory.systemTemp.createTempSync('dartc-changes-');
