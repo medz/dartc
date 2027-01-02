@@ -98,6 +98,7 @@ extension on _Builder {
 
   _Typed _readForeign(_Typed object, String name) {
     if (object.kind is _Pointer) return _integer(object.word);
+    if (object.kind is _View) return _partOf(object, name);
     final type = sources._boundsOf(object.kind as _Instances).first;
     return _readField(object.word, _foreignField(objects.at(type), name));
   }
@@ -479,6 +480,10 @@ extension on _Builder {
   /// Keeps the memory of [object], whose address the program takes, until the
   /// current call returns.
   void _lend(_Typed object) {
+    if (object.kind is _View) {
+      _lenders.add(_compoundSpan(object).owner);
+      return;
+    }
     final bounds = sources._boundsOf(object.kind as _Instances);
     final type = bounds.first.element;
     _lenders.add(

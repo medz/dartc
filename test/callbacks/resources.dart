@@ -3,6 +3,11 @@ import 'dart:typed_data';
 
 final class Lease() implements Finalizable;
 
+final class Row extends Struct implements Finalizable {
+  @Int64()
+  external int first;
+}
+
 /// A view of bytes that C lends until nothing can reach them.
 Uint8List lent(Pointer<Void> bytes, NativeFinalizer cleanup) =>
     Uint8List.sublistView(
@@ -38,12 +43,34 @@ int exercise(NativeFinalizer cleanup) {
   return result;
 }
 
+Object? _last;
+
+/// How many blocks C has to keep while the variable of one still is in scope,
+/// though that only leads to a field.
+int held(DynamicLibrary lib, NativeFinalizer cleanup) {
+  final acquire = lib
+      .lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
+        'acquire',
+      );
+  final outstanding = lib.lookupFunction<Int64 Function(), int Function()>(
+    'outstanding',
+  );
+  final row = acquire().cast<Row>().refWithFinalizer(cleanup.callback);
+  row.first = 1;
+  for (var i = 0; i < 4000; i++) {
+    _last = List<int>.filled(1000, i);
+  }
+  final result = outstanding();
+  return _last is List ? result : -1;
+}
+
 void main() {
   final lib = DynamicLibrary.open('./host');
   final cleanup = NativeFinalizer(
     lib.lookup<NativeFinalizerFunction>('release'),
   );
   print(exercise(cleanup));
+  print(held(lib, cleanup));
   for (var i = 0; i < 1023; i++) {
     exercise(cleanup);
   }

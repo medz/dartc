@@ -344,6 +344,7 @@ extension on _Builder {
     bool dynamicCall = false,
     bool Function()? isOwn,
   }) {
+    if (!_isPlaceIn(target.element)) receiver = _outOfView(receiver);
     final values = [receiver, for (final a in args) a.value];
     if (_isExternal(target.element)) {
       if (_Observer.of(target.element.enclosingElement) != null) {
@@ -400,6 +401,7 @@ extension on _Builder {
       return emit(lookup(objects.core(core)), receiver);
     }
     if (kind is _Pointer) return emit(lookup(objects.at(kind.type)), receiver);
+    if (kind is _View) return emit(lookup(kind.cls), receiver);
     if (kind is! _Instances) throw const _OutsideSlice();
     return _dispatchTo(
       [for (final c in kind.classes) lookup(c)],
@@ -523,6 +525,17 @@ extension on _Builder {
       if (handler != null ||
           routine.element.enclosingElement == model.objectType.element) {
         self = _outOfAddress(self);
+      }
+    }
+    if (self.kind is _View) {
+      if (field != null && !_isExternal(routine.element)) {
+        return _partOf(
+          self,
+          (routine.element as PropertyAccessorElement).variable!.name,
+        );
+      }
+      if (handler != null || !_isPlaceIn(routine.element)) {
+        self = _outOfView(self);
       }
     }
     if (handler != null) {

@@ -16,7 +16,11 @@ extension on _Builder {
     final kind = source.kind(node), type = source.type(target);
     final place = _placeOf(target);
     _Typed assign() {
-      final (:result, :checked) = _incoming(rhs!, place.type);
+      final (:result, :checked) = _incoming(
+        rhs!,
+        place.type,
+        takesViews: _isPlaceIn(source.written(target)),
+      );
       place.write(checked);
       return result;
     }
@@ -100,6 +104,7 @@ extension on _Builder {
     final receiver = _receiver(target);
     final kind = receiver.kind;
     if (kind is _Instances ||
+        kind is _View ||
         kind == _Value.string ||
         _isExtension(writes ?? reads) ||
         _isDynamic(source.type(target))) {
@@ -164,4 +169,25 @@ extension on _Builder {
       (value) => call(writes, '[]=', [key, value]),
     );
   }
+
+  /// [Assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15922-L15967)
+  /// The expression keeps the right operand's representation, even when
+  /// a dynamic check unboxes the value for a setter or variable.
+  ///
+  /// A place in memory takes what is in a view without an object of it, which
+  /// [takesViews] says.
+  ({_Typed result, _Typed checked}) _incoming(
+    Node rhs,
+    DartType type, {
+    bool takesViews = false,
+  }) {
+    final value = takesViews ? _evaluate(rhs) : _expression(rhs);
+    _showAs(type, value, rhs);
+    return (
+      result: value,
+      checked: _checked(type, value, own: scope.resolve(_typeOf(rhs))),
+    );
+  }
+
+  _Typed _evaluated(Node node, DartType type) => _incoming(node, type).checked;
 }
