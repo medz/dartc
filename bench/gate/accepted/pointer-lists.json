@@ -1,0 +1,7 @@
+{
+  "why": "Code that takes a pointer out of an object asks for an interface without type arguments, which the library says in a few more bytes. Walking a list of pointers takes a fifteenth of the time it took. No program that the gate measures changes.",
+  "fixes": "reading pointers out of a list, which had become seven times as slow when pointers became their addresses",
+  "bytes": {
+    "dartc": 64
+  }
+}
