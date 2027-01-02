@@ -121,9 +121,17 @@ final class _Places({
 
   @override
   void markAddresses(ByteData words, int start, int bytes, Set<int> wanted) {
-    // The loader fills in all of them, with what does no harm.
     final relative = _relative;
-    if (relative == null) return;
+    if (relative == null) {
+      // The loader fills in all of them. The first word is no one's.
+      for (final (i, address) in _filled.indexed) {
+        if (address < start || address >= start + bytes) continue;
+        if (!wanted.contains(address)) {
+          words.setUint64(_entries[i], start, .little);
+        }
+      }
+      return;
+    }
     var from = 0;
     for (var at = relative.offset; at < relative.end; at += 8) {
       final word = words.getUint64(at, .little);
