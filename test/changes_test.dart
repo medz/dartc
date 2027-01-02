@@ -268,6 +268,44 @@ void main() {
     }
   });
 
+  test('each change of memory that C knows reaches all that hold it', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+    for (final (annotation, size, values, tells) in [
+      ('Int8', 1, '', true),
+      ('Int8', 1, '// A comment.', false),
+      ('Int64', 8, '', true),
+      ('Int32', 4, '', true),
+    ]) {
+      File('${made.path}/inner.dart').writeAsStringSync('''
+import 'dart:ffi';
+final class Inner extends Struct { @$annotation() external int value; }
+''');
+      File('${made.path}/outer.dart').writeAsStringSync('''
+import 'dart:ffi';
+import 'inner.dart';
+final class Outer extends Struct { external Inner a; external Inner b; }
+int sizeOfBoth() => sizeOf<Outer>();
+''');
+      File(main).writeAsStringSync('''
+import 'dart:ffi';
+import 'inner.dart';
+import 'outer.dart';
+void main() {
+  $values
+  final at = Pointer<Inner>.fromAddress(64);
+  print([sizeOf<Inner>(), sizeOfBoth(), (at + 1).address - 64]);
+}
+''');
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      expect(result.stdout, '${[size, 2 * size, size]}\n');
+      if (target == .linuxX64) expect(builds.isAnew, tells);
+    }
+  });
+
   test('each change leaves the program its libraries of C', () async {
     final made = Directory.systemTemp.createTempSync('dartc-changes-');
     addTearDown(() => made.deleteSync(recursive: true));

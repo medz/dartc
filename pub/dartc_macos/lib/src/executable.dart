@@ -167,7 +167,7 @@ ByteImage _link(
     addresses: symbols,
     places: MachoPlaces.of(
       layout,
-      contents.fixed.first,
+      contents.fixed.firstOrNull,
       signatureOffset: signatureStart(layout, links),
       identifier: identifier,
     ),

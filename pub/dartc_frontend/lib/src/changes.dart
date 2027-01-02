@@ -60,6 +60,10 @@ extension on LibraryMir {
       }
     });
     if (isSeen) {
+      final layouts = _layouts;
+      for (final MapEntry(:key, :value) in old.layouts.entries) {
+        if (layouts[key] != value) throw NeedsWhole('the layout of $key');
+      }
       _addUsers(touched);
       _noteLooks(old.looks, touched, names, members, classes);
     }

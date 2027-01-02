@@ -28,6 +28,19 @@ NativeObject _program(Iterable<int> places) {
 
 void main() {
   for (final machine in MachoMachine.values) {
+    test('an image with only code has places on ${machine.name}', () {
+      LinkedImage? linked;
+      linkMacho(
+        NativeObject(TextSection(Uint8List(4), const {'entry': 0}, const [])),
+        machine,
+        entry: 'entry',
+        identifier: 'app',
+        onLinked: (image) => linked = image,
+      );
+      final LinkedImage(:addresses, :places) = linked!;
+      expect(places.offsetOf(addresses['entry']!), places.text.offset);
+    });
+
     test('other words of an image can hold addresses on ${machine.name}', () {
       late LinkedImage linked;
       Uint8List link(NativeObject code) => linkMacho(

@@ -58,6 +58,30 @@ extension on LibraryMir {
         _ => '',
       };
 
+  /// How C holds the objects of the classes that are views of its memory, by the
+  /// library and name of each. Others can have them in theirs.
+  Map<String, int> get _layouts {
+    final result = <String, int>{}, foreign = this.foreign;
+    if (foreign == null) return result;
+    for (final l in libraries.own) {
+      for (final e in l.declarations.whereType<InterfaceElement>()) {
+        final own = foreign.storage(e.thisType);
+        if (own == null) continue;
+        result[_nameOf(e)] = _numberOf(
+          [
+            '${own.format} ${own.bytes}',
+            for (final f in e.fields)
+              if (!f.isStatic)
+                if (foreign.field(f) case final field?)
+                  '${f.name} ${field.offset} ${field.storage.format} '
+                      '${field.bytes} ${field.dimensions}',
+          ].join(','),
+        );
+      }
+    }
+    return result;
+  }
+
   /// Tells [text] from others, the same in each process.
   static int _numberOf(String text) {
     var number = text.length;

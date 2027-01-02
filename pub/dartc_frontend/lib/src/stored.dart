@@ -30,6 +30,7 @@ final class _Stored(
 
   /// What the classes of the objects and those above them are like.
   final Map<String, Int64List> looks,
+  final Map<String, int> layouts,
 ) {
   late final ProgramFacts facts;
 }
@@ -74,6 +75,7 @@ extension on LibraryMir {
     _shapes,
     _reachedStored(old?.reached ?? const {}),
     _looks(old?.looks ?? const {}, touched),
+    _layouts,
   );
 
   /// All that functions which are only made at the end follow from, as names.

@@ -31,7 +31,7 @@ final class MachoPlaces({
 }) extends LinkedPlaces {
   factory of(
     MachoLayout layout,
-    FixedSegment objects, {
+    FixedSegment? objects, {
     required int signatureOffset,
     required String identifier,
   }) {
@@ -44,10 +44,13 @@ final class MachoPlaces({
       data: place(layout.dataOffset, layout.dataFileBytes),
       machine: layout.machine,
       filled: .fromList([
-        for (final at in objects.positions) objects.offset + at,
+        if (objects != null)
+          for (final at in objects.positions) objects.offset + at,
       ]),
-      segment: objects.offset,
-      starts: layout.linkOffset + firstChainStarts(layout.segments),
+      segment: objects?.offset ?? 0,
+      starts: objects == null
+          ? 0
+          : layout.linkOffset + firstChainStarts(layout.segments),
       signed: signatureOffset,
       hashes: signatureOffset + signatureHashes(identifier),
     );
