@@ -4,7 +4,7 @@ part of 'ffi.dart';
 // object alive until that returns.
 
 Bytes _memoryOf(TypedData data) => bytesOf(data);
-int _startOf(TypedData data) => addressOf(_memoryOf(data));
+int _startOf(TypedData data) => addressIn(_memoryOf(data));
 
 extension Int8ListAddress on Int8List {
   Pointer<Int8> get address => ._(_startOf(this));
@@ -47,15 +47,15 @@ extension Float64ListAddress on Float64List {
 }
 
 extension ArrayAddress<T extends NativeType> on Array<T> {
-  Pointer<T> get address => ._(addressOf(_bytes) + _offset);
+  Pointer<T> get address => ._(addressIn(_bytes) + _offset);
 }
 
 extension StructAddress<T extends Struct> on T {
-  Pointer<T> get address => ._(addressOf(_bytes) + _offset);
+  Pointer<T> get address => ._(addressIn(_bytes) + _offset);
 }
 
 extension UnionAddress<T extends Union> on T {
-  Pointer<T> get address => ._(addressOf(_bytes) + _offset);
+  Pointer<T> get address => ._(addressIn(_bytes) + _offset);
 }
 
 // A number has no address, but the field or element that holds it does. The
@@ -63,11 +63,11 @@ extension UnionAddress<T extends Union> on T {
 
 // ignore: unused_element
 Pointer<Never> _addressInCompound(_Compound compound, int offset) =>
-    ._(addressOf(compound._bytes) + compound._offset + offset);
+    ._(addressIn(compound._bytes) + compound._offset + offset);
 
 // ignore: unused_element
 Pointer<Never> _addressInArray(Array array, int index, int size) =>
-    ._(addressOf(array._bytes) + array._at(index, size));
+    ._(addressIn(array._bytes) + array._at(index, size));
 
 // ignore: unused_element
 Pointer<Never> _addressInList(TypedData list, int index) {

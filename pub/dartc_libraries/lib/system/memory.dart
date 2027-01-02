@@ -142,7 +142,7 @@ int _tryMap(int address, int bytes, int protection, int flags, int file) =>
 /// Lets Windows run what the pages at [address] hold, which then stays.
 bool _makeCode(int address, int bytes) {
   const executeRead = 0x20;
-  final before = addressOf(Bytes(4));
+  final before = addressIn(Bytes(4));
   if (_protectPages(address, bytes, executeRead, before) == 0) return false;
   _flushCode(_thisProcess, address, bytes);
   return true;
@@ -271,15 +271,15 @@ final class Trampoline._(final int code, final int _data) {
     const sharedByChildren = 0;
     final error = _vmRemap(
       _task,
-      addressOf(place),
+      addressIn(place),
       end - first,
       0,
       replaces,
       _task,
       first,
       0,
-      addressOf(rights),
-      addressOf(rights) + 4,
+      addressIn(rights),
+      addressIn(rights) + 4,
       sharedByChildren,
     );
     if (error != 0) _abort();
@@ -299,7 +299,7 @@ final class Trampoline._(final int code, final int _data) {
     const closeOnExec = 1;
     const bytes = _count * _codeBytes;
     final name = toCString('dartc');
-    final file = systemCall(_Call.makeMemoryFile, addressOf(name), closeOnExec);
+    final file = systemCall(_Call.makeMemoryFile, addressIn(name), closeOnExec);
     if (systemCall(_Call.write, file, trampolines(), bytes) != bytes) {
       _abort();
     }

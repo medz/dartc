@@ -24,13 +24,13 @@ final class FileStatus._(final Bytes _bytes) {
     final result = status._bytes;
     final code = isDarwin
         ? followsLinks
-              ? _stat(addressOf(path), addressOf(result))
-              : _lstat(addressOf(path), addressOf(result))
+              ? _stat(addressIn(path), addressIn(result))
+              : _lstat(addressIn(path), addressIn(result))
         : systemCall(
             _Call.statusAt,
             _linuxCurrentDirectory,
-            addressOf(path),
-            addressOf(result),
+            addressIn(path),
+            addressIn(result),
             followsLinks ? 0 : 0x100,
           );
     return code < 0 ? null : status;
@@ -43,8 +43,8 @@ final class FileStatus._(final Bytes _bytes) {
     }
     final status = FileStatus._(Bytes.unset(_size));
     final code = isDarwin
-        ? _fstat(file, addressOf(status._bytes))
-        : systemCall(_Call.status, file, addressOf(status._bytes));
+        ? _fstat(file, addressIn(status._bytes))
+        : systemCall(_Call.status, file, addressIn(status._bytes));
     return code < 0 ? null : status;
   }
 
@@ -124,15 +124,15 @@ int setFileTimes(Bytes path, int? accessed, int? modified) {
       ? _checked(
           _utimensat(
             _macCurrentDirectory,
-            addressOf(path),
-            addressOf(times),
+            addressIn(path),
+            addressIn(times),
             0,
           ),
         )
       : systemCall(
           _Call.setTimes,
           _linuxCurrentDirectory,
-          addressOf(path),
-          addressOf(times),
+          addressIn(path),
+          addressIn(times),
         );
 }

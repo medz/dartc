@@ -25,7 +25,7 @@ final class _NetworkQuery(String name, final int _type) extends NameQuery {
   this : super._() {
     const anyNetwork = 0, internet = 1;
     final text = toCString(name);
-    file = _ask(anyNetwork, addressOf(text), internet, _type, 0);
+    file = _ask(anyNetwork, addressIn(text), internet, _type, 0);
     if (file < 0) {
       failure = NameQuery._noAnswer;
       isOver = true;
@@ -46,7 +46,7 @@ final class _NetworkQuery(String name, final int _type) extends NameQuery {
   void proceed() {
     const most = 8192, noSuchName = 3;
     final code = Bytes(4), answer = Bytes(most);
-    final length = _result(file, addressOf(code), addressOf(answer), most);
+    final length = _result(file, addressIn(code), addressIn(answer), most);
     file = -1;
     final status = code.getInt32(0);
     final isRead =

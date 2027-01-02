@@ -559,7 +559,7 @@ external Never throwAgain(Object error, Object trace);
 
 /// The address of the first byte of [bytes]. It is good until the next
 /// operation that may allocate, while [bytes] is alive.
-external int addressOf(Bytes bytes);
+external int addressIn(Bytes bytes);
 
 /// What this is compiled for, and whether it is a library that C enters. Darwin
 /// is the system below macOS and iOS, as Linux is below Android.

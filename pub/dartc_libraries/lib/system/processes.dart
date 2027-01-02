@@ -166,13 +166,13 @@ final class _ProcessStart._(
   /// Turns the offsets in both tables into addresses. Nothing may allocate from
   /// here until the system has read them.
   int _relocate() {
-    final base = addressOf(_bytes);
+    final base = addressIn(_bytes);
     for (final table in [_arguments, _environment]) {
       for (var at = table; _bytes.getInt64(at) != 0; at += 8) {
         _bytes.set64(at, _bytes.getInt64(at) + base);
       }
     }
-    return addressOf(_bytes);
+    return addressIn(_bytes);
   }
 
   /// Starts the process and gives its number, or an error code.
@@ -187,27 +187,27 @@ final class _ProcessStart._(
     final settings = Bytes(32);
     final signals = Bytes(4)..set32(0, -1);
     final noSignals = Bytes(4);
-    _posixSpawnFileActionsInit(addressOf(settings));
-    _posixSpawnattrInit(addressOf(settings) + 8);
+    _posixSpawnFileActionsInit(addressIn(settings));
+    _posixSpawnattrInit(addressIn(settings) + 8);
     _posixSpawnattrSetflags(
-      addressOf(settings) + 8,
+      addressIn(settings) + 8,
       defaultSignals | signalMask | (_isDetached ? ownSession : 0),
     );
-    _posixSpawnattrSetsigdefault(addressOf(settings) + 8, addressOf(signals));
-    _posixSpawnattrSetsigmask(addressOf(settings) + 8, addressOf(noSignals));
+    _posixSpawnattrSetsigdefault(addressIn(settings) + 8, addressIn(signals));
+    _posixSpawnattrSetsigmask(addressIn(settings) + 8, addressIn(noSignals));
     if (_files case (final input, final output, final error)) {
       for (final (index, file) in [input, output, error].indexed) {
-        _posixSpawnFileActionsAdddup2(addressOf(settings), file, index);
+        _posixSpawnFileActionsAdddup2(addressIn(settings), file, index);
       }
     }
     if (_directory >= 0) {
       _posixSpawnFileActionsAddchdir(
-        addressOf(settings),
-        addressOf(_bytes) + _directory,
+        addressIn(settings),
+        addressIn(_bytes) + _directory,
       );
     }
     final base = _relocate();
-    final actions = addressOf(settings);
+    final actions = addressIn(settings);
     final error = _posixSpawn(
       actions + 16,
       base + _program,
@@ -216,8 +216,8 @@ final class _ProcessStart._(
       base + _arguments,
       base + _environment,
     );
-    _posixSpawnFileActionsDestroy(addressOf(settings));
-    _posixSpawnattrDestroy(addressOf(settings) + 8);
+    _posixSpawnFileActionsDestroy(addressIn(settings));
+    _posixSpawnattrDestroy(addressIn(settings) + 8);
     return error != 0 ? -error : settings.getInt32(16);
   }
 
@@ -238,9 +238,9 @@ final class _ProcessStart._(
     for (var signal = 1; signal <= lastSignal; signal++) {
       // Nothing changes what these two do.
       if (signal == 9 || signal == 19) continue;
-      steps.add(_Call.setAction, signal, addressOf(zeros), 0, 8);
+      steps.add(_Call.setAction, signal, addressIn(zeros), 0, 8);
     }
-    steps.add(_Call.setMask, setsMask, addressOf(zeros), 0, 8);
+    steps.add(_Call.setMask, setsMask, addressIn(zeros), 0, 8);
     if (_isDetached) steps.add(_Call.makeSession);
     if (_files case (final input, final output, final error)) {
       steps
@@ -258,12 +258,12 @@ final class _ProcessStart._(
     systemCall(
       _Call.setMask,
       setsMask,
-      addressOf(everySignal),
-      addressOf(ourSignals),
+      addressIn(everySignal),
+      addressIn(ourSignals),
       8,
     );
-    final process = startSteps(addressOf(steps._bytes));
-    systemCall(_Call.setMask, setsMask, addressOf(ourSignals), 0, 8);
+    final process = startSteps(addressIn(steps._bytes));
+    systemCall(_Call.setMask, setsMask, addressIn(ourSignals), 0, 8);
     closeFile(to);
     // The pipe closes without a word once the program runs.
     final count = readFile(from, failure, 0, 8);
@@ -302,8 +302,8 @@ int waitForProcess(int process) {
   final status = Bytes(4);
   final result = _retried(
     () => isDarwin
-        ? _checked(_waitpid(process, addressOf(status), 0))
-        : systemCall(_Call.waitForProcess, process, addressOf(status)),
+        ? _checked(_waitpid(process, addressIn(status), 0))
+        : systemCall(_Call.waitForProcess, process, addressIn(status)),
   );
   if (result < 0) return result;
   final value = status.getInt32(0);
@@ -326,7 +326,7 @@ int _openFilter(int id, int filter, [int filterFlags = 0]) {
   if (queue < 0) return queue;
   final change = Bytes(_filterSize);
   _setFilter(change, 0, id, filter, isAdded: true, filterFlags: filterFlags);
-  if (_kevent(queue, addressOf(change), 1, 0, 0, 0, 0) >= 0) return queue;
+  if (_kevent(queue, addressIn(change), 1, 0, 0, 0, 0) >= 0) return queue;
   final error = _checked(-1);
   closeFile(queue);
   return error;
@@ -342,7 +342,7 @@ int _openFilter(int id, int filter, [int filterFlags = 0]) {
     const basic = 20;
     final information = Bytes(48);
     final count = Bytes(4)..set32(0, 12);
-    _taskInfo(_ownTask, basic, addressOf(information), addressOf(count));
+    _taskInfo(_ownTask, basic, addressIn(information), addressIn(count));
     return (information.getInt64(8), information.getInt64(16));
   }
   final (bytes, length) = readSystemFile('/proc/self/status')!;

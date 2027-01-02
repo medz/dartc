@@ -25,7 +25,7 @@ List<InterfaceEntry> listInterfaces() => isWindows
 /// Asks the C library.
 List<InterfaceEntry> _hostInterfaces() {
   final first = Bytes(8);
-  if (_getifaddrs(addressOf(first)) < 0) return const [];
+  if (_getifaddrs(addressIn(first)) < 0) return const [];
   final entries = <InterfaceEntry>[];
   var next = first.getInt64(0);
   while (next != 0) {

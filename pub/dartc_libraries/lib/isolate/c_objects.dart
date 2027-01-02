@@ -120,7 +120,7 @@ final class _CWriter() {
     final object = _allocate(_CKind.bytes);
     int made(int kind) {
       object.set64(0, kind);
-      return addressOf(object);
+      return addressIn(object);
     }
 
     switch (value) {
@@ -142,7 +142,7 @@ final class _CWriter() {
         for (final (i, byte) in text.indexed) {
           bytes.set8(i, byte);
         }
-        object.set64(8, addressOf(bytes));
+        object.set64(8, addressIn(bytes));
         return made(_CKind.string);
       case final TypedData value:
         final kind = _NumberKind.of(value);
@@ -151,14 +151,14 @@ final class _CWriter() {
         object
           ..set64(8, kind.index)
           ..set64(16, value.lengthInBytes ~/ kind.bytes)
-          ..set64(24, addressOf(bytes));
+          ..set64(24, addressIn(bytes));
         return made(_CKind.typedData);
       case final List<Object?> value:
         final address = _lists[value] = made(_CKind.array);
         final places = _allocate(8 * value.length);
         object
           ..set64(8, value.length)
-          ..set64(16, addressOf(places));
+          ..set64(16, addressIn(places));
         for (final (i, element) in value.indexed) {
           places.set64(8 * i, write(element));
         }

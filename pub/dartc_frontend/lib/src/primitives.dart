@@ -429,7 +429,7 @@ extension on _Builder {
               : ValueTag(_toGeneral(args.single).word, _tags),
         ),
       ),
-      'addressOf' => _addressOf(args.single),
+      'addressIn' => _addressOf(args.single),
       'name' => _enumName(args.single),
       'frameRecord' => _integer(_define(FrameRecord())),
       'functionNames' => _functionNames(),

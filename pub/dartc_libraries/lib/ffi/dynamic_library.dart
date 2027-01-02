@@ -9,7 +9,7 @@ final class DynamicLibrary._(final int _handle) {
 
   factory open(String path) {
     final name = toCString(path);
-    final handle = openLibrary(addressOf(name));
+    final handle = openLibrary(addressIn(name));
     if (handle == 0) throw ArgumentError.value(path, 'path', 'Cannot load');
     return ._(handle);
   }
@@ -29,7 +29,7 @@ final class DynamicLibrary._(final int _handle) {
     // C ends a name at the first of these.
     if (name.contains('\u0000')) return 0;
     final text = toCString(name);
-    return findSymbol(_handle, addressOf(text));
+    return findSymbol(_handle, addressIn(text));
   }
 
   Pointer<T> lookup<T extends NativeType>(String symbolName) {

@@ -5,24 +5,24 @@ int _removeWindowsFile(Bytes path) {
   const isDirectory = 0x10;
   const isLink = 0x400;
   final name = _widePath(path);
-  final attributes = _fileAttributes(addressOf(name));
+  final attributes = _fileAttributes(addressIn(name));
   // Git leaves such files, which other systems let their owner delete.
   if (attributes != 0xffffffff && attributes & isReadOnly != 0) {
-    _setFileAttributes(addressOf(name), attributes ^ isReadOnly);
+    _setFileAttributes(addressIn(name), attributes ^ isReadOnly);
   }
   // A link to a directory counts as one.
   const linkToDirectory = isDirectory | isLink;
   return _called(
     attributes != 0xffffffff && attributes & linkToDirectory == linkToDirectory
-        ? _removeDirectory(addressOf(name))
-        : _deleteFile(addressOf(name)),
+        ? _removeDirectory(addressIn(name))
+        : _deleteFile(addressIn(name)),
   );
 }
 
 int _renameWindowsFile(Bytes from, Bytes to) {
   const replaces = 1;
   final (source, target) = (_widePath(from), _widePath(to));
-  return _called(_moveFile(addressOf(source), addressOf(target), replaces));
+  return _called(_moveFile(addressIn(source), addressIn(target), replaces));
 }
 
 /// The link gets the type of what is at [target] by now.
@@ -44,8 +44,8 @@ int _makeWindowsLink(Bytes path, Bytes target) {
     _wide(toCString(text.replaceAll('/', r'\'))),
   );
   final result = _createLink(
-    addressOf(name),
-    addressOf(goal),
+    addressIn(name),
+    addressIn(goal),
     evenAsUser | (status?.kind == .directory ? toDirectory : 0),
   );
   return _called(result);
@@ -64,9 +64,9 @@ int _makeWindowsLink(Bytes path, Bytes target) {
       readsPoint,
       0,
       0,
-      addressOf(data),
+      addressIn(data),
       data.length,
-      addressOf(done),
+      addressIn(done),
       0,
     ),
   );
@@ -109,7 +109,7 @@ final class _WindowsReader._(final int _search, final Bytes _found)
     final ends = text.endsWith('/') || text.endsWith(r'\');
     final pattern = _widePath(toCString(ends ? '$text*' : '$text\\*'));
     final found = Bytes(592);
-    final search = _findFirst(addressOf(pattern), addressOf(found));
+    final search = _findFirst(addressIn(pattern), addressIn(found));
     return search == -1
         ? (null, -_failureCode())
         : (_WindowsReader._(search, found), 0);
@@ -124,7 +124,7 @@ final class _WindowsReader._(final int _search, final Bytes _found)
   Bytes? readName() {
     const name = 44;
     while (true) {
-      if (_isTaken && _findNext(_search, addressOf(_found)) == 0) return null;
+      if (_isTaken && _findNext(_search, addressIn(_found)) == 0) return null;
       _isTaken = true;
       final length = _wideLength(_found, name);
       const dot = 0x2e;

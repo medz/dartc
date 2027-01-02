@@ -272,7 +272,7 @@ final class _Snapshot(final void Function(Uint8List) _write) extends Copies {
     final size = aligned(elementsStart + length), at = _reserve(size);
     _bytes
       ..set64(at + size - wordBytes, 0)
-      ..set64(at, loadUint32(addressOf(bytesSample) - elementsStart))
+      ..set64(at, loadUint32(addressIn(bytesSample) - elementsStart))
       ..set64(at + wordBytes, 0)
       ..set64(at + countStart, length)
       ..copy(at + elementsStart, Bytes.at(address, length), 0, length);

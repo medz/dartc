@@ -140,10 +140,10 @@ final class _ServiceQuery(String name, final int _type) extends NameQuery {
     const internet = 1;
     final text = toCString(name);
     final error = _dnsServiceQueryRecord(
-      addressOf(_reference),
+      addressIn(_reference),
       givesUp | withIntermediates,
       0,
-      addressOf(text),
+      addressIn(text),
       _type,
       internet,
       _callback,

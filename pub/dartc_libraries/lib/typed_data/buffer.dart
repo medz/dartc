@@ -76,11 +76,11 @@ final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
   @override
   bool operator ==(Object other) =>
       other is ByteBuffer &&
-      addressOf(_bytes) == addressOf(other._bytes) &&
+      addressIn(_bytes) == addressIn(other._bytes) &&
       lengthInBytes == other.lengthInBytes;
 
   @override
-  int get hashCode => addressOf(_bytes);
+  int get hashCode => addressIn(_bytes);
 
   /// How many elements of [size] bytes a view from [offset] holds: [length],
   /// or as many as fit.

@@ -116,7 +116,7 @@ final class PollerEvents(final int _most) {
           queue,
           operation,
           file,
-          addressOf(event),
+          addressIn(event),
         ) >=
         0;
   }
@@ -152,12 +152,12 @@ final class PollerEvents(final int _most) {
       }
       count = _kevent(
         queue,
-        addressOf(_changes),
+        addressIn(_changes),
         _changesEnd ~/ _filterSize,
-        addressOf(_bytes),
+        addressIn(_bytes),
         _bytes.length ~/ _filterSize,
         nanoseconds == 0 ? _immediate : 0,
-        nanoseconds > 0 ? addressOf(time) : 0,
+        nanoseconds > 0 ? addressIn(time) : 0,
       );
       _changesEnd = 0;
     } else {
@@ -166,7 +166,7 @@ final class PollerEvents(final int _most) {
       count = systemCall(
         _Call.waitPoller,
         queue,
-        addressOf(_bytes),
+        addressIn(_bytes),
         _most,
         left < 0x7fffffff ? left : 0x7fffffff,
       );
@@ -236,7 +236,7 @@ int openNotifier(Bytes path) {
   final result = systemCall(
     _Call.addNotice,
     file,
-    addressOf(path),
+    addressIn(path),
     Notice._all,
   );
   if (result >= 0) return file;

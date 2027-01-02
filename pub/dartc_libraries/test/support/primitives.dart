@@ -518,7 +518,7 @@ int startSteps(int steps) => throw UnsupportedError('Code of the compiler');
 int openThread(int code, int argument) => throw UnsupportedError('Compiler');
 void awaitThread(int thread) => throw UnsupportedError('Compiler');
 
-int addressOf(Bytes bytes) =>
+int addressIn(Bytes bytes) =>
     bytes._address == 0 ? bytes._copy._address : bytes._address;
 
 int loadInt8(int address) => Pointer<Int8>.fromAddress(address).value;

@@ -119,6 +119,24 @@ int small(int n) {
   return bytes[n] + bytes[1] * 10 + words[n] * 100 + pairs[0].whole * 1000;
 }
 
+int mixed(int n) {
+  final own = stack<Int64>(3)..clear(3);
+  own[0] = n;
+  own[n % 3] += 1;
+  return own[0] * 10 + own[n % 3];
+}
+
+/// The frame of this is another one after each wait.
+Future<int> waiting(int trips) async {
+  var sum = 0;
+  for (var i = 0; i < trips; i++) {
+    sum += mixed(i);
+    await null;
+    sum += mixed(i * 2);
+  }
+  return sum;
+}
+
 Pointer<T> of<T extends SizedNativeType>() => stack<T>(0);
 
 Pointer<Uint8> name() => text('same').start;
@@ -153,6 +171,8 @@ Future<void> main() async {
 
   print([last(3), deep(50), isSame(100), large(5), small(2), small(0)]);
   print(of<Int8>() != nullptr && of<Shared>() != nullptr);
+
+  print(await Future.wait([waiting(20), waiting(30)]));
 
   numbers[3] = 5;
   Other.numbers[0] = 8;

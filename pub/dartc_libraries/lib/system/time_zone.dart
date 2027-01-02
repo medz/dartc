@@ -30,7 +30,7 @@ final class _SystemZone() implements TimeZone {
   /// It fails if the year does not fit an `int` of C.
   bool _convert(int time) {
     _bytes.set64(0, time);
-    return _localtime(addressOf(_bytes), addressOf(_bytes) + 8) != 0;
+    return _localtime(addressIn(_bytes), addressIn(_bytes) + 8) != 0;
   }
 
   @override
