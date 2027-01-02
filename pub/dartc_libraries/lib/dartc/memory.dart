@@ -10,9 +10,11 @@ library;
 import 'dart:ffi';
 
 import 'package:dartc_libraries/primitives.dart' as machine;
+import 'package:dartc_libraries/system/pages.dart' as system;
 
 part 'memory/allocators.dart';
 part 'memory/atomics.dart';
+part 'memory/pages.dart';
 part 'memory/places.dart';
 part 'memory/slices.dart';
 part 'memory/volatile.dart';

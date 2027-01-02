@@ -80,10 +80,12 @@ final class StandardLibraries(
     'dartc/memory.dart',
     'dartc/memory/allocators.dart',
     'dartc/memory/atomics.dart',
+    'dartc/memory/pages.dart',
     'dartc/memory/places.dart',
     'dartc/memory/slices.dart',
     'dartc/memory/volatile.dart',
     'dartc/thread.dart',
+    'system/pages.dart',
     'system/threads.dart',
     'system/word_waits.dart',
   };
