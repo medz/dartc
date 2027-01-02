@@ -51,6 +51,9 @@ final class _Chain(final int _place) {
   }
 }
 
+/// How many functions all orders together place, unless the first has more.
+const _work = 1 << 17;
+
 List<_Chain> _chains(Iterable<Fragment> functions) {
   final chains = <_Chain>[];
   _Chain? open;
@@ -68,7 +71,8 @@ List<_Chain> _chains(Iterable<Fragment> functions) {
 /// [shares] the bytes of one placed before it adds none.
 ///
 /// Orders are worked out until one needs no padding, or the text takes the
-/// one that needs the least. Each places a function as soon as its loops fit.
+/// one that needs the least. A large program tries fewer, as later ones take
+/// long and save next to nothing. Each places a function as soon as its loops fit.
 /// Every other one keeps functions without loops or call maps, apart from the
 /// first, back to fill a gap before a loop. Code between two call maps lengthens
 /// the frame table, so the functions without any go behind the others.
@@ -89,12 +93,12 @@ void _placeLoops(
       ...all.skip(fixed + 1).where((chain) => chain._isMapped == mapped),
   ];
   _Plan? plan;
-  for (var order = 0; order < 32; order++) {
+  for (var order = 0; order < 32 && order * chains.length < _work; order++) {
     final most = plan?.padding ?? 1 << 62;
     final next = _Plan(shares, text.length, order >> 1, most)
       ..arrange(chains, anchor, fill: order & 1 != 0);
     if (!next._fails) plan = next;
-    if (plan!.padding == 0) break;
+    if (next.padding == 0) break;
   }
   for (final (i, chain) in plan!.chains.indexed) {
     // Nothing runs between functions. INT3 stops anything that would.
