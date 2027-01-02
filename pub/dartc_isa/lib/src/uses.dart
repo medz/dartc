@@ -118,16 +118,47 @@ extension on RegisterAllocation {
   /// Settles what calls need of this frame. A callee can read storage that it
   /// borrows until it returns, and arguments that a call of C has on the stack.
   void _lendWords() {
-    bool any(bool Function((ValueId, WordOp)) test) =>
-        function.blocks.any((b) => b.definitions.any(test));
-    if (tailCalls.isNotEmpty && any((d) => _lends(d.$2) && uses(d.$1) != 0)) {
+    if (tailCalls.isNotEmpty && _hasEscapingLend()) {
       tailCalls.clear();
     }
     final home = registers.homeWords;
     if (home != null &&
-        any((d) => registers.links(d.$2) && !tailCalls.contains(d.$1))) {
+        function.blocks.any(
+          (b) => b.definitions.any(
+            (d) => registers.links(d.$2) && !tailCalls.contains(d.$1),
+          ),
+        )) {
       outgoingBytes = max(outgoingBytes, 8 * home);
     }
+  }
+
+  /// A [StackSpace] accessed only by direct loads, direct stores of non-space
+  /// values, and [RetainReference] within this function does not escape and is
+  /// dead once a tail call's arguments are moved into registers.
+  bool _hasEscapingLend() {
+    final spaces = <ValueId>{};
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (!_lends(op) || uses(id) == 0) continue;
+        if (op is! StackSpace) return true;
+        spaces.add(id);
+      }
+    }
+    if (spaces.isEmpty) return false;
+    for (final block in function.blocks) {
+      for (final (_, use) in block.definitions) {
+        switch (use) {
+          case LoadWord() || LoadReference() || RetainReference():
+            break;
+          case StoreWord(:final value):
+            if (spaces.contains(value)) return true;
+          default:
+            if (use.inputs.any(spaces.contains)) return true;
+        }
+      }
+      if (block.end.inputs.any(spaces.contains)) return true;
+    }
+    return false;
   }
 
   /// Counts the passing of a value to a parameter in [floating] unless

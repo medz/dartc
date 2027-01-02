@@ -1,0 +1,6 @@
+{
+  "why": "Preserves direct tail calls when private StackSpace slots do not escape, checking all spaces in one linear pass over definitions instead of clearing tailCalls unconditionally.",
+  "bytes": {
+    "dartc": 640
+  }
+}
