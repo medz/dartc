@@ -1,0 +1,7 @@
+{
+  "why": "A call of dartc:linux in a program for another system is an error that names the call and its line, and the compiler tells its libraries which processor a program is for. No program that the gate measures changes.",
+  "fixes": "what the compiler has for dartc:linux, 2000 bytes of the 30000 granted for the low-level libraries",
+  "bytes": {
+    "dartc": 2000
+  }
+}

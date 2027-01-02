@@ -161,6 +161,8 @@ extension type const _Reasons(Source source) {
       _ => false,
     };
     return switch (source.meant(callee)) {
+      final ExecutableElement e when _isOfLinux(e) =>
+        '${e.name}, which only a program for Linux can call',
       final ExecutableElement e when e.isExternal && _isOfThreads(e) =>
         '${_memberName(e)} with a function that is generic or that only a run tells',
       final ExecutableElement e when e.isExternal && _isOfMemory(e) =>

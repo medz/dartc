@@ -76,6 +76,12 @@ bool _isOfMemory(Element element) => '${element.library.uri}' == _memoryLibrary;
 bool _isOfThreads(Element element) =>
     '${element.library.uri}' == 'dartc:thread';
 
+/// Whether [element] is of the library of the kernel of Linux, which has what
+/// makes a system call from elsewhere.
+bool _isOfLinux(Element element) =>
+    '${element.library.uri}' == 'dartc:linux' ||
+    _isPrimitive(element) && element.name == 'systemCall';
+
 extension on _Builder {
   /// A call of [target], which starts a thread. No isolate knows that, so the
   /// function that it runs has to be known here.

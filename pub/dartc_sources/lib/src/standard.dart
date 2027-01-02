@@ -73,10 +73,21 @@ final class StandardLibraries(
 
   /// What a program can import with `dartc:`, if the files are there. The
   /// collector and snapshots are for the compiler itself.
-  static const _own = ['collector', 'ffi', 'memory', 'snapshot', 'thread'];
+  static const _own = [
+    'collector',
+    'ffi',
+    'linux',
+    'memory',
+    'snapshot',
+    'thread',
+  ];
 
   /// The libraries that no release has yet, and what only they use.
   static const unreleased = {
+    'dartc/linux.dart',
+    'dartc/linux/calls.dart',
+    'dartc/linux/constants.dart',
+    'dartc/linux/structs.dart',
     'dartc/memory.dart',
     'dartc/memory/allocators.dart',
     'dartc/memory/atomics.dart',
@@ -85,6 +96,9 @@ final class StandardLibraries(
     'dartc/memory/slices.dart',
     'dartc/memory/volatile.dart',
     'dartc/thread.dart',
+    'system/epoll_event.dart',
+    'system/epoll_event_arm64.dart',
+    'system/linux_calls.dart',
     'system/pages.dart',
     'system/threads.dart',
     'system/word_waits.dart',

@@ -22,6 +22,11 @@ part of '../dartc_driver.dart';
     } else if (bodies.containsKey(root)) {
       final walk = _HeaplessWalk(root, .anywhere, bodies);
       if (walk.problem case final problem?) {
+        // A function of the source that has no body looks like the runtime.
+        for (final id in bodies[problem.path.last]!.callees) {
+          if (!facts.places.containsKey(id)) continue;
+          if (facts.refusals[id] case final refusal?) throw refusal;
+        }
         problems.add(_tell(problem, facts));
       }
       all.addAll(walk.callers.keys);
