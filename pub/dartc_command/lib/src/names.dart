@@ -17,7 +17,7 @@ String? _insteadOf(String name) => switch (name) {
   'get' || 'pub' => 'To install packages, run "dartc install".',
   'upgrade' => 'To update packages, run "dartc update".',
   'version' => 'For the version, run "dartc --version".',
-  'fix' || 'format' || 'publish' || 'self' => 'dartc does not do this yet.',
+  'fix' || 'publish' || 'self' => 'dartc does not do this yet.',
   _ => null,
 };
 

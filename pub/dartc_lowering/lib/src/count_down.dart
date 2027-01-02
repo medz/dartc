@@ -29,7 +29,6 @@ MirFunction _countDownLoops(MirFunction body) {
 final class _CountIndex(final MirFunction f) {
   late final blocks = f.blockTable;
   late final ops = f.operations;
-  late final hasForeignCalls = ops.values.any((op) => op is ForeignCall);
   Incoming<MirOp> get incoming => f.incoming;
 }
 
@@ -175,7 +174,7 @@ MirFunction? _countCalls(
   ValueId bound,
   BasicBlock<MirOp> body,
 ) {
-  if (!index.hasForeignCalls ||
+  if (!index.f.has(.foreign) ||
       header.definitions.length != 1 ||
       body.end is! Jump) {
     return null;
@@ -210,7 +209,7 @@ MirFunction? _countCalls(
       }
     }
   }
-  if (!route.any((b) => b.definitions.any((d) => d.$2 is ForeignCall))) {
+  if (!route.any((b) => b.has(.foreign))) {
     return null;
   }
   return _rotateCall(index, before, header, route, at, bound);

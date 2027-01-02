@@ -178,18 +178,18 @@ extension _NativeThreads on _Codegen {
 /// Whether [body] copies enough for two threads. Almost every program copies a
 /// number of bytes that only its run tells, and few of them copy much. So such
 /// a copy brings no threads with it, but shares those that the program [has].
-bool _moves(MirFunction body, bool has) {
-  final ops = body.operations;
-  return ops.values.any(
-    (op) => switch (op) {
-      CopySpan(:final count) => switch (ops[count]) {
-        IntLiteral(:final value) => value >= 2 * _transferBytes,
-        _ => has,
+bool _moves(MirFunction body, bool has) =>
+    body.has(.copy) &&
+    _hasOp(
+      body,
+      (op) => switch (op) {
+        CopySpan(:final count) => switch (body.operations[count]) {
+          IntLiteral(:final value) => value >= 2 * _transferBytes,
+          _ => has,
+        },
+        _ => false,
       },
-      _ => false,
-    },
-  );
-}
+    );
 
 /// Adds the process startup of a command with workers and gives its symbol.
 String? _startup(Target target, String? entry, List<Fragment> functions) {

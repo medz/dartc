@@ -106,11 +106,12 @@ final class CallInputs(
       {
         for (final body in bodies)
           for (final block in body.blocks)
-            for (final (_, op) in block.definitions)
-              if (op case NewChain(:final length))
-                (body.declaration, length): ?_length(
-                  _values.of(body.declaration, length),
-                ),
+            if (block.has(.chain))
+              for (final (_, op) in block.definitions)
+                if (op case NewChain(:final length))
+                  (body.declaration, length): ?_length(
+                    _values.of(body.declaration, length),
+                  ),
       },
     );
   }
