@@ -55,7 +55,10 @@ extension on LibraryMir {
     VoidType() || NeverType() => true,
     RecordType(:final fields) => fields.every((f) => _isPlain(f)),
     InterfaceType() =>
-      type.isDartCoreInt || type.isDartCoreDouble || type.isDartCoreBool,
+      _isWholePointer(type) ||
+          type.isDartCoreInt ||
+          type.isDartCoreDouble ||
+          type.isDartCoreBool,
     _ => false,
   };
 }

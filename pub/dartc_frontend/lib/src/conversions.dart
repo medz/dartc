@@ -38,6 +38,14 @@ extension on _Builder {
     final from = value.kind;
     if (to is _Late) return _given(to, value);
     if (from is _Lanes) return _as(_outOfWords(value), to);
+    if (to is _Pointer) {
+      return _Typed(to, [_addressIn(value, to.type)], value.type);
+    }
+    if (from is _Pointer) {
+      return to == _Value.address
+          ? .of(to, _toC(value, from.type, []))
+          : _as(_outOfAddress(value), to);
+    }
     if (from is _Instances && to is _Instances) return value.as(to);
     if (from == _Value.string && to == _Value.optionalString ||
         from == _Value.optionalString && to == _Value.string) {
@@ -117,6 +125,8 @@ extension on _Builder {
       case final _Instances kind:
         sources._makeGeneral(kind);
         return value.as(_Value.managed);
+      case _Pointer():
+        return _toGeneral(_outOfAddress(value));
       case _Value.floating:
         return .of(_Value.managed, box(.floating, _tags.floating));
       case _Value.integer:
@@ -232,6 +242,8 @@ extension on _Builder {
           return _Memory(type, nullable: true);
         case _Instances() when optional:
           return other.orNull;
+        case _Pointer():
+          return _joinKinds(one, objects.declared(other.type)!);
         case _Record() when optional:
           return other.orNull;
         case _Functions() when optional:
@@ -254,6 +266,7 @@ extension on _Builder {
   ValueId? _isNull(_Typed value) => switch (value.kind) {
     _Value.nullValue => _literal(1),
     _Instances(nullable: false) || _Numbers(none: false) => null,
+    _Pointer() ||
     _Memory(nullable: false) ||
     _Record(nullable: false) ||
     _Functions(nullable: false) => null,
@@ -307,6 +320,7 @@ extension on _Builder {
       return value.as(narrowed);
     }
     if (kind is _Functions) return value.as(_promotedFunction(kind, type));
+    if (kind is _Pointer || to is _Pointer) return value;
     if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {
       _Value.managed => true,
@@ -437,7 +451,7 @@ extension on _Builder {
     }
     if (from is _Record && to is _Record) return from.shape == to.shape;
     int family(_Kind kind) => switch (kind) {
-      _Instances() => 0,
+      _Instances() || _Pointer() => 0,
       _Value.string || _Value.optionalString => 1,
       _Value.boolean || _Value.optionalBoolean => 2,
       _Functions() => 3,
@@ -496,6 +510,7 @@ extension on _Builder {
             _isPrimitive(type.element) &&
             type.element.name == own.name,
       _Storage() || _Suspended() => _declared(type) == actual,
+      _Pointer(type: final own) => fits(own),
       final _Record record => _recordFits(record, type),
       _Functions(:final targets, type: final own, nullable: final none) =>
         (nullable || !none) &&

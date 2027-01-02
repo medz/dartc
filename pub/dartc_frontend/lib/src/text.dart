@@ -50,7 +50,10 @@ extension on _Builder {
       () => _text('null'),
       () => _instanceText(value.as(nonNull)),
     ),
-    _Value.managed || _Value.optionalBoolean || _Instances() => .of(
+    _Value.managed ||
+    _Value.optionalBoolean ||
+    _Instances() ||
+    _Pointer() => .of(
       _Value.string,
       _generalCall(_toStringGeneral, [_toGeneral(value).word]),
     ),

@@ -76,6 +76,11 @@ final class _Instances(
 
   int get length => classes.length + types.length;
 
+  /// Whether one word names each object.
+  bool get areNamed =>
+      !classes.any((c) => _isValue(c.element)) &&
+      !types.any((t) => _isValue(t.element));
+
   /// This where a value also has each of some types.
   late final promoted = <DartType, _Instances>{};
 

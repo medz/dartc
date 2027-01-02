@@ -360,6 +360,13 @@ extension on _Builder {
     return words;
   }
 
+  /// Whether [self] is `this` in code of its class.
+  bool _isThis(_Typed self) => switch (_rootOf(element).enclosingElement) {
+    ExtensionTypeElement() => false,
+    InterfaceElement() => self.kind is _Instances && _this?.word == self.word,
+    _ => false,
+  };
+
   /// The argument at [place] of [object] as an instance of [owner].
   ValueId _argumentWord(_Typed object, InterfaceElement owner, int place) {
     final kind = object.kind;

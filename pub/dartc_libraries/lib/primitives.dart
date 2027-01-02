@@ -585,3 +585,9 @@ external void closeLibrary(int handle);
 
 /// What only stands for memory of C, as others can.
 abstract interface class ForeignObject() {}
+
+/// An address. The compiler makes an object of one only for what takes any, so
+/// that several can be the same.
+abstract interface class ForeignAddress() implements ForeignObject {
+  bool isSameAddress(Object other);
+}

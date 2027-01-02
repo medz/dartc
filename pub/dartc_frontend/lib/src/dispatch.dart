@@ -462,10 +462,17 @@ extension on _Builder {
       _exit(_flag(false));
     });
     _onRecords(a, b, left, isIdentity: true);
-    // What is equal to lanes are the same lanes.
-    _onTag(left, [
-      for (final c in _covered((c) => c.element.isLanes)) c.tag,
-    ], () => _exit(_boolean(_generalCall(_equalsGeneral, [a, b]))));
+    // What says the same as one of these is the same.
+    _onTag(
+      left,
+      [for (final c in _covered((c) => _isValue(c.element))) c.tag],
+      () => _exit(
+        _callOwn('_areSameValue', const [], [
+          .of(_Value.managed, a),
+          .of(_Value.managed, b),
+        ]),
+      ),
+    );
     _exit(_flag(false));
   }
 

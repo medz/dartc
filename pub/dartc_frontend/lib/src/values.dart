@@ -191,6 +191,7 @@ bool _isHidden(_Kind kind) =>
 /// Whether [kind] has a general word.
 bool _representable(_Kind kind) =>
     kind is _Instances ||
+    kind is _Pointer ||
     kind is _Functions ||
     kind is _Numbers ||
     kind is _Record && kind.fields.every(_representable) ||

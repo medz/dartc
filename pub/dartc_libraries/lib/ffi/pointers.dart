@@ -1,16 +1,21 @@
 part of 'ffi.dart';
 
-final Pointer<Never> nullptr = Pointer._(0);
+Pointer<Never> get nullptr => ._(0);
 
 /// An address of memory that no object of the program owns.
 final class Pointer<T extends NativeType>._(final int address)
-    implements SizedNativeType {
+    implements SizedNativeType, ForeignAddress {
   factory fromAddress(int ptr) => ._(ptr);
 
   external static Pointer<NativeFunction<T>> fromFunction<T extends Function>(
     Function f, [
     Object? exceptionalReturn,
   ]);
+
+  @override
+  bool isSameAddress(Object other) =>
+      this == other && other is Pointer<T> && other._has(this);
+  bool _has(Object other) => other is Pointer<T>;
 
   Pointer<U> cast<U extends NativeType>() => ._(address);
 

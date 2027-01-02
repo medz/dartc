@@ -108,6 +108,40 @@ void main() {
     });
   }
 
+  test('a heapless function takes, keeps and gives pointers', () async {
+    final source = File('${work.path}/main.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+import 'dartc:memory';
+
+@heapless
+Pointer<Int32> last(Pointer<Pointer<Int32>> lists, int count) {
+  var best = lists[0];
+  for (var i = 1; i < count; i++) {
+    final Pointer<Int32> own = lists[i];
+    if (own != nullptr && own.value > best.value) best = own;
+  }
+  best[1] = count;
+  return best + 1;
+}
+
+void main() {
+  final memory = Address.allocate(64);
+  final lists = Pointer<Pointer<Int32>>.fromAddress(memory.value);
+  final numbers = Pointer<Int32>.fromAddress(memory.value + 32);
+  numbers[0] = 5;
+  numbers[2] = 7;
+  lists[0] = numbers;
+  lists[1] = nullptr;
+  lists[2] = numbers + 2;
+  final result = last(lists, 3);
+  print('\${result == numbers + 3} \${result.value}');
+  memory.free();
+}
+''');
+    await expectRuns(await buildByCommand(source.path), output: 'true 3\n');
+  });
+
   test('a kill waits for a heapless function', () async {
     await expectRuns(
       await buildByCommand('test/isolates/heapless.dart'),
