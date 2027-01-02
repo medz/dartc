@@ -436,28 +436,6 @@ typedef GeneralTags = ({
   int wide,
 });
 
-/// Each String service is a runtime function. Allocating ones can collect.
-const copyString = Declaration(library: 'dartc:runtime', name: 'copyString');
-const joinStrings = Declaration(library: 'dartc:runtime', name: 'joinStrings');
-
-final stringSignatures = {
-  copyString: CallSignature(references: {0, 2}),
-  joinStrings: CallSignature(returnsReference: true),
-};
-
-/// The functions of `dart:core` that make the text of numbers. Every unit of
-/// it is narrow, and what only looks at it can have it in another form.
-const integerString = Declaration(library: 'dart:core', name: '_intText');
-const floatingString = Declaration(library: 'dart:core', name: '_doubleText');
-
-/// The functions of `dart:core` that give the text of one unit and compare two
-/// texts. What compares such a text can compare the unit.
-const unitText = Declaration(library: 'dart:core', name: '_textOfUnit');
-const textEquals = Declaration(
-  library: 'dart:core',
-  name: '_textEquals<object,object>',
-);
-
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and
 /// cycles keep their dependents out of the order.
