@@ -361,7 +361,7 @@ final class Sealed(final Program _program) {
       for (final (index, variable) in variables.indexed)
         _isBelow(above, variable) ? solved[index] : defaults[index],
     ];
-    return headers.typeOf(id, arguments);
+    return _program.members.erased(headers.typeOf(id, arguments));
   }
 
   bool _matches(VariableId first, int count, TypeId open, TypeId widest) =>

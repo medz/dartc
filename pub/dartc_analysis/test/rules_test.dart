@@ -44,6 +44,10 @@ int erased(Id id) => switch (id) { Circle() => 1, Square() => 2 };
 int above(Above<Id> of) => switch (of) { OfId() => 1, OfShape() => 2 };
 int aboveAll(Above<Id> of) =>
     switch (of) { OfShape() => 2 }; //! cases do not cover all values
+sealed class Base<T> {}
+class Bounded<T extends Id> extends Base<Id> {}
+int bounded(Base<Id> of) => switch (of) { Bounded<Id>() => 1 };
+int boundedByAll(Base<Id> of) => switch (of) { Bounded() => 1 };
 void statement(Color color) {
   switch (color) { //! cases do not cover all values
     case .red:
