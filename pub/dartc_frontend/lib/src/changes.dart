@@ -60,6 +60,10 @@ extension on LibraryMir {
       }
     });
     if (isSeen) {
+      final layouts = _layouts;
+      for (final MapEntry(:key, :value) in old.layouts.entries) {
+        if (layouts[key] != value) throw NeedsWhole('the layout of $key');
+      }
       _addUsers(touched);
       _noteLooks(old.looks, touched, names, members, classes);
     }
@@ -81,14 +85,7 @@ extension on LibraryMir {
       if (was != null) classes.add('$uri ${key.substring(0, key.length - 1)}');
       return;
     }
-    final shown = was ?? now!;
     final owner = key.substring(key.indexOf(' ') + 1).split('.').first;
-    if (key.startsWith('v ') &&
-        owner.isNotEmpty &&
-        !shown.startsWith('static ') &&
-        !shown.startsWith('const ')) {
-      classes.add('$uri $owner');
-    }
     var name = key.split('.').last;
     if (name.startsWith(RegExp(r'[\w$]'))) name = name.replaceFirst('=', '');
     // Its parameters tell which of the two it is.

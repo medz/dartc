@@ -118,7 +118,12 @@ final class _LinkedBase(
     );
     final result = Uint8List.fromList(_file);
     _initialize(ByteData.sublistView(result), bindings);
-    _place(result, module);
+    try {
+      _place(result, module);
+    } on ImageError catch (error) {
+      throw _NeedsLink(error.message);
+    }
+    _places.sign(result, _file);
     return result;
   }
 
@@ -350,6 +355,7 @@ final class _LinkedBase(
           text.address + offset,
           Relocation(offset, _sites.kindOf(i), symbol, _sites.addends[i]),
           symbols,
+          page: _sites.pages[offset] ?? 0,
         );
       })
       ..inConstants.forEach(numbers, (offset, symbol, i) {

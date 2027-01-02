@@ -27,6 +27,7 @@ final class WindowsPlatform(final CoffMachine machine) implements Platform {
     entry: entry,
     namesFunctions: namesFunctions,
     overlays: overlays,
+    onLinked: onLinked,
   );
 
   @override

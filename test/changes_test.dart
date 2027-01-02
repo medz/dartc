@@ -14,6 +14,7 @@ import 'support/compile.dart';
 const _values = r'''
 /*parts*/
 @Deprecated('old') class Old { @Deprecated('old') static const number = 1 /*number*/; }
+class Sized { final label = '/*label*/label', width = 1 /*width*/; late final twice = width * 2 /*width*/; } class Wide extends Sized { num? more = 1; }
 class Made { final int a; final got = <int>[]; new(int n) : a = n { /*body*/ got.add(n); } factory twice(int n) { /*body*/ return Made(n * 2); } }
 class Pair2(var int a) { final got = <int>[]; this { /*inner*/ got.add(a); } }
 abstract class Shape implements Comparable<Shape> { const Shape(); num get area; Object operator +(Object o) => 'plus $o'; Object operator -() => 'minus'; Object operator [](int i) => i; void operator []=(int i, Object o) { print('$i is $o'); } bool operator >(Shape o) => area > o.area; @override int compareTo(Shape o) => area.compareTo(o.area); }
@@ -48,6 +49,7 @@ Future<void> main() async {
   final d = <dynamic>[1, 'x', [2] /*dynamic*/]; for (final x in d) { print(x.toString() + '${x.hashCode is int}'); }
   for (final s in shapes) { s[1] = s > const Square(2); print([s + 1, -s, s[3]]); }
   print(await Stream.fromIterable([1, 2]).map((i) => i * 2).toList());
+  print([for (final Object? o in [Wide(), Sized()]) if (o case Sized s) [s.label, s.width, s.twice, (o as dynamic).label]]);
   print(Old.number); print([Made(4).a, Made(4).got, Made.twice(4).got, Pair2(3).a, Pair2(3).got]);
   /*statements*/
 }
@@ -135,6 +137,10 @@ const _steps = <String, Map<String, String>>{
   },
   'all as it was': {},
   'a constant of a class with metadata': {'number': '+ 1'},
+  'what variables of objects start with': {
+    'width': '+ 2',
+    'label': r'''new ''',
+  },
   'the body of constructors': {'body': 'n++;', 'inner': 'a++;'},
   'a class that is in a part then': {
     'declarations':
@@ -259,6 +265,51 @@ void main() {
         File('${made.path}/$name.dart').writeAsStringSync(now);
       });
       expect(await told(builds), await told(fresh()), reason: '$changes');
+    }
+  });
+
+  test('each change of memory that C knows reaches all that hold it', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    final builds = Rebuilds(main, libraries, CompileOptions(target: target));
+    final abis = [
+      for (final system in ['linux', 'macos', 'windows'])
+        for (final machine in ['X64', 'Arm64']) '$system$machine',
+    ];
+    for (final (annotation, size, values, isAnew) in [
+      ('Int8', 1, '', true),
+      ('Int8', 1, '// A comment.', false),
+      ('Int64', 8, '', true),
+      ('Int32', 4, '', true),
+    ]) {
+      File('${made.path}/inner.dart').writeAsStringSync('''
+import 'dart:ffi';
+final class Inner extends Struct { @$annotation() external int value; }
+@AbiSpecificIntegerMapping({${[for (final abi in abis) 'Abi.$abi: $annotation()'].join(', ')}})
+final class Own extends AbiSpecificInteger { const Own(); }
+final class Around extends Struct { @Own() external int value; }
+''');
+      File('${made.path}/outer.dart').writeAsStringSync('''
+import 'dart:ffi';
+import 'inner.dart';
+final class Outer extends Struct { external Inner a; external Inner b; }
+int sizeOfBoth() => sizeOf<Outer>();
+''');
+      File(main).writeAsStringSync('''
+import 'dart:ffi';
+import 'inner.dart';
+import 'outer.dart';
+void main() {
+  $values
+  final at = Pointer<Inner>.fromAddress(64);
+  print([sizeOf<Inner>(), sizeOfBoth(), (at + 1).address - 64, sizeOf<Around>()]);
+}
+''');
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      expect(result.stdout, '${[size, 2 * size, size, size]}\n');
+      if (target == .linuxX64) expect(builds.isAnew, isAnew);
     }
   });
 

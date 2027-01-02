@@ -2,6 +2,6 @@
   "why": "dartc run --watch builds a program again from what the last build had: it finds out what changed, translates only the functions that follow from that, puts their code into the program that is there, and leaves all that it knows to the next process. Nothing else in dartc did any of this, and only dartc run --watch uses it. The programs that the gate measures have the same code.",
   "fixes": "dartc run --watch, for which 267600 bytes were granted apart from those for the other features of 0.10.0",
   "bytes": {
-    "dartc": 267600
+    "dartc": 262000
   }
 }

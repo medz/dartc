@@ -85,6 +85,10 @@ final class _PeImage(
   late final _data = _Section('.data', .data)
     ..place('data', code.data.memoryBytes, code.data.alignment);
 
+  /// The addresses of these, in order.
+  late final _places = [for (final p in _pointers) p.section[p.part] + p.at]
+    ..sort();
+
   /// The addresses that change with the base of the image, in blocks for each
   /// page.
   late final _relocations = _Section('.reloc', .loading);
@@ -150,9 +154,7 @@ final class _PeImage(
   late final _relocationBlocks = () {
     const word = 10;
     final pages = <int, List<int>>{};
-    final places = [for (final p in _pointers) p.section[p.part] + p.at]
-      ..sort();
-    for (final at in places) {
+    for (final at in _places) {
       (pages[at & -_pageBytes] ??= []).add(word << 12 | at % _pageBytes);
     }
     final out = ByteWriter(.little);

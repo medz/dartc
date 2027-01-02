@@ -9,6 +9,10 @@ import 'fixups.dart';
 import 'layout.dart';
 import 'link_tables.dart';
 
+/// Where the signature of an image starts, which is of all before it.
+int signatureStart(MachoLayout layout, LinkTables links) =>
+    layout.linkOffset + align16(links.length);
+
 /// Places sections and resolves their references, writes the loader's
 /// commands and signs the bytes through the end of the link-edit tables.
 ByteImage writeMachoImage({
@@ -22,7 +26,7 @@ ByteImage writeMachoImage({
   required Uint8List stubs,
   required Iterable<FixedSegment> segments,
 }) {
-  final signatureOffset = layout.linkOffset + align16(links.length);
+  final signatureOffset = signatureStart(layout, links);
   final signatureBytes = codeSignatureSize(
     signatureOffset,
     identifier,

@@ -33,13 +33,11 @@ ByteImage linkLinuxCommand(
     threadBytes: hasThreadWord ? 8 : 0,
     isPlain: onLinked != null,
   );
-  if (machine == ElfMachine.x64) {
-    onLinked?.call((
-      object: image,
-      addresses: result.addresses,
-      places: result._linkedPlaces,
-    ));
-  }
+  onLinked?.call((
+    object: image,
+    addresses: result.addresses,
+    places: result._linkedPlaces,
+  ));
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();
 }
@@ -92,10 +90,10 @@ TextSection _x64Start(String main, {required bool keepsStack}) {
 }
 
 final class _Places({
-  @override required final LinkedPlace text,
-  @override required final LinkedPlace constants,
-  @override required final LinkedPlace objects,
-  @override required final LinkedPlace data,
+  required super.text,
+  required super.constants,
+  required super.objects,
+  required super.data,
 
   /// The bits that tell the program itself where addresses are, or null if the
   /// loader fills them in.
@@ -105,30 +103,16 @@ final class _Places({
   /// table for each.
   required final Int64List _filled,
   required final Int64List _entries,
-}) implements LinkedPlaces {
-  @override
-  bool setNumber(ByteData words, int address, int number) {
-    final (address: first, :offset, :bytes) = address < data.address
-        ? objects
-        : data;
-    if (address < first || address + 8 > first + bytes) return false;
-    words.setInt64(address - first + offset, number, .little);
-    return true;
-  }
-
+}) extends LinkedPlaces {
   @override
   void setAddress(ByteData words, int address, int target) {
-    if (_relative != null) {
-      final place = address < data.address ? objects : data;
-      words.setUint64(address - place.address + place.offset, target, .little);
-    } else {
-      var low = 0, high = _filled.length - 1;
-      while (low < high) {
-        final middle = (low + high) >> 1;
-        _filled[middle] < address ? low = middle + 1 : high = middle;
-      }
-      words.setUint64(_entries[low] + 16, target, .little);
-    }
+    words.setUint64(
+      _relative == null
+          ? _entries[firstFrom(_filled, address)] + 16
+          : offsetOf(address),
+      target,
+      .little,
+    );
   }
 
   @override

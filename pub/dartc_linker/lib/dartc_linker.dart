@@ -103,39 +103,15 @@ extension ImageSections on NativeObject {
         start,
         site,
       ) {
-        final Relocation(:offset, :kind, :symbol, :addend) = site;
-        final local = offset - start;
-        final base = symbolAddress(symbols, symbol);
-        final target = base + addend, at = textAddress + offset;
-        switch (kind) {
-          case .call26:
-            bindArm64Branch(words, local, target - textAddress - start, symbol);
-          case .page21:
-            final word = words.getUint32(local, .little);
-            words.setUint32(
-              local,
-              word | arm64PageField(at, target, symbol),
-              .little,
-            );
-          case .pageOffset12:
-            // The ADRP selects the page. Scaled accesses can reach beyond it.
-            final word = words.getUint32(local, .little);
-            final page = (base + text.pageAddend(offset)) & ~0xfff;
-            final scale = arm64LoadScale(word) ?? 0;
-            final low = target - page;
-            if (low < 0 || low >= 4096 << scale || low % (1 << scale) != 0) {
-              throw ImageError('Cannot encode ARM64 offset $low for $symbol.');
-            }
-            words.setUint32(
-              local,
-              (word & ~(0xfff << 10)) | (low >> scale) << 10,
-              .little,
-            );
-          case .call32 || .relative32:
-            words.setUint32(local, _signed(target - (at + 4), symbol), .little);
-          case .inImage:
-            words.setUint32(local, target, .little);
-        }
+        final Relocation(:offset, :kind) = site;
+        bindText(
+          words,
+          offset - start,
+          textAddress + offset,
+          site,
+          symbols,
+          page: kind == .pageOffset12 ? text.pageAddend(offset) : 0,
+        );
       });
 
   /// One past the last initialized byte. An in-place fixup needs a
@@ -166,22 +142,49 @@ extension ImageSections on NativeObject {
 typedef LinkedPlace = ({int address, int offset, int bytes});
 
 /// What a tool needs to change parts of an image that is linked.
-abstract interface class LinkedPlaces() {
-  LinkedPlace get text;
-  LinkedPlace get constants;
-  LinkedPlace get objects;
-  LinkedPlace get data;
-
-  /// Notes in [words], the file, which words hold addresses among the [bytes]
-  /// at [start]: those at the addresses [wanted], and none else.
-  void markAddresses(ByteData words, int start, int bytes, Set<int> wanted);
+abstract base class LinkedPlaces({
+  required final LinkedPlace text,
+  required final LinkedPlace constants,
+  required final LinkedPlace objects,
+  required final LinkedPlace data,
+}) {
+  /// Where the file has the word at [address] of an object or a variable.
+  int offsetOf(int address) {
+    final place = address < data.address ? objects : data;
+    return address - place.address + place.offset;
+  }
 
   /// Has the word at [address] hold [number], which is no address. False if it
   /// is not in the file.
-  bool setNumber(ByteData words, int address, int number);
+  bool setNumber(ByteData words, int address, int number) {
+    final (address: first, :bytes, offset: _) = address < data.address
+        ? objects
+        : data;
+    if (address < first || address + 8 > first + bytes) return false;
+    words.setInt64(offsetOf(address), number, .little);
+    return true;
+  }
 
   /// Has the word at [address], which holds one, hold [target].
   void setAddress(ByteData words, int address, int target);
+
+  /// Notes in [words], the file, which words hold addresses among the [bytes]
+  /// at [start], all of which did: those at the addresses [wanted], and none
+  /// else. Each of these has its address already.
+  void markAddresses(ByteData words, int start, int bytes, Set<int> wanted);
+
+  /// Has the system take [image], which is not the same as [linked] any more.
+  void sign(Uint8List image, Uint8List linked) {}
+}
+
+/// The place of the first of [sorted] that is not below [address].
+int firstFrom(Int64List sorted, int address) {
+  var low = 0, high = sorted.length;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    sorted[middle] < address ? low = middle + 1 : high = middle;
+  }
+  return low;
 }
 
 /// An image that was linked, and where its parts are.
@@ -195,22 +198,45 @@ typedef LinkedImage = ({
 typedef LinkedOutput = void Function(LinkedImage image);
 
 /// Writes at the place [local] of [words] what the code at the address [at] has
-/// for its reference [site], on x64.
+/// for its reference [site]. An instruction of ARM64 that gets the low bits
+/// takes the page of what is [page] bytes behind the symbol.
 void bindText(
   ByteData words,
   int local,
   int at,
   Relocation site,
-  Map<String, int> symbols,
-) {
-  final target = symbolAddress(symbols, site.symbol) + site.addend;
-  switch (site.kind) {
+  Map<String, int> symbols, {
+  int page = 0,
+}) {
+  final Relocation(:kind, :symbol, :addend) = site;
+  final base = symbolAddress(symbols, symbol), target = base + addend;
+  switch (kind) {
+    case .call26:
+      bindArm64Branch(words, local, target - at + local, symbol);
+    case .page21:
+      final word = words.getUint32(local, .little) & 0x9f00001f;
+      words.setUint32(
+        local,
+        word | arm64PageField(at, target, symbol),
+        .little,
+      );
+    case .pageOffset12:
+      // The ADRP selects the page. Scaled accesses can reach beyond it.
+      final word = words.getUint32(local, .little);
+      final scale = arm64LoadScale(word) ?? 0;
+      final low = target - ((base + page) & ~0xfff);
+      if (low < 0 || low >= 4096 << scale || low % (1 << scale) != 0) {
+        throw ImageError('Cannot encode ARM64 offset $low for $symbol.');
+      }
+      words.setUint32(
+        local,
+        (word & ~(0xfff << 10)) | (low >> scale) << 10,
+        .little,
+      );
     case .call32 || .relative32:
-      words.setUint32(local, _signed(target - (at + 4), site.symbol), .little);
+      words.setUint32(local, _signed(target - (at + 4), symbol), .little);
     case .inImage:
       words.setUint32(local, target, .little);
-    default:
-      throw ImageError('Only code for x64 can change.');
   }
 }
 
