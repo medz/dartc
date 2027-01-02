@@ -95,8 +95,6 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
           } else if (cells.containsKey(area)) {
             (flow.writes[block.id] ??= {})[(area, slot)] = value;
           }
-        case KeepAlive():
-          break;
         default:
           for (final input in op.inputs) {
             cells.remove(input);
@@ -229,7 +227,6 @@ MirFunction _forwardCells(
                   !cells.containsKey(switch (op) {
                     WriteCell(:final area) => area,
                     WriteField(:final receiver) => receiver,
-                    KeepAlive(:final value) => value,
                     _ => null,
                   }))
                 (id, op.withInputs(use)),

@@ -104,6 +104,7 @@ extension on _Builder {
     final receiver = _receiver(target);
     final kind = receiver.kind;
     if (kind is _Instances ||
+        kind is _View ||
         kind == _Value.string ||
         _isExtension(writes ?? reads) ||
         _isDynamic(source.type(target))) {

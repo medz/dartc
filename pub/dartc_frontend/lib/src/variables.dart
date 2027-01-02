@@ -38,9 +38,14 @@ extension on _Builder {
         v,
         isConstant
             ? _constant(source.constant(init)).typed(scope.resolve(v.type))
-            : _isView(v.type) && _isOnlyPlace(v)
-            ? _evaluate(init)
-            : _evaluated(init, v.type),
+            : _incoming(
+                init,
+                v.type,
+                takesViews:
+                    _isView(v.type) &&
+                    !objects.includesFinalizable(v.type) &&
+                    _isOnlyPlace(v),
+              ).checked,
       );
     }
   }

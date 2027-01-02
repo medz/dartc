@@ -28,6 +28,18 @@ final class Two extends Struct {
   external Node b;
 }
 
+final class Row extends Struct {
+  @Array(4)
+  external Array<Int32> cells;
+
+  int operator [](int i) => cells[i];
+  void operator []=(int i, int value) => cells[i] = value;
+}
+
+final class Table extends Struct {
+  external Row row;
+}
+
 extension on Node {
   int get thrice => key * 3;
   Node get me => this;
@@ -130,6 +142,20 @@ void variables(bool isB) {
   print([two.a.key, two.b.key, chosen.key, lazy.key, node.key, key, second]);
 }
 
+void checks() {
+  final table = Struct.create<Table>();
+  table.row[2] = 9;
+  table.row[2] += 1;
+  print([table.row[2], table.row.cells[2]]);
+  final dynamic text = 'no struct';
+  try {
+    final Node node = text;
+    print(node.key);
+  } on TypeError {
+    print('a type error');
+  }
+}
+
 Iterable<int> steps(Two two) sync* {
   final a = two.a;
   for (var i = 0; i < 3; i++) {
@@ -163,6 +189,7 @@ Future<void> main() async {
   copies();
   variables(false);
   variables(true);
+  checks();
   final two = Struct.create<Two>();
   print(steps(two).toList());
   print(await waits(two));
