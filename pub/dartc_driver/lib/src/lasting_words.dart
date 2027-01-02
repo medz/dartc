@@ -70,6 +70,7 @@ final class _LastingWords(final int _traced, final int _others) {
       _places.map((word, place) => MapEntry(word, 8 * place)),
       words,
       traced: _traced,
+      isPlain: true,
     );
   }
 }

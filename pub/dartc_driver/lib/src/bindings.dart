@@ -134,6 +134,10 @@ final class _Bindings(
 
   /// How many of them the collector looks at.
   required final int traced,
+
+  /// Whether the file has all of them, even if each is zero, for a
+  /// later program to change.
+  final bool isPlain = false,
 }) {
   int get length => 8 * _words.length;
 
@@ -156,15 +160,13 @@ final class _Bindings(
   // A closed command can instead write its constants once, before Dart
   // runs. Allow two instructions for the address and at most four moves
   // and one store per word. All offsets then fit an unsigned STR offset.
-  // Each isolate copies what it starts with. What [isPlain] has the words in the
-  // file even if all are zero, for a later program to change them.
+  // Each isolate copies what it starts with.
   (DataFragment?, _Bindings?) commandData(
     Target target,
     _Arguments mode,
-    IsolateLayout? isolates, {
-    bool isPlain = false,
-  }) {
-    if (isolates != null) return (template(isolates, isPlain: isPlain), null);
+    IsolateLayout? isolates,
+  ) {
+    if (isolates != null) return (template(isolates), null);
     if (_areZero && !isPlain) return (null, null);
     if (mode != .direct &&
         target.kernel == .darwin &&
@@ -180,7 +182,7 @@ final class _Bindings(
   }
 
   /// What each isolate starts with, after the numbers of [isolates].
-  DataFragment template(IsolateLayout isolates, {bool isPlain = false}) {
+  DataFragment template(IsolateLayout isolates) {
     final first = _areZero && !isPlain ? null : storage();
     final numbers = isolates.template(first?.bytes.length ?? 0);
     final start = numbers.lengthInBytes;

@@ -563,8 +563,9 @@ jobs:
         run: >-
           dart test ${{ env.SUITES }} --timeout 4x
           --file-reporter json:build/times-2.json test/assets_test.dart
-          test/command_test.dart test/debugging_info_test.dart
-          test/heapless_test.dart test/hooks_test.dart test/images_test.dart
+          test/changes_test.dart test/command_test.dart
+          test/debugging_info_test.dart test/heapless_test.dart
+          test/hooks_test.dart test/images_test.dart
           test/isolate_test.dart test/iteration_test.dart
           test/language_test.dart test/libraries_test.dart
           test/library_test.dart test/native_abi_test.dart
