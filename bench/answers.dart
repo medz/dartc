@@ -17,6 +17,7 @@ ExpectedOutput benchAnswer(String name, List<String> args) {
     'class_types' => .new('${_held()}\n'),
     'lists' => .new('${2000 * triangular(1000)}\n'),
     'kept' => .new('${300 * 1001 * triangular(40)}\n'),
+    'pointers' => .new('${4000 * _addresses(1000)}\n'),
     'record_sum' ||
     'sum' => .new('${_linear(int.parse(args.single), 4000000)}\n'),
     'record_list' => .new('${_medians()}\n'),
@@ -43,6 +44,9 @@ ExpectedOutput benchAnswer(String name, List<String> args) {
     _ => throw ArgumentError.value(name, 'unknown benchmark'),
   };
 }
+
+/// The sum of [count] addresses from 4104 on, 8 apart.
+int _addresses(int count) => 4104 * count + 8 * triangular(count - 1);
 
 /// The next number that the programs with random numbers draw after [seed].
 int _drawn(int seed) => (seed * 1103515245 + 12345) & 0x7fffffff;
