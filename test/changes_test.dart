@@ -5,12 +5,15 @@ import 'dart:io';
 
 import 'package:dartc_command/dartc_command.dart'
     show Rebuilds, writeExecutable;
+import 'package:dartc_driver/dartc_driver.dart' show AssetDemands, parseAssets;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
 
 /// Many kinds of values, and functions that tell them apart.
 const _values = r'''
+/*parts*/
+@Deprecated('old') class Old { @Deprecated('old') static const number = 1 /*number*/; }
 abstract class Shape implements Comparable<Shape> { const Shape(); num get area; Object operator +(Object o) => 'plus $o'; Object operator -() => 'minus'; Object operator [](int i) => i; void operator []=(int i, Object o) { print('$i is $o'); } bool operator >(Shape o) => area > o.area; @override int compareTo(Shape o) => area.compareTo(o.area); }
 class Square extends Shape { const Square(this.w); final int w; @override num get area => w * w; @override bool operator ==(Object o) => o is Square && o.w == w; @override int get hashCode => w; /*square*/ }
 class Circle extends Shape { const Circle(this.r); final double r; @override num get area => r * 3; }
@@ -42,6 +45,7 @@ Future<void> main() async {
   final p = ReceivePort(); p.sendPort.send([const Square(7), (1, 'm'), {'a': [1]} /*message*/]); print(await p.first);
   final d = <dynamic>[1, 'x', [2] /*dynamic*/]; for (final x in d) { print(x.toString() + '${x.hashCode is int}'); }
   for (final s in shapes) { s[1] = s > const Square(2); print([s + 1, -s, s[3]]); }
+  print(Old.number);
   /*statements*/
 }
 ''';
@@ -127,6 +131,18 @@ const _steps = <String, Map<String, String>>{
     'statements': r'''print(<NQ>[] is List<Square>); print((<NQ>[] as Object) is List<Comparable<Shape>>);''',
   },
   'all as it was': {},
+  'a constant of a class with metadata': {'number': '+ 1'},
+  'a class that is in a part then': {
+    'declarations':
+        r'''class Moved extends Circle { const Moved() : super(1); }''',
+    'values': r''', const Moved()''',
+  },
+  'that part': {
+    'parts': r'''part 'more.dart';''',
+    'part': r'''class Moved extends Circle { const Moved() : super(1); @override num get area => 77; }''',
+    'values': r''', const Moved()''',
+  },
+  'no part': {},
 };
 
 void main() {
@@ -145,7 +161,11 @@ void main() {
     }
 
     void write([Map<String, String> changes = const {}]) {
-      for (final (name, text) in [('values', _values), ('main', _main)]) {
+      for (final (name, text) in [
+        ('values', _values),
+        ('main', _main),
+        ('more', "part of 'values.dart';\n/*part*/"),
+      ]) {
         File('${made.path}/$name.dart').writeAsStringSync(
           text.replaceAllMapped(
             RegExp(r'/\*(\w+)\*/'),
@@ -161,7 +181,35 @@ void main() {
       write(changes);
       expect(await told(builds), await told(fresh()), reason: step);
       // Only what changed is made, where the system can link it alone.
-      if (target == .linuxX64) expect(builds.isAnew, isFalse, reason: step);
+      final others = step == 'that part' || step == 'no part';
+      if (target == .linuxX64) expect(builds.isAnew, others, reason: step);
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('each change leaves the program its libraries of C', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = File('${made.path}/main.dart');
+    final builds = Rebuilds(
+      main.path,
+      libraries,
+      CompileOptions(target: target),
+    );
+    for (final (i, (name, isAnew)) in [
+      ('one', true),
+      ('one', false),
+      ('two', true),
+    ].indexed) {
+      main.writeAsStringSync('''
+import 'dart:ffi';
+@Native<Int32 Function()>(assetId: 'a:b')
+external int found();
+void main(List<String> arguments) => print(arguments.isEmpty ? $i : found());
+''');
+      final demands = AssetDemands(parseAssets(['a:b=system:$name']));
+      await (await builds.build(assets: demands)).stream.drain<void>();
+      expect(demands.ids, {'a:b'});
+      if (target == .linuxX64) expect(builds.isAnew, isAnew);
+    }
+  });
 }

@@ -143,7 +143,7 @@ final class CommandBuilder(
           read,
           identifier: identifier,
           namesFunctions: namesFunctions,
-          demands: assets,
+          demands: assets ?? AssetDemands(),
         );
         isDone = true;
         return image;
@@ -176,7 +176,7 @@ final class CommandBuilder(
     MirProgram read, {
     required String identifier,
     required bool namesFunctions,
-    required AssetDemands? demands,
+    required AssetDemands demands,
   }) async {
     final facts = read.facts, root = facts.start!;
     _code._take(facts);
@@ -218,7 +218,7 @@ final class CommandBuilder(
       base?.before(id, _kept[id]);
       _kept[id] = changed.made[id]!;
     }
-    if (base != null) {
+    if (base != null && demands.hasSuppliesOf(base._demands)) {
       try {
         final bytes = base.patched(
           _kept,
@@ -230,6 +230,7 @@ final class CommandBuilder(
           _arguments,
           surroundings,
         );
+        demands.demandAllOf(base._demands);
         return .ofBytes(bytes);
       } on _NeedsLink {
         // All of it is linked below.
@@ -256,7 +257,7 @@ final class CommandBuilder(
     _Surroundings surroundings,
     _Bindings bindings,
     IsolateLayout? isolates, {
-    required AssetDemands? demands,
+    required AssetDemands demands,
     required String identifier,
     required bool namesFunctions,
   }) async {
@@ -308,6 +309,7 @@ final class CommandBuilder(
         bindings._words,
         _last.started!,
         _last.circles,
+        demands,
         _code.symbols.length,
         _code._literals.length,
         surroundings.words.places,

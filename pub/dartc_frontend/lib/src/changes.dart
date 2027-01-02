@@ -40,7 +40,10 @@ extension on LibraryMir {
     var isSeen = old.trees.keys.any((uri) => !now.containsKey(uri));
     now.forEach((uri, trees) {
       final before = old.trees[uri];
-      if (before == null || before.length != trees.length) {
+      if (before != null && before.length != trees.length) {
+        throw NeedsWhole('the parts of $uri');
+      }
+      if (before == null) {
         isSeen = true;
         touched.add(uri);
         return;

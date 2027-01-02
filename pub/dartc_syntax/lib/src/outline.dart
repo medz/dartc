@@ -30,9 +30,32 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
     }
   }
 
-  /// The declaration from the token [at] on. Gives the one behind it.
-  int member(int at, int end, String owner) {
-    final first = at;
+  /// The token behind the metadata that starts at [at].
+  int behindMetadata(int at) {
+    while (tokens.kind(at) == .at) {
+      at += 2;
+      while (tokens.kind(at) == .period) {
+        at += 2;
+      }
+      var depth = 0;
+      while (tokens.kind(at) == .less || depth > 0) {
+        if (tokens.kind(at) == .less) depth++;
+        if (tokens.kind(at) == .greater) depth--;
+        at = after(at);
+      }
+      // Behind a space, this is the type of a record.
+      if (tokens.kind(at) == .openParen &&
+          tokens.start(at) == tokens.end(at - 1)) {
+        at = after(at);
+      }
+    }
+    return at;
+  }
+
+  /// The declaration from the token [start] on. Gives the one behind it.
+  int member(int start, int end, String owner) {
+    final first = behindMetadata(start);
+    var at = first;
     String? name;
     var isClass = false, isSet = false, hasInitializers = false;
     int? body;
@@ -66,7 +89,7 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
           break scan;
         case .openBrace when isClass && owner.isEmpty:
           final close = tokens.closing(at), own = name ?? '';
-          result['$own{'] = text(tokens.start(first), tokens.start(at));
+          result['$own{'] = text(tokens.start(start), tokens.start(at));
           members(at + 1, close, own.isEmpty ? '$first' : own);
           at = close + 1;
           name = null;
@@ -102,14 +125,16 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
     }
     if (body != -1) {
       name ??= _wordBefore(tokens, source, at - 1, first) ?? '';
-      note(name, first, at, owner, body, isSet: isSet);
+      note(name, start, first, at, owner, body, isSet: isSet);
     }
     return at;
   }
 
-  /// Takes note of the declaration [name] from [first] up to the token [at].
+  /// Takes note of the declaration [name] from [start] up to the token [at]. It
+  /// has metadata before [first].
   void note(
     String name,
+    int start,
     int first,
     int at,
     String owner,
@@ -129,7 +154,7 @@ final class _Outline(final Uint8List source, final Tokens tokens) {
         ? 'c'
         : 'f';
     result['$kind $key'] =
-        '${result['$kind $key'] ?? ''}${text(tokens.start(first), end)}';
+        '${result['$kind $key'] ?? ''}${text(tokens.start(start), end)}';
   }
 }
 

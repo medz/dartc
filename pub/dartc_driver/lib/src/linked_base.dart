@@ -47,6 +47,9 @@ final class _LinkedBase(
   final Map<Declaration, int> _started,
   final Map<Declaration?, int>? _circles,
 
+  /// What its code finds of libraries of C.
+  final AssetDemands _demands,
+
   /// How many symbols and texts had names.
   final int _symbolCount,
   final int _textCount,
