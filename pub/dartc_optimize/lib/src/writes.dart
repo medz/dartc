@@ -159,7 +159,10 @@ bool _repeats(MirOp op, [CallWrites? Function(Declaration)? known]) =>
       WriteField(:final memo) => memo,
       StaticCall(:final target, :final writes) =>
         (writes ?? known?.call(target))?.repeats ?? false,
-      _ => op.effects.writes.isEmpty && op.effects.allocates.isEmpty,
+      _ =>
+        op.effects.writes.isEmpty &&
+            op.effects.allocates.isEmpty &&
+            !op.effects.collects,
     };
 
 /// The class of the object that [body] gives on every path that returns.

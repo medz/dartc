@@ -56,6 +56,9 @@ const inArena = Declaration(library: 'dartc:runtime', name: 'inArena');
 /// The bytes of an object.
 const sizeOfInstance = Declaration(library: 'dartc:runtime', name: 'size');
 
+/// Allocates a shallow copy of a heap object with the same class tag and size.
+const cloneObject = Declaration(library: 'dartc:runtime', name: 'clone');
+
 /// The address of the layouts of all classes.
 const layoutTable = Declaration(library: 'dartc:runtime', name: 'layoutTable');
 

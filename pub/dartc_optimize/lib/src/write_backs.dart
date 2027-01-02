@@ -134,7 +134,7 @@ final class _WriteBacks(final MirFunction _body) {
         writes: CallWrites(:final fields, :final reads?),
       ) =>
         among(fields, arguments) || among(reads, arguments),
-      _ => op.effects.calls,
+      _ => op.effects.calls || op.effects.reads.contains(MemoryKind.fields),
     };
   }
 

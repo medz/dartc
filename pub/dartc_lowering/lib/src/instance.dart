@@ -11,6 +11,12 @@ extension on _Lowering {
       _add,
       moves: hasHeap,
     ),
+    CloneInstance(:final receiver) => CallDirect(
+      cloneObject,
+      [receiver],
+      signature: const CallSignature(references: {0}, returnsReference: true),
+      collects: true,
+    ),
     ClassTag(:final receiver) => _readTag(id, receiver),
     ReadField(:final receiver, :final field, :final reference) => _load(
       receiver,
