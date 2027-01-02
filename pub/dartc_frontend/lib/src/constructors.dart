@@ -341,6 +341,13 @@ extension on _Builder {
     if (isPlain && _isWholePointer(type)) {
       return .of(_Pointer(type), values.values.single.word);
     }
+    if (isPlain && _isView(type)) {
+      return _view(
+        cls,
+        type,
+        (field, place) => values[field] ?? _zero(place.kind),
+      );
+    }
     // What this makes of the values is there before the object is.
     final held = [
       for (final MapEntry(key: field, value: place) in cls.fields.entries)

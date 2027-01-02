@@ -12,7 +12,9 @@ import 'package:dartc_libraries/primitives.dart' as machine;
 /// A path that has to throw is not looked at. So `a % b` and [Address.allocate]
 /// are fine, and throw as they do elsewhere.
 ///
-/// Only numbers, booleans, an [Address] and records of these can go in and out.
+/// Only numbers, booleans, an [Address], a `Pointer` and records of these can go
+/// in and out. A struct, union or array of `dart:ffi` is used where it is, as
+/// `pointer.ref.field`, and the function takes a `Pointer` to it.
 /// Functions of C have to be leaves. A method needs a type that is no class, as
 /// an extension type is.
 ///
@@ -29,6 +31,11 @@ import 'package:dartc_libraries/primitives.dart' as machine;
 ///   return sum;
 /// }
 /// ```
+///
+/// On `main` it says so of the whole program, which then has no runtime: no
+/// collector, and nothing that catches or unwinds. An error that it throws ends
+/// the process with the exit status 1 and says which function failed. Where the
+/// stack is used up, the system ends the process, and nothing says why.
 ///
 /// Another compiler than dartc checks none of this. Nor does dartc in a function
 /// that the program never uses.

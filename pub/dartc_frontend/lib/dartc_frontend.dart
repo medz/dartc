@@ -104,6 +104,7 @@ part 'src/any_record.dart';
 part 'src/boxes.dart';
 part 'src/patterns.dart';
 part 'src/pointers.dart';
+part 'src/views.dart';
 part 'src/streams.dart';
 part 'src/suspensions.dart';
 part 'src/switches.dart';

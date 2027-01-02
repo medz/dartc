@@ -55,7 +55,7 @@ extension on _Builder {
   /// can hold `nullptr`, which is then a pointer of every type again.
   _Typed _outOfAddress(_Typed value) {
     final kind = value.kind;
-    if (kind is! _Pointer) return value;
+    if (kind is! _Pointer) return _outOfView(value);
     final pointer = kind.type.element;
     _Typed of(List<DartType> types) {
       final cls = objects.at(pointer.instantiate(types));

@@ -12,6 +12,9 @@ final class _ThreadFunctions(
   /// Those that are without the heap for the whole program.
   final Set<Declaration> _heapless,
 ) {
+  /// Whether an isolate runs the rest of the program, and none all of it.
+  late final bool _hasRuntime = !_facts.heapless.containsKey(_facts.start);
+
   /// The functions that threads reach, with the place in each block from which
   /// on it does what a thread cannot do, for it is about to fail.
   final _ends = <Declaration, Map<BlockId, int>>{};
@@ -43,7 +46,7 @@ final class _ThreadFunctions(
           _tell(
             (path: [id], what: '$what when it is about to fail'),
             _facts,
-            'runs in a thread',
+            _hasRuntime ? 'runs in a thread' : 'is heapless',
           ),
     ];
     if (problems.isNotEmpty) throw CompileFailure(problems);
@@ -68,7 +71,7 @@ final class _ThreadFunctions(
     }
     final names = {
       for (final id in _ends.keys)
-        id: !_changed.contains(id) || entries.contains(id)
+        id: !_hasRuntime || !_changed.contains(id) || entries.contains(id)
             ? id
             : Declaration(library: id.library, name: '${id.name} in a thread'),
     };
@@ -240,8 +243,9 @@ final class _ThreadFunctions(
           } ??
           text;
     }
-    final out = StringBuffer('Unhandled exception in a thread:\n')
-      ..writeln(text ?? 'An error');
+    final out = StringBuffer(
+      'Unhandled exception${_hasRuntime ? ' in a thread' : ''}:\n',
+    )..writeln(text ?? 'An error');
     if (_facts.places[body.declaration] case (:final name, :final at)?) {
       final file = at.path.split(RegExp(r'[/\\]')).last;
       out.writeln('#0 $name ($file:${at.line})');

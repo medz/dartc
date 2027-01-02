@@ -3,7 +3,15 @@ part of '../dartc_frontend.dart';
 /// Translates an expression by the kind of its node. An operand gives a typed
 /// value first, then its kind selects the family that goes on.
 extension on _Builder {
-  _Typed _expression(Node node) => _building(node, () {
+  _Typed _expression(Node node) {
+    final value = _evaluate(node);
+    return _isOfViews && source.kind(node) != .thisExpression
+        ? value
+        : _outOfView(value);
+  }
+
+  /// The value of [node], which can be a view.
+  _Typed _evaluate(Node node) => _building(node, () {
     if (source.kind(node) == .cascadeTarget) return _cascaded!;
     if (_tested case final tested? when node == tested.source) {
       return tested.value;
@@ -228,7 +236,7 @@ extension on _Builder {
         source.kind(node) == .thisExpression && node != _tested?.source) {
       return _this ?? (throw const _OutsideSlice());
     }
-    return _expression(node);
+    return _evaluate(node);
   }
 
   /// Members that the libraries of the language declare are part of the
