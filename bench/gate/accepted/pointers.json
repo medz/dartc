@@ -1,0 +1,6 @@
+{
+  "why": "A pointer of dart:ffi is its address and not an object, unless something takes any object. The front end knows one more way to hold a value for that. It is part of what 0.10.0 may add, and no program that the gate measures changes.",
+  "bytes": {
+    "dartc": 4732
+  }
+}

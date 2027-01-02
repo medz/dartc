@@ -335,7 +335,12 @@ extension on _Builder {
     _Class cls,
     Map<_FieldOf, _Typed> values, [
     List<DartType>? types,
+    bool isPlain = true,
   ]) {
+    final type = withArguments(cls.type, types ?? cls.arguments);
+    if (isPlain && _isWholePointer(type)) {
+      return .of(_Pointer(type), values.values.single.word);
+    }
     // What this makes of the values is there before the object is.
     final held = [
       for (final MapEntry(key: field, value: place) in cls.fields.entries)
@@ -352,7 +357,6 @@ extension on _Builder {
         _writeWords(object, place, _zero(place.kind));
       }
     }
-    final type = withArguments(cls.type, types ?? cls.arguments);
     return _Typed(cls.kind, [object], type, type);
   }
 

@@ -40,7 +40,7 @@ final class _Target(
   /// tells it from every other object.
   bool get bindsAddress => switch (bound) {
     _Functions() => true,
-    _Instances(:final classes) => !classes.any((c) => c.element.isLanes),
+    final _Instances kind => kind.areNamed,
     _ => false,
   };
 }

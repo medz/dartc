@@ -399,6 +399,7 @@ extension on _Builder {
     if (_coreType(kind) case final core?) {
       return emit(lookup(objects.core(core)), receiver);
     }
+    if (kind is _Pointer) return emit(lookup(objects.at(kind.type)), receiver);
     if (kind is! _Instances) throw const _OutsideSlice();
     return _dispatchTo(
       [for (final c in kind.classes) lookup(c)],
@@ -480,13 +481,6 @@ extension on _Builder {
     );
   }
 
-  /// Whether [self] is `this` in code of its class.
-  bool _isThis(_Typed self) => switch (_rootOf(element).enclosingElement) {
-    ExtensionTypeElement() => false,
-    InterfaceElement() => self.kind is _Instances && _this?.word == self.word,
-    _ => false,
-  };
-
   /// The arguments of `this` as an [owner] in its own code, or null if [self]
   /// is another object or the source does not tell them.
   List<DartType>? _argumentsOfThis(_Typed self, InterfaceElement owner) {
@@ -524,6 +518,13 @@ extension on _Builder {
     bool Function()? isOwn,
   }) {
     final _Member(:routine, :field, :handler) = member;
+    if (self.kind is _Pointer) {
+      if (field != null) return _integer(self.word);
+      if (handler != null ||
+          routine.element.enclosingElement == model.objectType.element) {
+        self = _outOfAddress(self);
+      }
+    }
     if (handler != null) {
       return _forward(handler, routine, self, args, dynamicCall: dynamicCall);
     }
@@ -562,10 +563,4 @@ extension on _Builder {
     _writeField(self.word, field, value);
     return _null;
   }
-
-  /// Whether [other] is the object [self]. No other kind of value is.
-  _Typed _sameObject(_Typed self, _Typed other) =>
-      other.kind is _Instances || other.kind == _Value.managed
-      ? _boolean(_define(WordEquals(self.word, other.word)))
-      : _flag(false);
 }

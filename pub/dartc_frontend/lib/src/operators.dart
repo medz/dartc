@@ -353,6 +353,12 @@ extension on _Builder {
     if (a is _Record && b is _Record) {
       return _sameRecords(left, right, _equality);
     }
+    if (a is _Pointer && b is _Pointer) {
+      return _define(WordEquals(left.word, right.word));
+    }
+    if (a is _Pointer || b is _Pointer) {
+      return _equality(_outOfAddress(left), _outOfAddress(right), after: after);
+    }
     if (a == b && _comparesWords(a)) {
       return _define(WordEquals(left.word, right.word));
     }
@@ -426,6 +432,12 @@ extension on _Builder {
   /// Kinds whose equal values have the same word.
   bool _comparesWords(_Kind kind) =>
       kind == _Value.boolean || kind == _Value.optionalBoolean;
+
+  /// Whether [other] is the object [self]. No other kind of value is.
+  _Typed _sameObject(_Typed self, _Typed other) =>
+      other.kind is _Instances || other.kind == _Value.managed
+      ? _boolean(_define(WordEquals(self.word, other.word)))
+      : _flag(false);
 
   ValueId _nullTest(_Typed value) => _isNull(value) ?? _literal(0);
 

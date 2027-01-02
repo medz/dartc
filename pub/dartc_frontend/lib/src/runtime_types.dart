@@ -40,6 +40,7 @@ extension on _Builder {
   /// gives it if it [isShown]. Otherwise it can be one that the libraries keep
   /// to themselves.
   _Typed _runtimeType(_Typed value, {bool isShown = true}) {
+    value = _outOfAddress(value);
     final kind = value.kind, how = isShown ? 'runtimeType' : 'type';
     final type = kind is _Record
         ? sources._onlyType(kind, isShown, settled: false)

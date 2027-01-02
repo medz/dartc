@@ -24,8 +24,8 @@ void main() {
               ..add(kinds.name<A, B, C, D>)
               ..add(kinds.name<A, B, C, A>);
             casts
-              ..add(_cast<_Small, A, B, C, D>(nullptr))
-              ..add(_cast<_Large, A, B, C, D>(nullptr));
+              ..add(_cast<_Small, A, B, C, D>(.fromAddress(8)))
+              ..add(_cast<_Large, A, B, C, D>(.fromAddress(8)));
             print(_count<List<int>, A, B, C, D>([1, 2]));
             print(_count<Set<int>, A, B, C, D>({3}));
             own[0] = a;

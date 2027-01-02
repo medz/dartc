@@ -582,7 +582,7 @@ extension on _Builder {
   /// Whether one word names each object of [kind]. A number has a word in each
   /// of its boxes.
   bool _isNamed(_Kind kind) =>
-      kind is _Instances && !kind.classes.any((c) => c.element.isLanes) ||
+      kind is _Instances && kind.areNamed ||
       kind is _Functions ||
       kind == _Value.string ||
       kind == _Value.optionalString;
