@@ -219,6 +219,13 @@ enum Option(
     'Print which build hooks ran and where the program finds\n'
         'each code asset.',
   ),
+  noLibc(
+    '--no-libc',
+    _builds,
+    'Fail if the result would need the C library of a Linux\n'
+        'system, and tell what needs it. Other systems always\n'
+        'have theirs.',
+  ),
   diagnostics(
     '--diagnostics',
     _compiles,

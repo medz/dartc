@@ -151,7 +151,9 @@ final class _HubSink<T>(final StreamController<T> _controller)
 abstract base class _ControllerBase<T>()
     with _Hub<T>
     implements StreamController<T> {
-  final _done = _Future<void>();
+  /// What [done] gives, once somebody has asked. So it is of a zone that waits
+  /// for it, as the one that made this may run nothing meanwhile.
+  _Future<void>? _done;
 
   /// The stream that [addStream] adds.
   _AddedStream<T>? _added;
@@ -165,8 +167,10 @@ abstract base class _ControllerBase<T>()
   @override
   StreamSink<T> get sink => _HubSink(this);
 
+  /// A cancellation ends the events, whatever [onCancel] still does. It can wait
+  /// for this itself.
   @override
-  Future<void> get done => _done;
+  Future<void> get done => _done ??= _isAbandoned ? _nothing : _Future<void>();
 
   /// Whether nobody will ever get an event of this controller.
   bool get _isAbandoned;
@@ -194,11 +198,13 @@ abstract base class _ControllerBase<T>()
 
   @override
   Future<void> close() {
-    if (isClosed) return _done;
+    if (isClosed) return done;
     if (_added != null) _checkOpen();
     isClosed = true;
+    // The event can end this at once, and then nobody waits for listeners.
+    if (isBroadcast) _done ??= _Future<void>();
     _send(_Event(.done, null, null));
-    return _done;
+    return done;
   }
 
   @override
@@ -211,14 +217,8 @@ abstract base class _ControllerBase<T>()
   }
 
   void _finishDone() {
-    if (!_done._isSettled) _done._settle(null, later: true);
-  }
-
-  Future<void>? _runOnCancel() {
-    final callback = onCancel;
-    if (callback == null) return null;
-    final Object result = Future<void>.sync(callback);
-    return result as Future<void>;
+    final done = _done;
+    if (done != null && !done._isSettled) done._settle(null, later: true);
   }
 }
 
@@ -248,7 +248,7 @@ final class _AddedStream<T>(final _ControllerBase<T> _controller) {
   /// An error of this belongs to who cancels.
   Future<void> _cancel() {
     _controller._added = null;
-    return _finishing(_subscription.cancel(), _finish);
+    return _subscription.cancel().whenComplete(_finish);
   }
 }
 
@@ -331,14 +331,26 @@ base class _Controller<T>(
   @override
   Future<void>? _cancel(_HubSubscription<T> subscription) {
     _subscription = null;
-    final added = _added?._cancel();
-    final own = _runOnCancel();
-    final all = added == null || own == null
-        ? added ?? own
-        : added.whenComplete(() => own as FutureOr<void>);
-    if (all != null) return _finishing(all, _finishDone);
+    final added = _added?._cancel(), callback = onCancel;
+    final canceled = callback == null
+        ? added
+        : added == null
+        ? _canceledBy(callback)
+        : added.whenComplete(callback);
+    if (canceled != null) return canceled.whenComplete(_finishDone);
     _finishDone();
     return null;
+  }
+
+  /// Runs [callback], and gives the future to wait for if there is one.
+  Future<void>? _canceledBy(FutureOr<void> Function() callback) {
+    try {
+      final Object? result = callback() as Object?;
+      return result is Future<void> ? result : null;
+    } catch (error, stackTrace) {
+      return _Future<void>()
+        .._failLater(_intercept(Zone._current, error, stackTrace));
+    }
   }
 }
 

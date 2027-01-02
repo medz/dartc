@@ -15,9 +15,12 @@ extension on _Builder {
     // What stands before a selector that asks for null has it in its type.
     final type = model.promoteToNonNull(source.type(node)) as InterfaceType;
     final c = source.constructor(node, type);
-    if (_isForeign(c) && c.name == 'codeAsset') {
-      final id = source.values(node).single;
-      if (_codeAsset(type, id) case final known?) return known;
+    if (_isForeign(c) && c.enclosingElement.name == 'DynamicLibrary') {
+      if (c.isFactory) sources.foreign!.opens((source: source, node: node));
+      if (c.name == 'codeAsset') {
+        final id = source.values(node).single;
+        if (_codeAsset(type, id) case final known?) return known;
+      }
     }
     if (_isForeign(c) && c.isExternal) {
       final made = scope.resolve(type) as InterfaceType;

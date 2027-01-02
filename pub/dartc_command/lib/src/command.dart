@@ -5,7 +5,13 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:dartc/compiler.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show AssetDemands, AssetFailure, HookAssets, ProgramModules, runBuildHooks;
+    show
+        AssetDemands,
+        AssetFailure,
+        HookAssets,
+        ProgramModules,
+        SystemUse,
+        runBuildHooks;
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
@@ -160,6 +166,8 @@ Future<int> _do(
           output,
           null,
           times: times,
+          notes: errors,
+          writesJson: writesJson,
         );
         if (options.choosesOutput) output.writeln('Wrote ${options.output}.');
       }
@@ -195,6 +203,26 @@ String _dataOf(Exception failure) {
     );
   }
   return '$lines';
+}
+
+/// One line for all [uses] of the C library, at the place of the first, or for
+/// tools an object of JSON for each.
+String _noteOf(List<SystemUse> uses, {required bool asJson}) {
+  if (asJson) {
+    return [
+      for (final use in uses)
+        '{"severity":"note","path":${jsonEncode(use.path)},"line":${use.line},'
+            '"column":${use.column},"message":'
+            '${jsonEncode('${use.name} needs the C library of the system')}}',
+    ].join('\n');
+  }
+  const most = 6;
+  final names = {for (final use in uses) use.name}, first = uses.first;
+  final here = '${Directory.current.path}/', path = first.path;
+  final file = path.startsWith(here) ? path.substring(here.length) : path;
+  final more = names.length > most ? ' and ${names.length - most} more' : '';
+  return '$file:${first.line}:${first.column}: note: the program needs the C '
+      'library of the system for ${names.take(most).join(', ')}$more';
 }
 
 /// Runs the program and gives its exit code. Unless it is kept, it is built,
@@ -312,7 +340,8 @@ Future<HookAssets?> _runHooks(
 
 /// Builds the program that [options] ask for with what its [hooks] supply, and
 /// gives its path. If that is what [place] tells, the program is made in memory
-/// first. Adds to [files] those that the program was read from.
+/// first. Adds to [files] those that the program was read from, and tells in
+/// [notes] what needs the C library without naming it.
 Future<String> _writeExecutable(
   CommandOptions options,
   StandardLibraries libraries,
@@ -321,6 +350,8 @@ Future<String> _writeExecutable(
   String Function()? place, {
   List<String>? files,
   Times? times,
+  StringSink? notes,
+  bool writesJson = false,
 }) async {
   final compile = options.compile, target = compile.target.label;
   Uri whole(String path) => Uri.base.resolveUri(Uri.file(path));
@@ -362,6 +393,9 @@ Future<String> _writeExecutable(
     writeOutput(bytes, file, isExecutable: false);
   }
   times?.end('optimize and write');
+  if (demands.systemUses case final uses when uses.isNotEmpty) {
+    notes?.writeln(_noteOf(uses, asJson: writesJson));
+  }
   if (options.reportsAssets) {
     [...?hooks?.report, ...assets.report].forEach(output.writeln);
   }

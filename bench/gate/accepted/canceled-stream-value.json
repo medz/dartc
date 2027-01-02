@@ -1,0 +1,8 @@
+{
+  "why": "Canceling a stream gives the value of the future that `onCancel` returned, also while another stream is added. It was lost if that was already done.",
+  "fixes": "#1134",
+  "bytes": {
+    "dart_style": 148,
+    "dartc": 216
+  }
+}

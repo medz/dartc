@@ -252,6 +252,20 @@ void _ends() {
     ]);
   });
 
+  test('a cancellation gives what the future of onCancel does', () {
+    expect(
+      run((log) {
+        for (final result in [Future.value(1), Future(() => 2)]) {
+          final Future<Object?> canceled = StreamController<int>(
+            onCancel: () => result,
+          ).stream.listen(null).cancel();
+          canceled.then(log);
+        }
+      }),
+      [1, 2],
+    );
+  });
+
   test('a done event waits for the future of onCancel', () {
     expect(
       seen(
@@ -365,6 +379,27 @@ void _subscriptions() {
       ),
       [1, 'x'],
     );
+  });
+
+  test('an error does not come after a second cancellation', () {
+    for (final isCanceled in [false, true]) {
+      expect(
+        run((log) {
+          final controller = StreamController<int>(
+            onCancel: () => Future<void>.delayed(Duration(milliseconds: 1)),
+          );
+          final subscription = controller.stream.listen(
+            log,
+            onError: log,
+            cancelOnError: true,
+          );
+          controller.addError('x');
+          if (!isCanceled) return;
+          Timer.run(() => subscription.cancel().then((_) => log('canceled')));
+        }),
+        [isCanceled ? 'canceled' : 'x'],
+      );
+    }
   });
 
   test('asFuture ends with the done event or an error', () {

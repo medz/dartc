@@ -47,6 +47,7 @@ final class Watch(
       compile.target.label,
       compile.enableAsserts,
       compile.symbols,
+      compile.libc,
       for (final MapEntry(:key, :value) in compile.define.entries) ...[
         key,
         value,

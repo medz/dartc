@@ -279,13 +279,13 @@ extension on _Builder {
 
   /// Whether a function of the static type [type] takes [args]. The receiver
   /// that a function comes from can have narrower type arguments than its own
-  /// static type says.
+  /// static type says. Only what stands for a type parameter of the function
+  /// itself is given by the call.
   bool _takes(DartType? type, List<_Argument> args) {
     if (type is! FunctionType) return true;
     final parameters = _parametersFor(args, type.formalParameters);
     return args.indexed.every((a) {
       final own = parameters[a.$1]!.type;
-      // The call gives those of the function itself.
       return own is TypeParameterType &&
               type.typeParameters.contains(own.element) ||
           _proves(a.$2.value, own);

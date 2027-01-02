@@ -19,6 +19,12 @@ final class _Codegen(
   /// The libraries of the program, which come with the code of the runtime.
   late StandardLibraries libraries;
 
+  /// The file that was asked to be compiled.
+  late final String source;
+
+  /// Whether the result may need the C library of Linux.
+  var usesCLibrary = true;
+
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;

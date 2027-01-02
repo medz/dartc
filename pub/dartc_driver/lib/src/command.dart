@@ -44,20 +44,15 @@ extension on _Codegen {
       ? maxUtf8Argument(bodies, consoleLine, 0)
       : null;
 
-  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
-      _callbackThreadOf(
-        entersC: bodies.any(_entersC) || (_foreignCode?.needsSystem ?? false),
-      );
-
-  CallbackThread _callbackThreadOf({required bool entersC}) =>
+  /// A C library starts the program if it is there, and has to know its threads.
+  CallbackThread _callbackThread({required bool hasCLibrary}) =>
       switch (target.kernel) {
         .darwin => .darwin,
         .windows => .windows,
-        .linux => entersC ? .linuxHost : .linuxKernel,
+        .linux => hasCLibrary ? .linuxHost : .linuxKernel,
       };
 
-  /// Whether [body] looks up a function of C, so that the C library starts the
-  /// program and has to know its threads.
+  /// Whether [body] looks up a function that the C library of Linux can have.
   bool _entersC(MirFunction body) =>
       body.callees.any((id) => id == openLibrary || _assets.owns(id));
 
@@ -116,7 +111,13 @@ extension on _Codegen {
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);
-    final thread = _callbackThread(bodies.values);
+    final thread = _callbackThread(
+      hasCLibrary: _needsCLibrary(
+        {for (final body in bodies.values) ...body.callees},
+        demands,
+        isCommand: true,
+      ),
+    );
     final threadWord = _threadWord(bodies.values);
     final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
     final lineBytes = _lineBytes(bodies.values);

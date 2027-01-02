@@ -8,6 +8,8 @@ void main() {
   group('zones', _zones);
   group('callbacks', _callbacks);
   group('specifications', _specifications);
+  group('streams', _streams);
+  group('cancellations', _cancellations);
 }
 
 void _zones() {
@@ -236,3 +238,126 @@ final class _Foreign(final Future<void> _future) implements Future<void> {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// A zone can hold its microtasks back, as the clock of a test does. That must
+/// not hold up who waits in another zone.
+void _streams() {
+  final controllers = {
+    'a stream': StreamController<int>.new,
+    'a broadcast stream': StreamController<int>.broadcast,
+  };
+  for (final MapEntry(key: name, value: make) in controllers.entries) {
+    test('$name ends for the zone that waits', () {
+      expect(
+        run((log) {
+          final zone = _holding([]);
+          final closed = zone.run(make)..stream.listen(log);
+          closed.close().then((_) => log('closed'));
+          final canceled = zone.run(make)..stream.listen(null).cancel();
+          canceled.close().then((_) => log('canceled'));
+        }),
+        unorderedEquals(['closed', 'canceled']),
+      );
+    });
+
+    test('the zone that sends an event of $name decides when it comes', () {
+      expect(
+        run((log) {
+          final held = <void Function()>[], zone = _holding(held);
+          final there = zone.run(() => make()..stream.listen(log));
+          there.add(1);
+          final here = make()..stream.listen(log);
+          zone.run(() => here.add(2));
+          Timer.run(() {
+            log('held ${held.length}');
+            held.single();
+          });
+        }),
+        [1, 'held 1', 2],
+      );
+    });
+  }
+
+  test('an event leaves its zone although the handler of errors throws', () {
+    final held = <void Function()>[];
+    final zone = _holding(
+      held,
+      handleUncaughtError: (_, _, _, error, _) => throw 'of $error',
+    );
+    zone.run(() => Stream.value(1).listen((_) => throw 'a listener'));
+    expect(held.single, throwsA('of a listener'));
+    expect(Zone.current, same(Zone.root));
+  });
+}
+
+void _cancellations() {
+  test('no zone holds up a cancellation with nothing to wait for', () {
+    expect(
+      run((log) {
+        _holding([]).run(() {
+          for (final stream in [
+            StreamController<int>().stream,
+            (StreamController<int>()..onCancel = () {}).stream,
+            Stream.value(1).map((value) => value),
+          ]) {
+            stream.listen(null).cancel().then((_) => log('canceled'));
+          }
+          StreamIterator(Stream.value(1)).cancel().then((_) => log('canceled'));
+        });
+      }),
+      ['canceled', 'canceled', 'canceled', 'canceled'],
+    );
+  });
+
+  test('no zone holds up who asks later whether a canceled stream ended', () {
+    expect(
+      run((log) {
+        final controller = _holding([])
+            .run(() => StreamController<int>()..stream.listen(null).cancel());
+        controller.done.then((_) => log('done'));
+      }),
+      ['done'],
+    );
+  });
+
+  test('a closed broadcast without listeners is done in its zone', () {
+    final held = <void Function()>[], events = <String>[];
+    _holding(held).run(() {
+      final controller = StreamController<int>.broadcast();
+      controller.close().then((_) => events.add('closed'));
+      controller.done.then((_) => events.add('done'));
+    });
+    while (held.isNotEmpty) {
+      held.removeAt(0)();
+    }
+    expect(events, ['closed', 'done']);
+  });
+
+  test('a stream can be closed while it is canceled', () {
+    expect(
+      run((log) {
+        final direct = StreamController<int>();
+        direct.onCancel = () => direct.close();
+        direct.stream.listen(null).cancel().then((_) => log('direct'));
+        final late = StreamController<int>();
+        late.onCancel = () async {
+          await Future<void>.delayed(Duration.zero);
+          await late.close();
+        };
+        late.stream.listen(null).cancel().then((_) => log('late'));
+      }),
+      ['direct', 'late'],
+    );
+  });
+}
+
+/// A zone whose microtasks go to [held] and wait there.
+Zone _holding(
+  List<void Function()> held, {
+  HandleUncaughtErrorHandler? handleUncaughtError,
+}) => Zone.current.fork(
+  specification: ZoneSpecification(
+    scheduleMicrotask: (_, _, _, callback) => held.add(callback),
+    handleUncaughtError: handleUncaughtError,
+  ),
+);

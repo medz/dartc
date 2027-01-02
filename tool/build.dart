@@ -19,8 +19,9 @@ at output (build/dartc, or build/dartc.exe on Windows). Without one, the
 official dart on the path runs the compiler of the checkout, whose packages must
 already be resolved.
 
-With --for-tests, dartc checks its assertions and answers the tests of the
-checkout, which start what DARTC names.
+With --for-tests, dartc checks its assertions, answers the tests of the
+checkout, which start what DARTC names, and has the libraries that no release
+has yet.
 
 With --stress, what dartc builds collects garbage all the time and leaves nothing
 that looks like an object behind. That is a test of the collector, and slow. With
@@ -91,6 +92,7 @@ Future<void> main(List<String> arguments) async {
   File(output).parent.createSync(recursive: true);
   final libraries = await _packedLibraries(
     testedChunks: int.parse(stresses.firstOrNull ?? '0'),
+    forTests: forTests,
   );
   final command = _writeCommandEntry(libraries, forTests: forTests);
   stdout.writeln('Compiler entry ${command.path}');
@@ -130,13 +132,16 @@ void _enter(String path) {
 
 /// The declaration of the libraries and the code of the runtime in the compiler.
 /// Programs that test the collector have so many [testedChunks].
-Future<String> _packedLibraries({required int testedChunks}) async {
+Future<String> _packedLibraries({
+  required int testedChunks,
+  required bool forTests,
+}) async {
   final checkout = Directory.current.uri;
   final runtime = await packRuntime(
     StandardLibraries.read(checkout),
     testedChunks: testedChunks,
   );
-  final packed = packLibraries(checkout, runtime);
+  final packed = packLibraries(checkout, runtime, forTests: forTests);
   return 'final _libraries = unpackLibraries(${_literal(packed)});';
 }
 

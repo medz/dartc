@@ -33,6 +33,9 @@ abstract interface class ForeignTypes() {
   void checkName(String name, Site at);
   Declaration codeAsset(String? id);
 
+  /// Learns that the program opens a library [at] this place.
+  void opens(Site at);
+
   /// What finds the symbol that the annotation of [target] names, and where
   /// its address stays.
   ({Declaration resolver, String slot})? symbol(Element target, Site at);

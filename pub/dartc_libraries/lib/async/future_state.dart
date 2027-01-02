@@ -18,6 +18,9 @@ const _hasError = 5;
 /// only until its next turn. Whoever made the body go on sees this at once.
 const _resting = -1;
 
+/// For who has nothing to wait for. No zone can hold that up.
+final _nothing = _Future<void>.ended();
+
 /// The state of a future and those who wait for it.
 ///
 /// As a task it tells its listeners the result.
@@ -30,6 +33,9 @@ final class _Future<T> extends Task implements Future<T> {
     : _zone = Zone._current,
       _value = value,
       _state = _hasValue;
+
+  /// As [_nothing].
+  new ended() : _zone = Zone.root, _state = _hasValue;
 
   final Zone _zone;
   var _state = _pending;

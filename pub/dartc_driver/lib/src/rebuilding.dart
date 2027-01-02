@@ -211,7 +211,7 @@ final class CommandBuilder(
       changed = _Changed(_plan, read, functions, _kept, heapless, _last)
         ..find();
       _mark('  frames');
-      surroundings = _around(facts, functions, changed);
+      surroundings = _around(facts, functions, changed, demands);
       _mark('  around');
       if (_kept.isEmpty || surroundings == _surroundings) break;
       // Everything was made for others.
@@ -389,6 +389,7 @@ final class CommandBuilder(
     ProgramFacts facts,
     Map<Declaration, BuiltFunction> functions,
     _Changed changed,
+    AssetDemands? demands,
   ) {
     final last = _surroundings;
     if (_base != null &&
@@ -398,26 +399,28 @@ final class CommandBuilder(
         changed.made.values.every(
           (own) =>
               last.words.has(own.words) &&
-              (!own.entersC || last.thread == .linuxHost) &&
+              (!own.entersC || last.thread != .linuxKernel) &&
               (last.threadWord != null ||
                   !own.callees.contains(setThreadValue)) &&
               (last.callsBack || !own.callees.contains(checkCallbackThread)),
         )) {
       return last;
     }
-    final words = <BindingWord>{};
-    var entersC = false, setsThread = false, checksThread = false;
+    final words = <BindingWord>{}, called = <Declaration>{};
+    var setsThread = false, checksThread = false;
     for (final id in functions.keys) {
       final own = (changed.made[id] ?? _kept[id])!;
       words.addAll(own.words);
-      entersC |= own.entersC;
+      if (own.entersC) called.addAll(own.callees);
       if (own.callees.isEmpty) continue;
       setsThread |= own.callees.contains(setThreadValue);
       checksThread |= own.callees.contains(checkCallbackThread);
     }
     final places = _surroundings?.words;
     return (
-      thread: _code._callbackThreadOf(entersC: entersC),
+      thread: _code._callbackThread(
+        hasCLibrary: _code._needsCLibrary(called, demands, isCommand: true),
+      ),
       threadWord: _code._threadWordOf(setsThread: setsThread),
       callsBack: facts.servesHandles || checksThread,
       isolates: facts.startsIsolates,

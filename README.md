@@ -397,70 +397,6 @@ it is done. `exit` of `dart:io` and an uncaught error still end the process.
 
 </details>
 
-<details>
-<summary><strong>Memory outside of the heap · An experiment</strong></summary>
-
-`package:dartc/memory.dart` reads and writes memory that no collector looks
-after. A later version may change it. Isolates can work on the same memory:
-
-```dart
-import 'dart:isolate';
-import 'package:dartc/memory.dart';
-
-Future<void> main() async {
-  final count = Address.allocate(8)..int64 = 0;
-  final at = count.value;
-  await [
-    for (var i = 0; i < 4; i++)
-      Isolate.run(() => Address(at).fetchAddInt64(1)),
-  ].wait;
-  print(count.int64); // 4
-  count.free();
-}
-```
-
-An `Arena` is for many small pieces that are done with together. It gives each
-with `allocate`, and takes all of them back with `close`.
-
-`@heapless` before a function says that it gets by with such memory and with
-numbers. dartc then refuses to compile it where it, or anything that it calls,
-makes or uses an object.
-
-`package:dartc/thread.dart` has threads that work on such memory. `Thread.start`
-runs a function with a number in one, and `join` waits for it. A thread belongs to
-no isolate, so its function keeps to what `@heapless` allows, and an error in it
-ends the process:
-
-```dart
-import 'package:dartc/memory.dart';
-import 'package:dartc/thread.dart';
-
-void square(int at) {
-  Address(at).int64 *= Address(at).int64;
-}
-
-void main() {
-  final number = Address.allocate(8)..int64 = 12;
-  Thread.start(square, number.value).join();
-  print(number.int64); // 144
-  number.free();
-}
-```
-
-The library also lets threads and isolates sleep until another one has changed such
-memory: `waitInt64` and `wake` for a word, and a `Mutex` in one. A sleeping isolate
-takes no messages. In a library, that needs `--isolate-per-thread` if a later call
-is to wake it.
-
-Nothing is checked, as for a pointer of C: a wrong address can end the process or
-change other values. Like `package:dartc/ffi.dart`, it is a library that dartc
-brings itself, `dartc:memory`. With the official `dart`, it works through
-`dart:ffi`, except for the four operations that threads can use on one word at
-the same time. `bool.fromEnvironment('dartc.library.memory')` tells whether those
-are there.
-
-</details>
-
 ## 🧩 Fit your build
 
 An executable is ready to run. Libraries let you bring compiled Dart functions into another application.
@@ -512,10 +448,14 @@ A build records which packages of others it found no errors in, and later builds
 | iOS Simulator 14 or later, objects and static libraries | ARM64 | `ios-simulator-arm64` |
 | Android 11 (API 30) or later, libraries | ARM64 (`arm64-v8a`) | `android-arm64` |
 | Android 11 (API 30) or later, libraries | x86-64 (`x86_64`) | `android-x64` |
-| Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
-| Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
+| Linux | ARM64 | `linux-arm64` |
+| Linux | x86-64 | `linux-x64` |
 | Windows 11 or later | ARM64 | `windows-arm64` |
 | Windows 11, Windows Server 2022 or later | x86-64 | `windows-x64` |
+
+A program for Linux calls the kernel itself and needs no file of the system, so
+it also runs where there is no C library, such as in an empty container. Only
+[what asks for the C library](#the-c-library-of-linux) needs glibc, 2.34 or later.
 
 The code for `ios-arm64` and `android-arm64` is linked into apps in our checks
 but has not been verified on physical devices. The iOS Simulator and an x86-64
@@ -659,8 +599,9 @@ command line has one.
 | `--asset <id>=<supply>` | Supply a dynamic library file, a [static library or object](#static-libraries-of-c) that becomes part of the program, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places or links the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
+| `--no-libc` | Fail if the result would need [the C library of Linux](#the-c-library-of-linux), and tell what needs it. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
-| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column`, `message`, the `text` of the line and the `length` of the part that is wrong. An error without a place has only `message`. |
+| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column`, `message`, the `text` of the line and the `length` of the part that is wrong. An error without a place has only `message`. A note, which does not stop the build, has a `severity` of `note`. |
 | `--timings` | Print how long each part of the build took. |
 
 ### Packages at run time
@@ -740,7 +681,8 @@ of macOS or Linux, so a name that it lacks as well stops the program at its star
 Two assets can define the same name, and each uses its own. On Linux, compile
 code with `-fPIC` or `-fPIE`, one of which is the default of most compilers.
 Code for ARM64 from GCC that uses atomic operations needs `-mno-outline-atomics`.
-On Linux the program needs the glibc of the system once the code of C calls it.
+On Linux the program needs [the glibc of the system](#the-c-library-of-linux) once
+the code of C calls it.
 
 For Windows, dartc knows the functions of its C library, `ucrtbase.dll`, and the most
 used ones of other DLLs. Any other name is an error of the build. If a DLL has it,
@@ -755,6 +697,26 @@ The build refuses what would not work: functions that run by themselves before
 `main`, which libraries of C++ and Objective-C have, thread-local variables,
 `atexit`, and a library that defines `malloc` or `free`. For those, supply a dynamic
 library. So do for `DynamicLibrary.codeAsset`, which needs a file to open.
+
+### The C library of Linux
+
+A program for Linux has no C library unless something in it asks for one: an
+`@Native` function that no asset supplies, `DynamicLibrary`, a dynamic library,
+or a static one that calls it. If the source does not name a library, `dartc build`
+tells which functions those are:
+
+```text
+bin/app.dart:4:14: note: the program needs the C library of the system for getpid
+```
+
+With `--no-libc` all of them are errors, and so is a library that would
+need it. In the Dart API, use `CompileOptions(libc: false)`. Other systems
+always have a C library, so this changes nothing for them.
+
+`malloc`, `calloc` and `free` alone do not count, so the allocators of
+`package:ffi` need none. In such a program they are those of dartc. Where
+anything else brings the C library, all three are from there, as either side can
+free what the other one allocated. In a library they always are, for the same reason.
 
 ### Native parallelism
 

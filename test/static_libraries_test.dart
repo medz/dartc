@@ -78,11 +78,14 @@ void main() => print([${ids.map((id) => '$id()').join(', ')}]);
         final built = await buildWith('test/static/program.dart', {
           'library': library,
         });
-        expect(built, (
-          code: 0,
-          output: 'library: linked into the program, from $library\n',
-          errors: '',
-        ));
+        expect(
+          (built.code, built.output),
+          (0, 'library: linked into the program, from $library\n'),
+        );
+        expect(
+          built.errors,
+          target.system == .linux ? startsWith('$library:1:1: note: ') : '',
+        );
         [library, ...objects].map(File.new).forEach((f) => f.deleteSync());
         final run = await runTestProgram('${work.path}/program');
         expect(run, (

@@ -54,7 +54,13 @@ import 'src/output.dart';
 import 'src/symbolize.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
-    show AssetDemands, AssetFailure, CodeSupply, LibraryFile, parseAssets;
+    show
+        AssetDemands,
+        AssetFailure,
+        CodeSupply,
+        LibraryFile,
+        SystemUse,
+        parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show HookAssets, runBuildHooks;
 
 export 'src/output.dart'
@@ -68,6 +74,7 @@ part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
 part 'src/own_services.dart';
+part 'src/system_uses.dart';
 part 'src/bindings.dart';
 part 'src/call_lines.dart';
 part 'src/command.dart';
@@ -141,10 +148,14 @@ final class ObjectPlan({
 
   /// Whether a command loads what it imports deferred from files.
   final bool splits = false,
+
+  /// Whether the result may need the C library of Linux.
+  bool usesCLibrary = true,
 }) {
   final _functions = <Declaration, MirFunction>{};
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies)
-    ..linesRoot = linesRoot;
+    ..linesRoot = linesRoot
+    ..usesCLibrary = usesCLibrary;
   late ProgramFacts _front;
 
   /// The functions of a command until [command] opens them.
@@ -245,6 +256,7 @@ final class ObjectPlan({
     Numbering? numbering,
   }) async {
     _code.libraries = program.standard;
+    _code.source = program.paths.first;
     _code._foreignCode = _ForeignCode.of(assets, target);
     final foreign = _ForeignTypes(
       target,
@@ -318,6 +330,7 @@ final class ObjectPlan({
   /// Throws [Refusal] at an export that is not supported yet.
   Future<String> readLibrary(Program program) async {
     _code.libraries = program.standard;
+    _code.source = program.paths.first;
     final foreign = _ForeignTypes(target, _code._assets, program);
     final (:entries, :header, :read) = readShared(program.tables, (model) {
       final (:entries, :header) = _readCInterface(
@@ -390,6 +403,11 @@ final class ObjectPlan({
       roots,
       bodies,
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
+    );
+    _code._needsCLibrary(
+      {for (final body in bodies.values) ...body.callees},
+      null,
+      isCommand: false,
     );
     final heap = _code._heapLayouts(bodies.values);
     if (heap.isNotEmpty) _code._nativeExits(bodies);
