@@ -515,7 +515,8 @@ external int featureLock();
 external int programId();
 
 /// Enters the kernel on Linux with the number and arguments of a system call.
-/// The result is negative for an error, whose code it negates.
+/// The result is negative for an error, whose code it negates. An argument that
+/// is a pointer goes in as its address.
 external int systemCall(
   int number, [
   int a = 0,

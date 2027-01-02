@@ -60,6 +60,7 @@ extension on _Builder {
   /// constructor that a class has if it declares none.
   _Typed _functionValue(Node node, Node? target, Element? e) {
     _checkLoaded(target);
+    if (e != null) sources._checkKernel(e);
     final function = switch (e) {
       LocalFunctionElement() => _locals[e] ?? (throw const _OutsideSlice()),
       final ExecutableElement function

@@ -187,6 +187,9 @@ extension on Kind {
 }
 
 String _use(ExecutableElement element, String how) {
+  if (_entersLinux(element)) {
+    return '${element.name}, which only a program for Linux can call';
+  }
   if (element.library.isInSdk || element.isExternal) {
     return '$how ${_memberName(element)}';
   }

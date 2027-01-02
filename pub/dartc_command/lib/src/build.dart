@@ -47,7 +47,7 @@ Future<CommandImage> buildExecutable(
       path,
       libraries,
       packages: packages,
-      declared: options.define,
+      declared: _declared(options),
       tracesLines: tracesErrors,
       earlier: earlier,
     );
@@ -124,7 +124,7 @@ final class Rebuilds(
         path,
         _libraries,
         packages: _packages,
-        declared: _options.define,
+        declared: _declared(_options),
         tracesLines: true,
         earlier: _earlier,
       );
@@ -206,7 +206,7 @@ Future<(ObjectPlan, String header)> _readLibrary(
   required bool collectsAlways,
 }) async {
   // The threads of C share what a library has, so it starts no isolates.
-  final declared = {'dartc.isolates': 'false', ...options.define};
+  final declared = {'dartc.isolates': 'false', ..._declared(options)};
   final program = Program.load(path, libraries, declared: declared);
   times?.end('read and check');
   final plan = _plan(options, isLibrary: true, collectsAlways: collectsAlways),
@@ -214,6 +214,13 @@ Future<(ObjectPlan, String header)> _readLibrary(
   times?.end('translate');
   return (plan, header);
 }
+
+/// What the program is told of its environment. The libraries import what
+/// differs between processors by it.
+Map<String, String> _declared(CompileOptions options) => {
+  ...options.define,
+  if (options.target.architecture == .arm64) 'dartc.arm64': 'true',
+};
 
 ObjectPlan _plan(
   CompileOptions options, {

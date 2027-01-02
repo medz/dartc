@@ -489,6 +489,7 @@ extension on _Builder {
   /// [An external function that has no body](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2818-L2823)
   /// throws. Only the libraries and C can give one.
   void _connect(ExecutableElement target) {
+    sources._checkKernel(target);
     if (!_isExternal(target) || _isPrimitive(target) || _isNative(target)) {
       return;
     }

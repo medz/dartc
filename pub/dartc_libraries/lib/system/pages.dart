@@ -7,6 +7,7 @@ import 'dart:ffi';
 
 import 'package:dartc_libraries/dartc/memory.dart' show stack;
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/system/linux_calls.dart';
 
 /// What every address and length is a multiple of. A kernel for ARM64 can have
 /// pages of 4, 16 or 64 KiB, and this fits all of them.
@@ -42,7 +43,7 @@ int protectPages(int at, int bytes, int access) {
   if (isWindows) return _protectOnWindows(at, bytes, access);
   return isDarwin
       ? _checked(_mprotect(at, bytes, access))
-      : systemCall(isArm64 ? 226 : 10, at, bytes, access);
+      : systemCall(Sys.mprotect, at, bytes, access);
 }
 
 /// Has the pages take no memory. They hold zeros again, with [access].
@@ -59,7 +60,7 @@ int discardPages(int at, int bytes, int access) {
     return mapped < 0 ? mapped : 0;
   }
   const notNeeded = 4;
-  final advised = systemCall(isArm64 ? 233 : 28, at, bytes, notNeeded);
+  final advised = systemCall(Sys.madvise, at, bytes, notNeeded);
   return advised < 0 ? advised : protectPages(at, bytes, access);
 }
 
@@ -68,7 +69,7 @@ int unmapPages(int at, int bytes) => isWindows
     ? _outcome(_free(at, 0, _release))
     : isDarwin
     ? _checked(_munmap(at, bytes))
-    : systemCall(isArm64 ? 215 : 11, at, bytes);
+    : systemCall(Sys.munmap, at, bytes);
 
 const _lowestError = -4095;
 
@@ -78,7 +79,7 @@ int get _anonymous => isDarwin ? 0x1000 : 0x20;
 
 int _map(int at, int bytes, int access, int flags) => isDarwin
     ? _checked(_mmap(at, bytes, access, flags, -1, 0))
-    : systemCall(isArm64 ? 222 : 9, at, bytes, access, flags, -1, 0);
+    : systemCall(Sys.mmap, at, bytes, access, flags, -1, 0);
 
 /// The outcome of a function of macOS that gave [result].
 int _checked(int result) => result == -1 ? -loadInt32(_errorPlace()) : result;

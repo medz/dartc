@@ -76,6 +76,22 @@ bool _isOfMemory(Element element) => '${element.library.uri}' == _memoryLibrary;
 bool _isOfThreads(Element element) =>
     '${element.library.uri}' == 'dartc:thread';
 
+/// Whether [element] makes a system call for `dartc:linux`. The numbers there
+/// are for every program.
+bool _entersLinux(Element element) =>
+    element is! PropertyAccessorElement &&
+    ('${element.library.uri}' == 'dartc:linux' ||
+        _isPrimitive(element) && element.name == 'systemCall');
+
+extension on LibraryMir {
+  /// Refuses to use [element] if only the kernel of another system has it.
+  void _checkKernel(Element element) {
+    if ((machine.isDarwin || machine.isWindows) && _entersLinux(element)) {
+      throw const _OutsideSlice();
+    }
+  }
+}
+
 extension on _Builder {
   /// A call of [target], which starts a thread. No isolate knows that, so the
   /// function that it runs has to be known here.
