@@ -53,7 +53,7 @@ extension on _Builder {
     final kind = source.kind(node);
     switch (kind) {
       case .parenthesized:
-        return _expression(left);
+        return _evaluate(left);
       case .constant:
         return _constant(source.constant(left));
       case .list:

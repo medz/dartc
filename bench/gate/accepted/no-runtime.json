@@ -1,7 +1,7 @@
 {
   "why": "A struct, union or array of dart:ffi is the words of its object where a part of it is used at once, which is one more way to hold a value. And a program whose main is heapless has no runtime. No program that the gate measures changes.",
-  "fixes": "structs without the heap and programs without the runtime, 4700 bytes of the 30000 granted for the low-level libraries",
+  "fixes": "structs without the heap and programs without the runtime, 5100 bytes of the 30000 granted for the low-level libraries",
   "bytes": {
-    "dartc": 4700
+    "dartc": 5100
   }
 }

@@ -209,7 +209,7 @@ int sum(Pointer<Node> first) {
   var total = 0;
   for (var node = first; node != nullptr; node = node.ref.next) {
     final inner = node.ref.inner;
-    total += node.ref.key + inner.second;
+    total += (node.ref).key + inner.second;
   }
   return total;
 }
