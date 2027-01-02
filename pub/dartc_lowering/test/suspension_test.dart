@@ -109,6 +109,97 @@ void main() {
     expect(_all<WriteField>(maker), hasLength(2));
     expect(references, isEmpty);
   });
+
+  test(
+    'non-reference passed value is excluded from signature and layout',
+    _rawPassedValue,
+  );
+  test('per-body passedIsReference override updates signature', _rawOverride);
+}
+
+void _rawPassedValue() {
+  final layouts = <int, InstanceEdges>{};
+  final maker = MirFunction(_maker, [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [
+        (_v(9), Activate(_body, [_v(0)], _tag)),
+      ],
+      Return(_v(9)),
+    ),
+  ], signature: const CallSignature(references: {0}, returnsReference: true));
+  final suspensions = Suspensions(
+    [maker],
+    layouts,
+    keepsLines: false,
+    passedIsReference: false,
+  );
+  final rawBody = MirFunction(_body, [
+    BasicBlock(
+      _b(0),
+      [_v(0), _v(1)],
+      [
+        (_v(2), ReadField(_v(0), 0, reference: false)),
+        (_v(3), Suspend(_v(2))),
+        (_v(4), Suspend(_v(3))),
+        (_v(5), IntAdd(_v(3), _v(4))),
+        (_v(6), WriteField(_v(0), 0, _v(5), reference: false)),
+      ],
+      Return(_v(5)),
+    ),
+  ], signature: const CallSignature(references: {0}));
+
+  final resumed = suspensions.split(rawBody);
+  final expanded = suspensions.expand(maker);
+
+  expect(resumed.signature.references, {0});
+  expect(resumed.signature.returnsReference, isFalse);
+
+  final info = suspensions.activationOf(_body)!;
+  expect(info.target, _body);
+  expect(info.classTag, _tag);
+  expect(info.passedIsReference, isFalse);
+  expect(info.fields, _all<NewInstance>(expanded).single.fields);
+  expect(info.edges.strong, layouts[_tag]!.strong);
+  expect(info.layout.fields, info.fields);
+  expect(info.layout.references, info.edges.strong);
+  expect(suspensions.tagOf(_body), _tag);
+  expect(suspensions.activations, contains(_body));
+
+  // Only the reference argument _v(0) is traced; saved _v(3) must not be.
+  expect(layouts[_tag]!.strong, hasLength(1));
+  expect(_all<WriteField>(resumed).where((op) => op.reference), isEmpty);
+}
+
+void _rawOverride() {
+  final layouts = <int, InstanceEdges>{};
+  final maker = MirFunction(_maker, [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [
+        (_v(9), Activate(_body, [_v(0)], _tag)),
+      ],
+      Return(_v(9)),
+    ),
+  ], signature: const CallSignature(returnsReference: true));
+  final suspensions = Suspensions([maker], layouts, keepsLines: false);
+  final resumed = suspensions.split(
+    MirFunction(_body, [
+      BasicBlock(
+        _b(0),
+        [_v(0), _v(1)],
+        [(_v(2), Suspend(_v(0))), (_v(3), IntAdd(_v(0), _v(2)))],
+        Return(_v(3)),
+      ),
+    ]),
+    passedIsReference: false,
+  );
+  expect(resumed.signature.references, {0});
+  final info = suspensions.activationOf(_body)!;
+  expect(info.passedIsReference, isFalse);
+  expect(info.edges.strong, isEmpty);
 }
 
 void _oneResumer() {
