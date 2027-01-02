@@ -3,7 +3,7 @@ part of 'ffi.dart';
 Pointer<Never> get nullptr => ._(0);
 
 /// An address of memory that no object of the program owns.
-final class Pointer<T extends NativeType>._(final int address)
+final class Pointer<T extends NativeType>._(@override final int address)
     implements SizedNativeType, ForeignAddress {
   factory fromAddress(int ptr) => ._(ptr);
 

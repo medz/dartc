@@ -44,14 +44,12 @@ bool _isLeaf(DartType type) =>
         type.typeArguments.every(_isLeaf);
 
 extension on _Builder {
-  /// The address in [value], which can be an object. Every class of pointers
-  /// keeps it in the same field. Code for another object can get here, but that
-  /// object never does.
-  ValueId _addressIn(_Typed value, InterfaceType type) {
-    if (value.kind is _Pointer) return value.word;
-    final cls = objects.at(type);
-    return _readField(_as(value, cls.kind).word, cls.fields.values.single).word;
-  }
+  /// The address in [value], which can be an object. There is none in a record
+  /// that is null. Code for another object can get here, but that object never
+  /// does.
+  ValueId _addressIn(_Typed value) => value.kind is _Pointer
+      ? value.word
+      : _callOwn('_addressIn', const [], [value]).word;
 
   /// [value] with an object in place of an address. A variable of any pointer
   /// can hold `nullptr`, which is then a pointer of every type again.

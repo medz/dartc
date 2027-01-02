@@ -97,6 +97,31 @@ void places() {
   }
 }
 
+/// What a value of its own type has to do with the types that others have.
+String about<T, K>(T value) => switch (value) {
+  Map<K, int>() => 'map of ${value.length}',
+  Comparable<K>() => 'compared ${value.compareTo(value as K)}',
+  Pointer<Int8>() => 'bytes at ${value.address}',
+  _ => 'other',
+};
+
+typedef Wide = (Object, (Object, int));
+typedef Narrow = (Pointer<Int32>, (Pointer<Int8>, int));
+
+Narrow? narrow(Wide? record) => record as Narrow?;
+
+void others() {
+  print([
+    about<Map<int, int>, int>({1: 2}),
+    about<String, String>('a'),
+  ]);
+  print([about<Pointer<Int32>, int>(p), about<Pointer<Int8>, int>(p.cast())]);
+  print(about<Pointer<Int32>, int>(nullptr));
+  for (final record in <Wide?>[(p, (p.cast<Int8>(), 1)), null]) {
+    print(narrow(record));
+  }
+}
+
 Iterable<Pointer<Int8>> up(Pointer<Int8> from) sync* {
   for (var at = from; at.address < 4; at += 1) {
     yield at;
@@ -108,6 +133,7 @@ Future<void> main() async {
   types();
   none();
   places();
+  others();
   print(up(nullptr).map((at) => at.address));
   Pointer<Int32> awaited = nullptr;
   await Future(() => awaited = p);

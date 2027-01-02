@@ -39,7 +39,7 @@ extension on _Builder {
     if (to is _Late) return _given(to, value);
     if (from is _Lanes) return _as(_outOfWords(value), to);
     if (to is _Pointer) {
-      return _Typed(to, [_addressIn(value, to.type)], value.type);
+      return _Typed(to, [_addressIn(value)], value.type);
     }
     if (from is _Pointer) {
       return to == _Value.address
@@ -320,6 +320,7 @@ extension on _Builder {
       return value.as(narrowed);
     }
     if (kind is _Functions) return value.as(_promotedFunction(kind, type));
+    if (kind is _Pointer && to is _Instances && to.areNamed) _unreachable();
     if (kind is _Pointer || to is _Pointer) return value;
     if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {

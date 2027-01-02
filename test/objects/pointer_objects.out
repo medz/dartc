@@ -19,5 +19,10 @@ no Pointer: address=0x40
 [1, 2, 1, (Pointer: address=0x44, Pointer: address=0x0, Pointer: address=0x40)]
 [64, true]
 true
+[map of 1, compared 0]
+[other, bytes at 64]
+bytes at 0
+(Pointer: address=0x40, (Pointer: address=0x40, 1))
+null
 (0, 1, 2, 3)
 [true, Pointer: address=0x40, (Pointer: address=0x40, 2)]
