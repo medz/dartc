@@ -35,7 +35,7 @@ final class _FrameWords(
   /// What values that copy a word, or extend its low half, come from.
   final _copied = <ValueId, ValueId>{}, _extended = <ValueId, ValueId>{};
 
-  /// The words that some access reads or writes together with others.
+  /// The words with an access that is not within one word or one half.
   final _shared = <_Slot>{};
   final _ways = <BlockId, List<BlockId>>{};
 
@@ -99,9 +99,11 @@ final class _FrameWords(
         for (final v in op.inputs) {
           if (range == null || op is StoreWord && v == op.value) _give(v);
         }
-        if (range case ((final space, final at), final width)
-            when (at & 7) + width.bytes > 8) {
-          _shared.addAll([(space, at & -8), (space, (at & -8) + 8)]);
+        if (range case ((final space, final at), final width)) {
+          final bytes = width.bytes, unit = max(bytes, 4);
+          if (at % unit + bytes > unit) {
+            _shared.addAll([(space, at & -8), (space, at + bytes - 1 & -8)]);
+          }
         }
       }
       for (final input in b.end.inputs) {
