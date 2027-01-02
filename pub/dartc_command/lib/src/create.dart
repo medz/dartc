@@ -8,10 +8,10 @@ import 'init.dart';
 import 'options.dart';
 import 'renamed_pubspec.dart';
 
-/// The program that makes a project if [given] names a package as the template,
-/// or null if that is a place. Asks before it runs for the first time, as who
+/// What runs the program that makes a project if [given] names a package as the
+/// template, or null if that is a place. Asks before it runs for the first time, as who
 /// is used to other tools may have meant the name of a project.
-String? templateProgram(Arguments given) {
+Arguments? templateProgram(Arguments given) {
   if (given.sources.isEmpty) {
     throw given.error('Name a template. For an empty project: dartc init');
   }
@@ -35,7 +35,7 @@ String? templateProgram(Arguments given) {
     final answer = stdin.readLineSync()?.trim().toLowerCase();
     if (answer != 'y' && answer != 'yes') throw UsageError('Nothing was run.');
   }
-  return '$name:create@$versions';
+  return Arguments(['run', '$name:create@$versions', ...given.sources.skip(1)]);
 }
 
 bool _isPackage(String name) => name.contains(RegExp(r'^[A-Za-z_]\w*$'));

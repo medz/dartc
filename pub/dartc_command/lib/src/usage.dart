@@ -36,6 +36,13 @@ enum Command(
     'Without a source file, it is the whole project. Nothing is compiled. The\n'
         'packages that it uses are checked too.',
   ),
+  format(
+    '[--check] [files or directories]',
+    'Format source files.',
+    'Without a name, it is the whole project. The text is that of dart_style,\n'
+        'which dartc gets and compiles once. It reads the page width from\n'
+        'analysis_options.yaml.',
+  ),
   symbolize(
     '<file>',
     'Put files and lines into a stack trace.',
@@ -234,6 +241,9 @@ enum Option(
     value: 'format',
   ),
   timings('--timings', _builds, 'Print how long each part of the build took.'),
+  check('--check', [
+    .format,
+  ], 'Change no file, and end with 1 if one would change.'),
   yes('--yes', [.create], 'Run the program of a package without asking.'),
   locked('--locked', [
     .install,
