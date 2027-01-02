@@ -1,0 +1,156 @@
+@Tags(['native'])
+library;
+
+import 'dart:io';
+
+import 'package:dartc_command/dartc_command.dart'
+    show Rebuilds, writeExecutable;
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+/// Many kinds of values, and functions that tell them apart.
+const _values = r'''
+abstract class Shape implements Comparable<Shape> { const Shape(); num get area; @override int compareTo(Shape o) => area.compareTo(o.area); }
+class Square extends Shape { const Square(this.w); final int w; @override num get area => w * w; @override bool operator ==(Object o) => o is Square && o.w == w; @override int get hashCode => w; /*square*/ }
+class Circle extends Shape { const Circle(this.r); final double r; @override num get area => r * 3; }
+mixin Named { String get name => 'n'; }
+class Box<T> { Box(this.v); T v; bool fits(Object? o) => o is T; Box<List<T>> up() => Box([v]); Type get type => T; }
+enum Color { red, green; Color get next => values[(index + 1) % values.length]; }
+extension type Id(int i) { int get twice => i * 2; }
+/*declarations*/
+bool isA<T>(Object? o) => o is T;
+T cast<T>(Object? o) => o as T;
+String tell(Object? o) => switch (o) { null => 'null', int i when i > 2 => 'big $i', num n => 'num $n', String s => 'str $s', Shape s => 'shape ${s.area}', (int a, String b) => 'rec $a$b', (x: var q, y: _) => 'named $q', [var a, ...] => 'list $a', Map m => 'map ${m.length}', Function f => 'fn', Color e => 'color ${e.name}', _ => 'other' };
+final reg = <Object?>[1, 2.5, 'a', null, true, const Square(2), const Circle(1.5), Color.red, (1, 'b'), (x: 2, y: 3), [1, 'z'], {'k': 1}, {1, 2}, tell, (int a) => a, Box<int>(3), Box<String>('q'), Id(4) /*values*/];
+String test(Object? o) => [isA<int>(o), isA<num?>(o), isA<Shape>(o), isA<Comparable<Shape>>(o), isA<Comparable<Object?>>(o), isA<List<int>>(o), isA<Iterable<Object>>(o), isA<(int, String)>(o), isA<(Object?, Object?)>(o), isA<Record>(o), isA<Function>(o), isA<int Function(int)>(o), isA<Object? Function(Never)>(o), isA<Box<Object>>(o), isA<Box<int>>(o), isA<Named>(o), isA<Enum>(o) /*tests*/].map((b) => b ? '1' : '0').join();
+void each() { for (final a in reg) { print('${tell(a)} ${test(a)} ${a is Function ? 'f' : '$a ${a.runtimeType}'} ${[for (final b in reg) a == b ? '1' : '0'].join()}'); } }
+''';
+
+const _main = r'''
+import 'dart:isolate';
+import 'values.dart';
+/*functions*/
+Future<void> main() async {
+  each();
+  final shapes = <Shape>[const Square(3), const Circle(2), const Square(1) /*shapes*/]..sort();
+  print([for (final s in shapes) s.area]);
+  print(Box(1).up().up().runtimeType); print(Box<num>(1).fits(2.5)); print(identical(const Square(2), const Square(2)));
+  try { cast<String>(3); } catch (e) { print(e); }
+  final f = <Object? Function(Object?)>[tell, (o) => '$o' /*closures*/]; print([for (final g in f) g(const Square(5))]);
+  print(f[0] == tell); print({tell: 1}[tell]); print({(1, 2): 'r'}[(1, 2)]); print((1, a: 2) == (1, a: 2));
+  final p = ReceivePort(); p.sendPort.send([const Square(7), (1, 'm'), {'a': [1]} /*message*/]); print(await p.first);
+  final d = <dynamic>[1, 'x', [2] /*dynamic*/]; for (final x in d) { print(x.toString() + '${x.hashCode is int}'); }
+  /*statements*/
+}
+''';
+
+/// What each step puts at which places. All else is as at the start.
+const _steps = <String, Map<String, String>>{
+  'a class': {
+    'declarations': r'''class Tri extends Shape { const Tri(this.b); final int b; @override num get area => b / 2; }''',
+    'shapes': r''', const Tri(9)''',
+    'message': r''', const Tri(8)''',
+  },
+  'a generic class': {
+    'declarations': r'''class Pair<A, B> extends Box<A> implements Comparable<Pair<A, B>> { Pair(super.v, this.b); B b; @override int compareTo(Pair<A, B> o) => 0; }''',
+    'values': r''', Pair(1, 'x'), Pair<num, int>(2, 3)''',
+    'tests': r''', isA<Pair<int, String>>(o), isA<Pair<Object, Object>>(o)''',
+  },
+  'records of other shapes': {
+    'values': r''', (1, 2), (1.5, 'b'), (x: 'w', y: 3), (true, 'b'), (z: 1)''',
+    'tests': r''', isA<(num, Object)>(o), isA<({int z})>(o)''',
+  },
+  'closures': {
+    'closures': r''', (o) => test(o), Box<Shape>(const Circle(1)).fits''',
+    'statements': r'''final b = Box(2); print(b.fits == b.fits); print(b.fits == Box(2).fits); final Function q = (int z) => z + 1; print(q(4)); print(Function.apply(q, [5]));''',
+  },
+  'a sealed class': {
+    'declarations': r'''sealed class S {} class S1 extends S { int a = 1; } class S2 extends S { String b = 'two'; } String s(S x) => switch (x) { S1(:final a) => 'a$a', S2(:final b) => 'b$b' };''',
+    'statements': r'''print([s(S1()), s(S2())]);''',
+    'values': r''', S1(), S2()''',
+  },
+  'one more class below it': {
+    'declarations': r'''sealed class S {} class S1 extends S { int a = 1; } class S3 extends S1 { double c = .5; } class S2 extends S { String b = 'two'; } String s(S x) => switch (x) { S3(:final c) => 'c$c', S1(:final a) => 'a$a', S2(:final b) => 'b$b' };''',
+    'statements': r'''print([s(S1()), s(S2()), s(S3())]);''',
+    'values': r''', S1(), S2(), S3()''',
+  },
+  'a method that replaces an inherited one': {
+    'square': r'''@override String toString() => 'Square of $w';''',
+  },
+  'a field': {
+    'square': r'''String get more => 'm$w'; final int extra = 4;''',
+    'statements': r'''print(const Square(3).extra);''',
+  },
+  'keys': {
+    'declarations': r'''class K { const K(this.i); final int i; @override int get hashCode => i % 3; @override bool operator ==(Object o) => o is K && o.i == i; @override String toString() => 'K$i'; }''',
+    'statements': r'''print({for (var i = 0; i < 9; i++) K(i ~/ 2): i}); print(<Object, int>{1: 1, const K(1): 2, 'a': 3}[K(1)]);''',
+    'values': r''', K(5), const K(5)''',
+  },
+  'noSuchMethod': {
+    'declarations': r'''class N implements Shape { @override dynamic noSuchMethod(Invocation i) => i.isGetter ? 11 : -1; }''',
+    'values': r''', N()''',
+    'shapes': r''', N()''',
+  },
+  'dynamic calls': {
+    'declarations': r'''class C1 { int call(int x) => x * 2; int go() => 1; } class C2 { String go() => 'g'; }''',
+    'statements': r'''dynamic z = C1(); print(z(4)); print(z.go()); z = C2(); print(z.go()); int Function(int) t = C1().call; print(t(8)); try { z.nope(); } catch (e) { print('no'); }''',
+  },
+  'functions that wait': {
+    'functions': r'''Stream<int> gen(int n) async* { for (var i = 0; i < n; i++) { yield i; } } Future<T> later<T>(T v) async { await null; return v; }''',
+    'statements': r'''print(await gen(4).map((i) => i * 2).toList()); print(await later(const Square(2))); print((await Future.wait([later(1), later(2)])).length);''',
+  },
+  'types as values': {
+    'statements': r'''print([int, String, Shape, Box<int>, Box<Shape>, List<Color>, (int,), dynamic]); print(Box<int>(1).type == int); print(<Type, int>{Shape: 1, Color: 2}[Color]); print(Box<Shape Function(int)>((i) => Square(i)).type);''',
+  },
+  'a class below a generic one': {
+    'declarations': r'''class LB<T> extends Box<T> { LB(super.v); @override Box<List<T>> up() => LB([v, v]); } List<List<T>> twice<T>(T v) => [[v], List.filled(2, v)];''',
+    'values': r''', LB(7), LB(1.5)''',
+    'statements': r'''print(LB(7).up().up().v); print(twice(3)); print(twice(2.5).runtimeType); print(twice('s')); for (final Box<Object> b in [LB(7), LB(1.5), LB('x'), Box(3)]) { print(b.up().runtimeType); }''',
+  },
+  'lists of a new class': {
+    'declarations':
+        r'''class NQ extends Square with Named { const NQ() : super(6); }''',
+    'values': r''', <NQ>[NQ()], <NQ>{}, Box<NQ>(NQ())''',
+    'tests': r''', isA<List<Square>>(o), isA<List<Named>>(o), isA<Iterable<Comparable<Object>>>(o), isA<Box<Shape>>(o)''',
+    'statements': r'''print(<NQ>[] is List<Square>); print((<NQ>[] as Object) is List<Comparable<Shape>>);''',
+  },
+  'all as it was': {},
+};
+
+void main() {
+  test('each change gives the program that a whole build gives', () async {
+    final made = Directory.systemTemp.createTempSync('dartc-changes-');
+    addTearDown(() => made.deleteSync(recursive: true));
+    final main = '${made.path}/main.dart', program = '${made.path}/program.exe';
+    Rebuilds fresh() =>
+        Rebuilds(main, libraries, CompileOptions(target: target));
+    final builds = fresh();
+
+    Future<String> told(Rebuilds builds) async {
+      await writeExecutable((await builds.build()).stream, program);
+      final result = (await runTestProgram(program))!;
+      return '${result.stdout}${result.stderr}${result.exitCode}';
+    }
+
+    void write([Map<String, String> changes = const {}]) {
+      for (final (name, text) in [('values', _values), ('main', _main)]) {
+        File('${made.path}/$name.dart').writeAsStringSync(
+          text.replaceAllMapped(
+            RegExp(r'/\*(\w+)\*/'),
+            (place) => changes[place[1]] ?? '',
+          ),
+        );
+      }
+    }
+
+    write();
+    await told(builds);
+    for (final MapEntry(key: step, value: changes) in _steps.entries) {
+      write(changes);
+      expect(await told(builds), await told(fresh()), reason: step);
+      // Only what changed is made, where the system can link it alone.
+      if (target == .linuxX64) expect(builds.isAnew, isFalse, reason: step);
+    }
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}

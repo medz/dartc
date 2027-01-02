@@ -35,13 +35,14 @@ final class _Watched(final Process _process) {
     _process.stderr.transform(utf8.decoder).transform(const LineSplitter()),
   );
 
-  static Future<_Watched> start(List<String> arguments) async {
+  static Future<_Watched> start(List<String> arguments, {String? cache}) async {
     final programs = Directory('${_work.path}/programs')..createSync();
     final process = await Process.start(
       _command.first,
       [..._command.skip(1), 'run', '--watch', ...arguments],
       environment: {
         for (final name in ['TMPDIR', 'TEMP', 'TMP']) name: programs.path,
+        'DARTC_CACHE': ?cache,
       },
     );
     addTearDown(() async {
@@ -100,6 +101,44 @@ void main(List<String> arguments) => print('\$arguments \$near');
     expect(await watched.end(), 0);
     expect(Directory('${_work.path}/programs').listSync(), isEmpty);
   });
+
+  test('the next one goes on from what the last one left', () async {
+    _write('main.dart', '''
+import 'near.dart';
+void main() => print([for (final o in near) '\$o \${o is num}']);
+''');
+    final kept = Directory('${_work.path}/cache/programs');
+    List<String> left() => [
+      for (final entry in kept.listSync())
+        entry.uri.pathSegments.reversed.elementAt(1),
+    ];
+    const steps = [
+      ('final near = [1, "x"];', '[1 true, x false]'),
+      ('final near = [1, "y", 2.5];', '[1 true, y false, 2.5 true]'),
+      (
+        'class A {} final near = <Object>{A(), 3};',
+        "[Instance of 'A' false, 3 true]",
+      ),
+    ];
+    _write('near.dart', steps.first.$1);
+    for (final (i, (_, said)) in steps.indexed) {
+      final watched = await _Watched.start([
+        '${_work.path}/main.dart',
+      ], cache: '${_work.path}/cache');
+      await watched.says(said);
+      await watched.tells('The program ended with 0.');
+      // No process has a place that another one uses.
+      expect(left().single, contains('.'));
+      if (i + 1 < steps.length) {
+        _write('near.dart', steps[i + 1].$1);
+        await watched.says(steps[i + 1].$2);
+        await watched.tells('The program ended with 0.');
+      }
+      if (Platform.isWindows) return;
+      expect(await watched.end(), 0);
+      expect(left().single, isNot(contains('.')));
+    }
+  }, skip: _command.length > 1 ? 'The Dart VM has no snapshots.' : null);
 
   test('a program that goes on ends for the next', () async {
     String waiting(int exit) =>
